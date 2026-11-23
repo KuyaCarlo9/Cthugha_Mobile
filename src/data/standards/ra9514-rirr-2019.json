@@ -1,0 +1,102 @@
+{
+  "edition": "RA 9514 RIRR (2019)",
+  "verified": false,
+  "highRiseThresholdM": 15.0,
+  "highRiseThresholdFt": 49.21259842519685,
+  "standpipeStoreyThreshold": 4,
+  "clauses": {
+    "highRiseDefinition": "Rule 3 & Rule 10 Division 20",
+    "standpipes": "Rule 10 Division 6 §10.2.6.6",
+    "automaticSprinklers": "Rule 10 Division 6 §10.2.6.7"
+  },
+  "occupancies": [
+    {
+      "code": "ASSEMBLY",
+      "label": "Assembly (Theaters, Auditoriums, Convention Halls, Restaurants)",
+      "clause": "Rule 10 Division 8",
+      "recommendedHazardClass": "LH",
+      "minDurationMinutes": 30,
+      "verified": false
+    },
+    {
+      "code": "EDUCATIONAL",
+      "label": "Educational (Schools, Universities, Academies)",
+      "clause": "Rule 10 Division 9",
+      "recommendedHazardClass": "LH",
+      "minDurationMinutes": 30,
+      "verified": false
+    },
+    {
+      "code": "DAY_CARE",
+      "label": "Day Care Facilities (Nurseries, Child Care Centers)",
+      "clause": "Rule 10 Division 10",
+      "recommendedHazardClass": "LH",
+      "minDurationMinutes": 30,
+      "verified": false
+    },
+    {
+      "code": "HEALTH_CARE",
+      "label": "Health Care (Hospitals, Nursing Homes, Medical Centers)",
+      "clause": "Rule 10 Division 11",
+      "recommendedHazardClass": "LH",
+      "minDurationMinutes": 30,
+      "verified": false
+    },
+    {
+      "code": "RESIDENTIAL_BOARD_AND_CARE",
+      "label": "Residential Board & Care (Assisted Living, Group Homes)",
+      "clause": "Rule 10 Division 12",
+      "recommendedHazardClass": "LH",
+      "minDurationMinutes": 30,
+      "verified": false
+    },
+    {
+      "code": "DETENTION_AND_CORRECTIONAL",
+      "label": "Detention & Correctional Facilities",
+      "clause": "Rule 10 Division 13",
+      "recommendedHazardClass": "LH",
+      "minDurationMinutes": 30,
+      "verified": false
+    },
+    {
+      "code": "RESIDENTIAL_HOTEL_APARTMENT",
+      "label": "Residential / Hotel / Condominium / Apartment / Dormitory",
+      "clause": "Rule 10 Division 14",
+      "recommendedHazardClass": "LH",
+      "minDurationMinutes": 30,
+      "verified": false
+    },
+    {
+      "code": "MERCANTILE",
+      "label": "Mercantile (Shopping Malls, Department Stores, Supermarkets)",
+      "clause": "Rule 10 Division 15",
+      "recommendedHazardClass": "OH2",
+      "minDurationMinutes": 90,
+      "verified": false
+    },
+    {
+      "code": "BUSINESS_BPO_OFFICE",
+      "label": "Business / BPO / IT Park / Commercial Office & Parking Podium",
+      "clause": "Rule 10 Division 16",
+      "recommendedHazardClass": "OH1",
+      "minDurationMinutes": 90,
+      "verified": false
+    },
+    {
+      "code": "INDUSTRIAL_FACTORY",
+      "label": "Industrial / General Manufacturing / Processing Plant",
+      "clause": "Rule 10 Division 17",
+      "recommendedHazardClass": "OH2",
+      "minDurationMinutes": 90,
+      "verified": false
+    },
+    {
+      "code": "STORAGE_WAREHOUSE",
+      "label": "Storage / High-Piled Warehouse (> 3.66 m / 12 ft)",
+      "clause": "Rule 10 Division 18",
+      "recommendedHazardClass": "STORAGE_OVER_12FT",
+      "minDurationMinutes": 120,
+      "verified": false
+    }
+  ]
+}

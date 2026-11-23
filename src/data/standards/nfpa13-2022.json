@@ -1,0 +1,263 @@
+{
+  "edition": "NFPA 13 (2022)",
+  "verified": true,
+  "hazards": {
+    "LH": {
+      "code": "LH",
+      "label": "Light Hazard",
+      "designDensityGpmPerFt2": 0.1,
+      "baseDesignAreaFt2": 1500,
+      "totalHoseAllowanceGpm": 100,
+      "defaultDurationMinutes": 30,
+      "minSupervisedDurationMinutes": 30,
+      "maxProtectionAreaPerHeadFt2": 225,
+      "maxSpacingFt": 15,
+      "minSpacingFt": 6.0,
+      "defaultSpacingAlongBranchFt": 15,
+      "defaultSpacingBetweenBranchesFt": 15,
+      "qrReductionEligible": true,
+      "citations": {
+        "densityArea": "Figure 19.2.3.1.1",
+        "hoseAndDuration": "Table 19.2.3.1.2 & §19.2.3.1.2.1",
+        "spacing": "Table 10.2.4.2.1(a) & §10.2.5.4.1"
+      }
+    },
+    "OH1": {
+      "code": "OH1",
+      "label": "Ordinary Hazard Group 1",
+      "designDensityGpmPerFt2": 0.15,
+      "baseDesignAreaFt2": 1500,
+      "totalHoseAllowanceGpm": 250,
+      "defaultDurationMinutes": 90,
+      "minSupervisedDurationMinutes": 60,
+      "maxProtectionAreaPerHeadFt2": 130,
+      "maxSpacingFt": 15,
+      "minSpacingFt": 6.0,
+      "defaultSpacingAlongBranchFt": 13,
+      "defaultSpacingBetweenBranchesFt": 10,
+      "qrReductionEligible": true,
+      "citations": {
+        "densityArea": "Figure 19.2.3.1.1",
+        "hoseAndDuration": "Table 19.2.3.1.2 & §19.2.3.1.2.1",
+        "spacing": "Table 10.2.4.2.1(b) & §10.2.5.4.1"
+      }
+    },
+    "OH2": {
+      "code": "OH2",
+      "label": "Ordinary Hazard Group 2",
+      "designDensityGpmPerFt2": 0.2,
+      "baseDesignAreaFt2": 1500,
+      "totalHoseAllowanceGpm": 250,
+      "defaultDurationMinutes": 90,
+      "minSupervisedDurationMinutes": 60,
+      "maxProtectionAreaPerHeadFt2": 130,
+      "maxSpacingFt": 15,
+      "minSpacingFt": 6.0,
+      "defaultSpacingAlongBranchFt": 13,
+      "defaultSpacingBetweenBranchesFt": 10,
+      "qrReductionEligible": true,
+      "citations": {
+        "densityArea": "Figure 19.2.3.1.1",
+        "hoseAndDuration": "Table 19.2.3.1.2 & §19.2.3.1.2.1",
+        "spacing": "Table 10.2.4.2.1(b) & §10.2.5.4.1"
+      }
+    },
+    "EH1": {
+      "code": "EH1",
+      "label": "Extra Hazard Group 1",
+      "designDensityGpmPerFt2": 0.3,
+      "baseDesignAreaFt2": 2500,
+      "totalHoseAllowanceGpm": 500,
+      "defaultDurationMinutes": 120,
+      "minSupervisedDurationMinutes": 90,
+      "maxProtectionAreaPerHeadFt2": 100,
+      "maxSpacingFt": 12,
+      "minSpacingFt": 6.0,
+      "defaultSpacingAlongBranchFt": 10,
+      "defaultSpacingBetweenBranchesFt": 10,
+      "qrReductionEligible": false,
+      "citations": {
+        "densityArea": "Figure 19.2.3.1.1",
+        "hoseAndDuration": "Table 19.2.3.1.2 & §19.2.3.1.2.1",
+        "spacing": "Table 10.2.4.2.1(c) & §10.2.5.4.1"
+      }
+    },
+    "EH2": {
+      "code": "EH2",
+      "label": "Extra Hazard Group 2",
+      "designDensityGpmPerFt2": 0.4,
+      "baseDesignAreaFt2": 2500,
+      "totalHoseAllowanceGpm": 500,
+      "defaultDurationMinutes": 120,
+      "minSupervisedDurationMinutes": 90,
+      "maxProtectionAreaPerHeadFt2": 100,
+      "maxSpacingFt": 12,
+      "minSpacingFt": 6.0,
+      "defaultSpacingAlongBranchFt": 10,
+      "defaultSpacingBetweenBranchesFt": 10,
+      "qrReductionEligible": false,
+      "citations": {
+        "densityArea": "Figure 19.2.3.1.1",
+        "hoseAndDuration": "Table 19.2.3.1.2 & §19.2.3.1.2.1",
+        "spacing": "Table 10.2.4.2.1(c) & §10.2.5.4.1"
+      }
+    }
+  },
+  "cFactors": {
+    "BLACK_STEEL_SCH40": {
+      "wet": 120,
+      "dry": 100,
+      "dryNitrogen98": 120,
+      "clause": "Table 28.2.4.8.1"
+    },
+    "BLACK_STEEL_SCH10": {
+      "wet": 120,
+      "dry": 100,
+      "dryNitrogen98": 120,
+      "clause": "Table 28.2.4.8.1"
+    },
+    "GALV_STEEL_SCH40": {
+      "wet": 120,
+      "dry": 100,
+      "dryNitrogen98": 120,
+      "clause": "Table 28.2.4.8.1"
+    },
+    "CPVC_SDR13_5": {
+      "wet": 150,
+      "dry": null,
+      "dryNitrogen98": null,
+      "clause": "Table 28.2.4.8.1"
+    }
+  },
+  "pipeScheduleMaxHeads": {
+    "LH": [
+      { "nominalIn": "1", "maxHeads": 2 },
+      { "nominalIn": "1-1/4", "maxHeads": 3 },
+      { "nominalIn": "1-1/2", "maxHeads": 5 },
+      { "nominalIn": "2", "maxHeads": 10 },
+      { "nominalIn": "2-1/2", "maxHeads": 30 },
+      { "nominalIn": "3", "maxHeads": 60 },
+      { "nominalIn": "4", "maxHeads": 100 }
+    ],
+    "OH": [
+      { "nominalIn": "1", "maxHeads": 2 },
+      { "nominalIn": "1-1/4", "maxHeads": 3 },
+      { "nominalIn": "1-1/2", "maxHeads": 5 },
+      { "nominalIn": "2", "maxHeads": 10 },
+      { "nominalIn": "2-1/2", "maxHeads": 20 },
+      { "nominalIn": "3", "maxHeads": 40 },
+      { "nominalIn": "4", "maxHeads": 100 }
+    ]
+  },
+  "fittingEquivalentLengthsSch40C120Ft": {
+    "1": {
+      "ELBOW_90": 2,
+      "ELBOW_45": 1,
+      "TEE_THROUGH": 2,
+      "TEE_BRANCH": 5,
+      "GATE_VALVE": 0,
+      "CHECK_VALVE": 5,
+      "ALARM_VALVE": 5,
+      "REDUCER": 0
+    },
+    "1-1/4": {
+      "ELBOW_90": 3,
+      "ELBOW_45": 1,
+      "TEE_THROUGH": 3,
+      "TEE_BRANCH": 6,
+      "GATE_VALVE": 0,
+      "CHECK_VALVE": 7,
+      "ALARM_VALVE": 7,
+      "REDUCER": 0
+    },
+    "1-1/2": {
+      "ELBOW_90": 4,
+      "ELBOW_45": 2,
+      "TEE_THROUGH": 4,
+      "TEE_BRANCH": 8,
+      "GATE_VALVE": 0,
+      "CHECK_VALVE": 9,
+      "ALARM_VALVE": 9,
+      "REDUCER": 0
+    },
+    "2": {
+      "ELBOW_90": 5,
+      "ELBOW_45": 2,
+      "TEE_THROUGH": 5,
+      "TEE_BRANCH": 10,
+      "GATE_VALVE": 1,
+      "CHECK_VALVE": 11,
+      "ALARM_VALVE": 11,
+      "REDUCER": 0
+    },
+    "2-1/2": {
+      "ELBOW_90": 6,
+      "ELBOW_45": 3,
+      "TEE_THROUGH": 6,
+      "TEE_BRANCH": 12,
+      "GATE_VALVE": 1,
+      "CHECK_VALVE": 14,
+      "ALARM_VALVE": 14,
+      "REDUCER": 0
+    },
+    "3": {
+      "ELBOW_90": 7,
+      "ELBOW_45": 3,
+      "TEE_THROUGH": 7,
+      "TEE_BRANCH": 15,
+      "GATE_VALVE": 1,
+      "CHECK_VALVE": 16,
+      "ALARM_VALVE": 16,
+      "REDUCER": 0
+    },
+    "4": {
+      "ELBOW_90": 10,
+      "ELBOW_45": 4,
+      "TEE_THROUGH": 10,
+      "TEE_BRANCH": 20,
+      "GATE_VALVE": 2,
+      "CHECK_VALVE": 22,
+      "ALARM_VALVE": 22,
+      "REDUCER": 0
+    },
+    "6": {
+      "ELBOW_90": 14,
+      "ELBOW_45": 7,
+      "TEE_THROUGH": 14,
+      "TEE_BRANCH": 30,
+      "GATE_VALVE": 3,
+      "CHECK_VALVE": 32,
+      "ALARM_VALVE": 32,
+      "REDUCER": 0
+    },
+    "8": {
+      "ELBOW_90": 18,
+      "ELBOW_45": 9,
+      "TEE_THROUGH": 18,
+      "TEE_BRANCH": 35,
+      "GATE_VALVE": 4,
+      "CHECK_VALVE": 45,
+      "ALARM_VALVE": 45,
+      "REDUCER": 0
+    },
+    "10": {
+      "ELBOW_90": 22,
+      "ELBOW_45": 11,
+      "TEE_THROUGH": 22,
+      "TEE_BRANCH": 50,
+      "GATE_VALVE": 5,
+      "CHECK_VALVE": 55,
+      "ALARM_VALVE": 55,
+      "REDUCER": 0
+    }
+  },
+  "constants": {
+    "minOperatingPressurePsi": 7.0,
+    "maxCmdaCeilingHeightFt": 30.0,
+    "maxQrCeilingHeightFt": 20.0,
+    "dryAreaMultiplier": 1.3,
+    "slopedCeilingMultiplier": 1.3,
+    "standardPressureRatingPsi": 175.0,
+    "highPressureRatingPsi": 250.0
+  }
+}

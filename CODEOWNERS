@@ -1,0 +1,58 @@
+# ==============================================================================
+# CTHUGHA — Automatic Fire Sprinkler System (AFSS) Calculator
+# 4-Axis Edit-Access Governance CODEOWNERS (MASTER_PLAN.md §3.1, GM-14, GM-16, GM-28)
+# ==============================================================================
+
+# Default fallback owner (L2-GUARDED per GM-28)
+*                                   @cthugha-maintainers @pme-architecture-board
+
+# ------------------------------------------------------------------------------
+# L0-LOCKED: Physics Engine, Pinned Standards & Golden Test Suite (GM-14, GM-15, GM-16)
+# Requires explicit user UNLOCK L0 token + red-first golden test + 100% golden & property gates
+# ------------------------------------------------------------------------------
+/src/engine/                        @pme-architecture-board @cthugha-l0-guardians
+/src/data/standards/                @pme-architecture-board @cthugha-l0-guardians
+/tests/golden/                      @pme-architecture-board @cthugha-l0-guardians
+
+# ------------------------------------------------------------------------------
+# L1-GRILL-ME: Contracts, Catalogs, Governance, Scripts & E2E Release Gates (GM-14, GM-16, GM-28)
+# Requires /grill-me clarification turn + GM-xx Decision Ledger entry in MASTER_PLAN.md
+# ------------------------------------------------------------------------------
+/MASTER_PLAN.md                     @pme-architecture-board @cthugha-maintainers
+/CODEOWNERS                         @pme-architecture-board @cthugha-maintainers
+/.agents/rules/                     @pme-architecture-board @cthugha-maintainers
+/.github/workflows/                 @pme-architecture-board @cthugha-maintainers
+/src/schema/                        @pme-architecture-board @cthugha-maintainers
+/src/data/catalogs/                 @pme-architecture-board @cthugha-maintainers
+/scripts/                           @pme-architecture-board @cthugha-maintainers
+/e2e/                               @pme-architecture-board @cthugha-maintainers
+
+# ------------------------------------------------------------------------------
+# L2-GUARDED: State, Features, Export, Unit/Property Suites & Root Configs (GM-14, GM-16, GM-28)
+# Autonomous agent edits permitted within task scope; must not mutate L0/L1 contracts
+# ------------------------------------------------------------------------------
+/src/store/                         @cthugha-maintainers
+/src/features/                      @cthugha-maintainers
+/src/export/                        @cthugha-maintainers
+/tests/unit/                        @cthugha-maintainers
+/tests/property/                    @cthugha-maintainers
+/index.html                         @cthugha-maintainers
+/src/main.tsx                       @cthugha-maintainers
+/src/App.tsx                        @cthugha-maintainers
+/src/vite-env.d.ts                  @cthugha-maintainers
+/package.json                       @cthugha-maintainers
+/pnpm-lock.yaml                     @cthugha-maintainers
+/tsconfig.json                      @cthugha-maintainers
+/vite.config.ts                     @cthugha-maintainers
+/vitest.config.ts                   @cthugha-maintainers
+/playwright.config.ts               @cthugha-maintainers
+/biome.json                         @cthugha-maintainers
+
+# ------------------------------------------------------------------------------
+# L3-OPEN: Presentational UI Primitives, Styles & Static Documentation (GM-14, GM-28)
+# Unrestricted edits; must remain stateless and respect <= 7 L1 control group cap
+# ------------------------------------------------------------------------------
+/src/components/ui/                 @cthugha-frontend
+/src/styles/                        @cthugha-frontend
+/public/                            @cthugha-frontend
+/docs/                              @cthugha-frontend

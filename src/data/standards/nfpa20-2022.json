@@ -1,0 +1,39 @@
+{
+  "edition": "NFPA 20 (2022)",
+  "verified": true,
+  "clause": "§4.10.1 & Table 4.22(a)",
+  "standardPumpRatings": [
+    { "ratedFlowGpm": 25, "minSuctionNominalIn": "1", "minDischargeNominalIn": "1" },
+    { "ratedFlowGpm": 50, "minSuctionNominalIn": "1-1/2", "minDischargeNominalIn": "1-1/4" },
+    { "ratedFlowGpm": 100, "minSuctionNominalIn": "2", "minDischargeNominalIn": "2" },
+    { "ratedFlowGpm": 150, "minSuctionNominalIn": "2-1/2", "minDischargeNominalIn": "2-1/2" },
+    { "ratedFlowGpm": 200, "minSuctionNominalIn": "3", "minDischargeNominalIn": "3" },
+    { "ratedFlowGpm": 250, "minSuctionNominalIn": "3-1/2", "minDischargeNominalIn": "3" },
+    { "ratedFlowGpm": 300, "minSuctionNominalIn": "4", "minDischargeNominalIn": "4" },
+    { "ratedFlowGpm": 400, "minSuctionNominalIn": "4", "minDischargeNominalIn": "4" },
+    { "ratedFlowGpm": 450, "minSuctionNominalIn": "4", "minDischargeNominalIn": "4" },
+    { "ratedFlowGpm": 500, "minSuctionNominalIn": "5", "minDischargeNominalIn": "5" },
+    { "ratedFlowGpm": 750, "minSuctionNominalIn": "6", "minDischargeNominalIn": "6" },
+    { "ratedFlowGpm": 1000, "minSuctionNominalIn": "8", "minDischargeNominalIn": "6" },
+    { "ratedFlowGpm": 1250, "minSuctionNominalIn": "8", "minDischargeNominalIn": "8" },
+    { "ratedFlowGpm": 1500, "minSuctionNominalIn": "8", "minDischargeNominalIn": "8" },
+    { "ratedFlowGpm": 2000, "minSuctionNominalIn": "10", "minDischargeNominalIn": "10" },
+    { "ratedFlowGpm": 2500, "minSuctionNominalIn": "10", "minDischargeNominalIn": "10" },
+    { "ratedFlowGpm": 3000, "minSuctionNominalIn": "12", "minDischargeNominalIn": "12" },
+    { "ratedFlowGpm": 3500, "minSuctionNominalIn": "14", "minDischargeNominalIn": "12" },
+    { "ratedFlowGpm": 4000, "minSuctionNominalIn": "14", "minDischargeNominalIn": "12" },
+    { "ratedFlowGpm": 4500, "minSuctionNominalIn": "16", "minDischargeNominalIn": "14" },
+    { "ratedFlowGpm": 5000, "minSuctionNominalIn": "16", "minDischargeNominalIn": "14" }
+  ],
+  "limits": {
+    "minRatedNetPressurePsi": 40.0,
+    "nominalChurnMultiplier": 1.2,
+    "maxChurnMultiplier": 1.4,
+    "overloadFlowMultiplier": 1.5,
+    "minOverloadPressureMultiplier": 0.65,
+    "maxSuctionVelocityAt150PctFps": 15.0,
+    "minMunicipalResidualPsi": 20.0,
+    "jockeyPressureBandPsi": 10.0,
+    "firePumpCutInDropPsi": 5.0
+  }
+}

@@ -1,0 +1,129 @@
+{
+  "catalogVersion": "1.0.0",
+  "source": "ASTM A53/A795, ASTM A135, ASTM F442, ASME B36.10M",
+  "materials": {
+    "BLACK_STEEL_SCH40": {
+      "id": "BLACK_STEEL_SCH40",
+      "label": "Black Steel Schedule 40 (ASTM A53 / A795)",
+      "roughnessIn": 0.0018,
+      "maxNominalIn": "10",
+      "wetOnly": false,
+      "allowedHazards": ["LH", "OH1", "OH2", "EH1", "EH2"],
+      "internalDiametersIn": {
+        "1": 1.049,
+        "1-1/4": 1.38,
+        "1-1/2": 1.61,
+        "2": 2.067,
+        "2-1/2": 2.469,
+        "3": 3.068,
+        "4": 4.026,
+        "6": 6.065,
+        "8": 7.981,
+        "10": 10.02
+      },
+      "dnMm": {
+        "1": 25,
+        "1-1/4": 32,
+        "1-1/2": 40,
+        "2": 50,
+        "2-1/2": 65,
+        "3": 80,
+        "4": 100,
+        "6": 150,
+        "8": 200,
+        "10": 250
+      }
+    },
+    "BLACK_STEEL_SCH10": {
+      "id": "BLACK_STEEL_SCH10",
+      "label": "Black Steel Schedule 10 (ASTM A135 / A795)",
+      "roughnessIn": 0.0018,
+      "maxNominalIn": "10",
+      "wetOnly": false,
+      "allowedHazards": ["LH", "OH1", "OH2", "EH1", "EH2"],
+      "internalDiametersIn": {
+        "1": 1.097,
+        "1-1/4": 1.442,
+        "1-1/2": 1.682,
+        "2": 2.157,
+        "2-1/2": 2.635,
+        "3": 3.26,
+        "4": 4.26,
+        "6": 6.357,
+        "8": 8.249,
+        "10": 10.42
+      },
+      "dnMm": {
+        "1": 25,
+        "1-1/4": 32,
+        "1-1/2": 40,
+        "2": 50,
+        "2-1/2": 65,
+        "3": 80,
+        "4": 100,
+        "6": 150,
+        "8": 200,
+        "10": 250
+      }
+    },
+    "GALV_STEEL_SCH40": {
+      "id": "GALV_STEEL_SCH40",
+      "label": "Galvanized Steel Schedule 40 (ASTM A53)",
+      "roughnessIn": 0.0018,
+      "maxNominalIn": "10",
+      "wetOnly": false,
+      "allowedHazards": ["LH", "OH1", "OH2", "EH1", "EH2"],
+      "internalDiametersIn": {
+        "1": 1.049,
+        "1-1/4": 1.38,
+        "1-1/2": 1.61,
+        "2": 2.067,
+        "2-1/2": 2.469,
+        "3": 3.068,
+        "4": 4.026,
+        "6": 6.065,
+        "8": 7.981,
+        "10": 10.02
+      },
+      "dnMm": {
+        "1": 25,
+        "1-1/4": 32,
+        "1-1/2": 40,
+        "2": 50,
+        "2-1/2": 65,
+        "3": 80,
+        "4": 100,
+        "6": 150,
+        "8": 200,
+        "10": 250
+      }
+    },
+    "CPVC_SDR13_5": {
+      "id": "CPVC_SDR13_5",
+      "label": "CPVC SDR 13.5 (ASTM F442 / UL 1821)",
+      "roughnessIn": 0.00006,
+      "maxNominalIn": "3",
+      "wetOnly": true,
+      "allowedHazards": ["LH", "OH1", "OH2"],
+      "warnHazards": ["OH1", "OH2"],
+      "blockedHazards": ["EH1", "EH2"],
+      "internalDiametersIn": {
+        "1": 1.101,
+        "1-1/4": 1.394,
+        "1-1/2": 1.598,
+        "2": 2.003,
+        "2-1/2": 2.423,
+        "3": 2.95
+      },
+      "dnMm": {
+        "1": 25,
+        "1-1/4": 32,
+        "1-1/2": 40,
+        "2": 50,
+        "2-1/2": 65,
+        "3": 80
+      }
+    }
+  },
+  "nominalSizeOrder": ["1", "1-1/4", "1-1/2", "2", "2-1/2", "3", "4", "6", "8", "10"]
+}

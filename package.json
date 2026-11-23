@@ -1,0 +1,49 @@
+{
+  "name": "cthugha-afss-calculator",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check src scripts tests e2e",
+    "test:unit": "vitest run tests/unit",
+    "test:golden": "vitest run tests/golden",
+    "test:property": "vitest run tests/property",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:e2e:smoke": "playwright test e2e/01-anti-cockpit-budget.spec.ts e2e/09-a11y-keyboard-ergonomics.spec.ts",
+    "check:engine-purity": "tsx scripts/check-engine-purity.ts",
+    "check:governance": "tsx scripts/check-governance.ts"
+  },
+  "dependencies": {
+    "@react-pdf/renderer": "^4.3.0",
+    "d3-scale": "^4.0.2",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "recharts": "^2.15.3",
+    "zod": "^3.25.0",
+    "zustand": "^5.0.5"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
+    "@biomejs/biome": "^1.9.4",
+    "@playwright/test": "^1.52.0",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.3.0",
+    "@types/d3-scale": "^4.0.9",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.5.0",
+    "fast-check": "^3.23.2",
+    "jsdom": "^26.1.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.4"
+  }
+}

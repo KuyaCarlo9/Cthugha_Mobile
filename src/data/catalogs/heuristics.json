@@ -1,0 +1,37 @@
+{
+  "catalogVersion": "1.0.0",
+  "source": "heuristic",
+  "description": "Non-code engineering heuristics for Tier 1 Smart MVP preliminary calculations (GM-04, GM-09, GM-11, GM-12)",
+  "defaults": {
+    "fittingMultiplier": {
+      "value": 1.2,
+      "min": 1.0,
+      "max": 2.0,
+      "source": "heuristic",
+      "label": "Fitting Equivalent-Length Multiplier (x1.20 straight pipe length)"
+    },
+    "riserValveLossPsi": {
+      "value": 10.0,
+      "min": 0.0,
+      "max": 50.0,
+      "source": "heuristic",
+      "label": "Riser & Alarm/Check/Backflow Valve Loss Allowance (+10.0 psi)"
+    },
+    "safetyMargin": {
+      "mode": "AUTO_MAX_10PSI_10PCT",
+      "minFixedPsi": 10.0,
+      "percentageOfDemand": 0.1,
+      "source": "heuristic",
+      "label": "Safety Margin Cushion: max(10.0 psi, 10% of system demand pressure)"
+    },
+    "velocityLimitsFtPerSec": {
+      "branchSeedMax": 20.0,
+      "crossMainSeedMax": 12.0,
+      "feedAndRiserSeedMax": 10.0,
+      "cautionAdvisory": 20.0,
+      "criticalAdvisory": 32.0,
+      "source": "heuristic",
+      "label": "Pipe Velocity Seeding & Advisory Thresholds (ft/s)"
+    }
+  }
+}

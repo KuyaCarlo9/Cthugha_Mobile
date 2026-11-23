@@ -1,0 +1,64 @@
+name: CTHUGHA Governance & Release Gates CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-and-test:
+    name: 4-Axis Governance, Engine Purity, Unit/Golden/Property & E2E Gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository (with full history and tags for check-governance)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Gate 1 — 4-Axis Edit-Access Governance Check (GM-14, GM-15, GM-28)
+        run: npm run check:governance
+
+      - name: Gate 2 — L0 Engine Purity Check
+        run: npm run check:engine-purity
+
+      - name: Gate 3 — TypeScript Strict Typecheck
+        run: npm run typecheck
+
+      - name: Gate 4 — L0 Golden Test Suite (GLD-01..GLD-08)
+        run: npm run test:golden
+
+      - name: Gate 5 — L2 Unit Test Suite
+        run: npm run test:unit
+
+      - name: Gate 6 — L2 Property-Based Invariant Suite (fast-check)
+        run: npm run test:property
+
+      - name: Gate 7 — Production Vite Bundle Build
+        run: npm run build
+
+      - name: Install Playwright Browsers (Chromium, Firefox, WebKit)
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Gate 8 — L1 Playwright E2E Release Gates (E2E-01..E2E-10)
+        run: npm run test:e2e

@@ -1,0 +1,19 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Playwright artifacts
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+
+# Transient local governance unlock token (MASTER_PLAN.md §3.2 & §5)
+.agents/unlock-token.json
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log

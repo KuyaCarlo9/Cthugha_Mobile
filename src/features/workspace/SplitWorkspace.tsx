@@ -1,0 +1,296 @@
+import { AlertTriangle, CheckCircle2, Info, ShieldAlert } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useAFSSStore } from "../../store/useAFSSStore";
+import { EngineeringDefaultsDrawerL2 } from "../inputs/EngineeringDefaultsDrawerL2";
+import { PrimaryInputsL1 } from "../inputs/PrimaryInputsL1";
+import { EngineeringProofTabsL3 } from "../outputs/EngineeringProofTabsL3";
+import { ExecutiveVerdictCardsL1 } from "../outputs/ExecutiveVerdictCardsL1";
+import { GuardrailBanner } from "../outputs/GuardrailBanner";
+import { RemoteAreaAndAssumptionsL2 } from "../outputs/RemoteAreaAndAssumptionsL2";
+import { SupplyDemandChartL2 } from "../outputs/SupplyDemandChartL2";
+import { formatRatedFlow, formatRatedPressure, formatTankVolume } from "../outputs/formatters";
+
+const DESKTOP_BREAKPOINT_PX = 900;
+
+function detectIsMobileViewport(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  if (typeof window.innerWidth === "number" && window.innerWidth > 0) {
+    return window.innerWidth < DESKTOP_BREAKPOINT_PX;
+  }
+  if (typeof window.matchMedia === "function") {
+    return window.matchMedia(`(max-width: ${DESKTOP_BREAKPOINT_PX - 1}px)`).matches;
+  }
+  return false;
+}
+
+export function SplitWorkspace() {
+  const [isMobile, setIsMobile] = useState<boolean>(detectIsMobileViewport);
+
+  const activeMobileTab = useAFSSStore((s) => s.activeMobileTab);
+  const setActiveMobileTab = useAFSSStore((s) => s.setActiveMobileTab);
+  const inputReadiness = useAFSSStore((s) => s.inputReadiness);
+  const missingFields = useAFSSStore((s) => s.missingFields);
+  const lastResult = useAFSSStore((s) => s.lastResult);
+  const displayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsMobile(detectIsMobileViewport());
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  const renderMobileStickySummaryBar = () => {
+    if (inputReadiness === "AWAITING_REQUIRED_INPUT") {
+      return (
+        <div
+          data-testid="mobile-sticky-verdict-bar"
+          style={{
+            backgroundColor: "#f0f9ff",
+            borderTop: "2px solid #0284c7",
+            color: "#0c4a6e",
+            padding: "8px 12px",
+            fontSize: "12px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 700 }}>
+            <Info size={16} aria-hidden="true" />
+            <span>Awaiting Required Input ({missingFields.join(", ")})</span>
+          </div>
+          <span style={{ fontWeight: 700 }}>KPIs: —</span>
+        </div>
+      );
+    }
+
+    if (lastResult.status === "BLOCK" || lastResult.payload === null) {
+      const firstBlock = lastResult.flags.find((f) => f.severity === "BLOCK");
+      return (
+        <div
+          data-testid="mobile-sticky-verdict-bar"
+          style={{
+            backgroundColor: "#fef2f2",
+            borderTop: "2px solid #b91c1c",
+            color: "#7f1d1d",
+            padding: "8px 12px",
+            fontSize: "12px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "4px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontWeight: 700 }}>
+              <ShieldAlert size={16} aria-hidden="true" />
+              BLOCK: {firstBlock ? firstBlock.title : "Engineering Boundary Exceeded"}
+            </span>
+            <span style={{ fontWeight: 700 }}>KPIs: —</span>
+          </div>
+          {activeMobileTab === "INPUTS" ? <GuardrailBanner /> : null}
+        </div>
+      );
+    }
+
+    const { equipment } = lastResult.payload;
+    const isWarn = lastResult.status === "WARN";
+    const pumpSummary = equipment.firePumpRequired
+      ? `${formatRatedFlow(equipment.ratedFlowGpm, displayUnitSystem)} @ ${formatRatedPressure(equipment.ratedNetPressurePsi, displayUnitSystem)}`
+      : "Municipal Pass";
+    const tankSummary = formatTankVolume(equipment.tankEffectiveVolumeGal, displayUnitSystem);
+
+    return (
+      <div
+        data-testid="mobile-sticky-verdict-bar"
+        style={{
+          backgroundColor: isWarn ? "#fffbeb" : "#f0fdf4",
+          borderTop: isWarn ? "2px solid #d97706" : "2px solid #16a34a",
+          color: isWarn ? "#78350f" : "#14532d",
+          padding: "8px 12px",
+          fontSize: "12px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "6px",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+          }}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontWeight: 700 }}>
+            {isWarn ? (
+              <AlertTriangle size={15} aria-hidden="true" />
+            ) : (
+              <CheckCircle2 size={15} aria-hidden="true" />
+            )}
+            <span>{isWarn ? `WARN (${lastResult.flags.length})` : "OK"}</span>
+          </span>
+          <span style={{ fontWeight: 700 }}>
+            Pump: {pumpSummary} · Tank: {tankSummary}
+          </span>
+        </div>
+        {isWarn && activeMobileTab === "INPUTS" ? <GuardrailBanner /> : null}
+      </div>
+    );
+  };
+
+  if (isMobile) {
+    return (
+      <div
+        data-testid="split-workspace-mobile"
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          minHeight: "calc(100vh - 88px)",
+          paddingBottom: "110px",
+        }}
+      >
+        {activeMobileTab === "INPUTS" ? (
+          <div
+            data-testid="mobile-pane-inputs"
+            style={{
+              padding: "12px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+            }}
+          >
+            <PrimaryInputsL1 />
+            <EngineeringDefaultsDrawerL2 />
+          </div>
+        ) : (
+          <div
+            data-testid="mobile-pane-verdict"
+            style={{
+              padding: "12px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+            }}
+          >
+            <GuardrailBanner />
+            <ExecutiveVerdictCardsL1 />
+            <SupplyDemandChartL2 />
+            <RemoteAreaAndAssumptionsL2 />
+            <EngineeringProofTabsL3 />
+          </div>
+        )}
+
+        {/* Docked Sticky Verdict Bar + Two-Tab Navigation */}
+        <div
+          style={{
+            position: "fixed",
+            bottom: 0,
+            left: 0,
+            right: 0,
+            zIndex: 40,
+            backgroundColor: "#ffffff",
+            boxShadow: "0 -2px 10px rgba(15, 23, 42, 0.1)",
+          }}
+        >
+          {renderMobileStickySummaryBar()}
+
+          <nav
+            aria-label="Mobile Workspace Navigation"
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              borderTop: "1px solid #cbd5e1",
+              backgroundColor: "#0f172a",
+            }}
+          >
+            <button
+              type="button"
+              data-testid="mobile-tab-inputs"
+              aria-current={activeMobileTab === "INPUTS" ? "page" : undefined}
+              onClick={() => setActiveMobileTab("INPUTS")}
+              style={{
+                padding: "10px 12px",
+                fontSize: "13px",
+                fontWeight: 700,
+                border: "none",
+                cursor: "pointer",
+                backgroundColor: activeMobileTab === "INPUTS" ? "#0284c7" : "#0f172a",
+                color: "#ffffff",
+              }}
+            >
+              Inputs
+            </button>
+            <button
+              type="button"
+              data-testid="mobile-tab-verdict"
+              aria-current={activeMobileTab === "VERDICT" ? "page" : undefined}
+              onClick={() => setActiveMobileTab("VERDICT")}
+              style={{
+                padding: "10px 12px",
+                fontSize: "13px",
+                fontWeight: 700,
+                border: "none",
+                cursor: "pointer",
+                backgroundColor: activeMobileTab === "VERDICT" ? "#0284c7" : "#0f172a",
+                color: "#ffffff",
+              }}
+            >
+              Verdict
+            </button>
+          </nav>
+        </div>
+      </div>
+    );
+  }
+
+  // Desktop (>= 900px): 38% Left Pane / 62% Right Pane Split Workspace
+  return (
+    <div
+      data-testid="split-workspace-desktop"
+      style={{
+        display: "grid",
+        gridTemplateColumns: "38% 62%",
+        alignItems: "start",
+        maxWidth: "1600px",
+        margin: "0 auto",
+        padding: "16px",
+        gap: "16px",
+      }}
+    >
+      <div
+        data-testid="workspace-left-pane"
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "14px",
+          paddingRight: "8px",
+        }}
+      >
+        <PrimaryInputsL1 />
+        <EngineeringDefaultsDrawerL2 />
+      </div>
+
+      <div
+        data-testid="workspace-right-pane"
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "14px",
+          paddingLeft: "8px",
+        }}
+      >
+        <GuardrailBanner />
+        <ExecutiveVerdictCardsL1 />
+        <SupplyDemandChartL2 />
+        <RemoteAreaAndAssumptionsL2 />
+        <EngineeringProofTabsL3 />
+      </div>
+    </div>
+  );
+}

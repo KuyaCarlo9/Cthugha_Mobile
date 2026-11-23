@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "CTHUGHA — Automatic Fire Sprinkler System Calculator",
+  "short_name": "CTHUGHA AFSS",
+  "description": "Preliminary Design & Feasibility Automatic Fire Sprinkler System Calculator (NFPA 13 / NFPA 20 / NFPA 22 / RA 9514 RIRR)",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f1f5f9",
+  "theme_color": "#0f172a",
+  "categories": ["engineering", "utilities", "productivity"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

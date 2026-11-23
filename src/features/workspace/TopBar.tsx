@@ -1,0 +1,528 @@
+import { FileDown, FileUp, FolderDown, UserCheck } from "lucide-react";
+import { type ChangeEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { generateAndDownloadPdfReport } from "../../export/PdfReportDocument";
+import { downloadProjectJsonFile, readProjectJsonFile } from "../../export/projectJsonIo";
+import { useAFSSStore } from "../../store/useAFSSStore";
+
+export function TopBar() {
+  const projectInput = useAFSSStore((s) => s.projectInput);
+  const displayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
+  const lastResult = useAFSSStore((s) => s.lastResult);
+  const setDisplayUnitSystem = useAFSSStore((s) => s.setDisplayUnitSystem);
+  const setProjectMeta = useAFSSStore((s) => s.setProjectMeta);
+  const loadProjectInput = useAFSSStore((s) => s.loadProjectInput);
+
+  const [isPmePopoverOpen, setIsPmePopoverOpen] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
+
+  const displayedTitle = titleDraft !== null ? titleDraft : projectInput.projectMeta.title;
+
+  const handleTitleChange = (raw: string) => {
+    setTitleDraft(raw);
+    if (raw.trim().length > 0) {
+      setProjectMeta({ title: raw });
+    }
+  };
+
+  const handleTitleBlur = () => {
+    if (titleDraft !== null) {
+      setProjectMeta({ title: titleDraft });
+      setTitleDraft(null);
+    }
+  };
+
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isPmePopoverOpen) return;
+    const handleKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsPmePopoverOpen(false);
+      }
+    };
+    const handleClickOutside = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setIsPmePopoverOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [isPmePopoverOpen]);
+
+  const handleUnitKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+      e.preventDefault();
+      setDisplayUnitSystem("US");
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setDisplayUnitSystem("SI");
+    }
+  };
+
+  const handleExportJson = () => {
+    setImportError(null);
+    downloadProjectJsonFile(projectInput);
+  };
+
+  const handleImportJsonChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportError(null);
+    try {
+      const migrated = await readProjectJsonFile(file);
+      loadProjectInput(migrated);
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : "Failed to import .afss.json file.");
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  const handleExportPdf = async () => {
+    setIsExportingPdf(true);
+    try {
+      await generateAndDownloadPdfReport(projectInput, lastResult, displayUnitSystem);
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const hasPmeDetails =
+    projectInput.projectMeta.preparedByPme.trim().length > 0 ||
+    projectInput.projectMeta.prcLicenseNo.trim().length > 0;
+
+  return (
+    <header
+      data-testid="workspace-topbar"
+      style={{
+        backgroundColor: "#0f172a",
+        color: "#f8fafc",
+        borderBottom: "1px solid #1e293b",
+        padding: "10px 16px",
+      }}
+    >
+      {/* Liability & Positioning Banner (GM-24) */}
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "8px",
+          paddingBottom: "8px",
+          marginBottom: "8px",
+          borderBottom: "1px solid #1e293b",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+          <span
+            style={{
+              fontWeight: 800,
+              fontSize: "14px",
+              letterSpacing: "0.06em",
+              color: "#ffffff",
+            }}
+          >
+            CTHUGHA AFSS
+          </span>
+          <span
+            data-testid="positioning-badge"
+            style={{
+              display: "inline-block",
+              backgroundColor: "#7f1d1d",
+              color: "#fecaca",
+              border: "1px solid #ef4444",
+              borderRadius: "4px",
+              padding: "2px 8px",
+              fontSize: "11px",
+              fontWeight: 700,
+              letterSpacing: "0.03em",
+            }}
+          >
+            PRELIMINARY DESIGN &amp; FEASIBILITY — NOT FOR PERMIT SUBMITTAL
+          </span>
+        </div>
+
+        <div style={{ fontSize: "11px", color: "#cbd5e1" }}>
+          NFPA 13 (2022) · NFPA 20 (2022) · NFPA 22 (2023) · RA 9514 RIRR (2019)
+        </div>
+      </div>
+
+      {/* Interactive Controls Bar */}
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+        }}
+      >
+        {/* Project Title & PME / PRC Popover Button */}
+        <div
+          ref={popoverRef}
+          style={{
+            position: "relative",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: "8px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+            <label
+              htmlFor="topbar-project-title"
+              style={{ fontSize: "12px", fontWeight: 600, color: "#cbd5e1" }}
+            >
+              Project:
+            </label>
+            <input
+              id="topbar-project-title"
+              data-testid="input-project-title"
+              type="text"
+              value={displayedTitle}
+              onChange={(e) => handleTitleChange(e.target.value)}
+              onBlur={handleTitleBlur}
+              aria-label="Project Title"
+              style={{
+                backgroundColor: "#1e293b",
+                color: "#ffffff",
+                border: "1px solid #334155",
+                borderRadius: "6px",
+                padding: "5px 10px",
+                fontSize: "13px",
+                fontWeight: 600,
+                minWidth: "210px",
+              }}
+            />
+          </div>
+
+          <button
+            type="button"
+            data-testid="btn-pme-meta"
+            aria-expanded={isPmePopoverOpen}
+            aria-haspopup="dialog"
+            onClick={() => setIsPmePopoverOpen((prev) => !prev)}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              backgroundColor: hasPmeDetails ? "#1e3a8a" : "#1e293b",
+              color: "#f8fafc",
+              border: "1px solid #475569",
+              borderRadius: "6px",
+              padding: "5px 10px",
+              fontSize: "12px",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            <UserCheck size={14} aria-hidden="true" />
+            <span>
+              {hasPmeDetails
+                ? `PME: ${projectInput.projectMeta.preparedByPme || "Set"} (${projectInput.projectMeta.prcLicenseNo || "PRC"})`
+                : "PME / PRC License Info"}
+            </span>
+          </button>
+
+          {isPmePopoverOpen ? (
+            <dialog
+              open
+              aria-label="Project & PME Submittal Metadata"
+              data-testid="pme-meta-popover"
+              style={{
+                position: "absolute",
+                top: "calc(100% + 8px)",
+                left: 0,
+                margin: 0,
+                zIndex: 50,
+                width: "320px",
+                backgroundColor: "#ffffff",
+                color: "#0f172a",
+                border: "1px solid #cbd5e1",
+                borderRadius: "10px",
+                padding: "14px",
+                boxShadow: "0 10px 25px rgba(15, 23, 42, 0.25)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "10px",
+              }}
+            >
+              <div style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
+                PME &amp; Project Submittal Metadata
+              </div>
+
+              <div>
+                <label
+                  htmlFor="popover-project-title"
+                  style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#334155" }}
+                >
+                  Project Title
+                </label>
+                <input
+                  id="popover-project-title"
+                  data-testid="popover-input-title"
+                  type="text"
+                  value={displayedTitle}
+                  onChange={(e) => handleTitleChange(e.target.value)}
+                  onBlur={handleTitleBlur}
+                  style={{
+                    width: "100%",
+                    marginTop: "3px",
+                    padding: "6px 8px",
+                    fontSize: "13px",
+                    border: "1px solid #cbd5e1",
+                    borderRadius: "6px",
+                    color: "#0f172a",
+                  }}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="popover-pme-name"
+                  style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#334155" }}
+                >
+                  Prepared by (Professional Mechanical Engineer)
+                </label>
+                <input
+                  id="popover-pme-name"
+                  data-testid="input-pme-name"
+                  type="text"
+                  placeholder="e.g. Engr. Juan Dela Cruz, PME"
+                  value={projectInput.projectMeta.preparedByPme}
+                  onChange={(e) => setProjectMeta({ preparedByPme: e.target.value })}
+                  style={{
+                    width: "100%",
+                    marginTop: "3px",
+                    padding: "6px 8px",
+                    fontSize: "13px",
+                    border: "1px solid #cbd5e1",
+                    borderRadius: "6px",
+                    color: "#0f172a",
+                  }}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="popover-prc-license"
+                  style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#334155" }}
+                >
+                  PRC License No.
+                </label>
+                <input
+                  id="popover-prc-license"
+                  data-testid="input-prc-license"
+                  type="text"
+                  placeholder="e.g. 0012345"
+                  value={projectInput.projectMeta.prcLicenseNo}
+                  onChange={(e) => setProjectMeta({ prcLicenseNo: e.target.value })}
+                  style={{
+                    width: "100%",
+                    marginTop: "3px",
+                    padding: "6px 8px",
+                    fontSize: "13px",
+                    border: "1px solid #cbd5e1",
+                    borderRadius: "6px",
+                    color: "#0f172a",
+                  }}
+                />
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "4px" }}>
+                <button
+                  type="button"
+                  data-testid="btn-close-pme-meta"
+                  onClick={() => setIsPmePopoverOpen(false)}
+                  style={{
+                    backgroundColor: "#0284c7",
+                    color: "#ffffff",
+                    border: "none",
+                    borderRadius: "6px",
+                    padding: "5px 12px",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  Done
+                </button>
+              </div>
+            </dialog>
+          ) : null}
+        </div>
+
+        {/* Unit System Toggle, JSON Export/Import & PDF Export */}
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
+          {/* SI / US Unit System Segmented Toggle */}
+          <div
+            role="radiogroup"
+            aria-label="Display Unit System"
+            data-testid="toggle-unit-system"
+            onKeyDown={handleUnitKeyDown}
+            style={{
+              display: "inline-flex",
+              backgroundColor: "#1e293b",
+              border: "1px solid #334155",
+              borderRadius: "8px",
+              padding: "2px",
+            }}
+          >
+            <button
+              type="button"
+              // biome-ignore lint/a11y/useSemanticElements: Segmented radio group uses button[role="radio"] per spec
+              role="radio"
+              aria-checked={displayUnitSystem === "SI"}
+              data-testid="unit-btn-SI"
+              onClick={() => setDisplayUnitSystem("SI")}
+              style={{
+                padding: "4px 10px",
+                fontSize: "12px",
+                fontWeight: 700,
+                borderRadius: "6px",
+                border: "none",
+                cursor: "pointer",
+                backgroundColor: displayUnitSystem === "SI" ? "#0284c7" : "transparent",
+                color: "#ffffff",
+              }}
+            >
+              SI (Metric)
+            </button>
+            <button
+              type="button"
+              // biome-ignore lint/a11y/useSemanticElements: Segmented radio group uses button[role="radio"] per spec
+              role="radio"
+              aria-checked={displayUnitSystem === "US"}
+              data-testid="unit-btn-US"
+              onClick={() => setDisplayUnitSystem("US")}
+              style={{
+                padding: "4px 10px",
+                fontSize: "12px",
+                fontWeight: 700,
+                borderRadius: "6px",
+                border: "none",
+                cursor: "pointer",
+                backgroundColor: displayUnitSystem === "US" ? "#0284c7" : "transparent",
+                color: "#ffffff",
+              }}
+            >
+              Imperial (US)
+            </button>
+          </div>
+
+          {/* Export JSON */}
+          <button
+            type="button"
+            data-testid="btn-export-json"
+            onClick={handleExportJson}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "5px",
+              backgroundColor: "#1e293b",
+              color: "#f8fafc",
+              border: "1px solid #475569",
+              borderRadius: "6px",
+              padding: "5px 10px",
+              fontSize: "12px",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            <FolderDown size={14} aria-hidden="true" />
+            <span>Export .afss.json</span>
+          </button>
+
+          {/* Import JSON */}
+          <label
+            htmlFor="topbar-import-json"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "5px",
+              backgroundColor: "#1e293b",
+              color: "#f8fafc",
+              border: "1px solid #475569",
+              borderRadius: "6px",
+              padding: "5px 10px",
+              fontSize: "12px",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            <FileUp size={14} aria-hidden="true" />
+            <span>Import .afss.json</span>
+            <input
+              ref={fileInputRef}
+              id="topbar-import-json"
+              data-testid="input-import-json"
+              type="file"
+              accept=".json,.afss.json,application/json"
+              onChange={handleImportJsonChange}
+              style={{
+                position: "absolute",
+                width: "1px",
+                height: "1px",
+                padding: 0,
+                margin: "-1px",
+                overflow: "hidden",
+                clip: "rect(0, 0, 0, 0)",
+                whiteSpace: "nowrap",
+                border: 0,
+              }}
+            />
+          </label>
+
+          {/* Export PDF Report */}
+          <button
+            type="button"
+            data-testid="btn-export-pdf"
+            disabled={isExportingPdf}
+            onClick={handleExportPdf}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              backgroundColor: "#0284c7",
+              color: "#ffffff",
+              border: "1px solid #38bdf8",
+              borderRadius: "6px",
+              padding: "5px 12px",
+              fontSize: "12px",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            <FileDown size={14} aria-hidden="true" />
+            <span>{isExportingPdf ? "Generating PDF..." : "Export PDF Report"}</span>
+          </button>
+        </div>
+      </div>
+
+      {importError ? (
+        <div
+          role="alert"
+          data-testid="json-import-error"
+          style={{
+            marginTop: "8px",
+            padding: "6px 10px",
+            backgroundColor: "#7f1d1d",
+            color: "#fecaca",
+            borderRadius: "6px",
+            fontSize: "12px",
+          }}
+        >
+          Import Error: {importError}
+        </div>
+      ) : null}
+    </header>
+  );
+}

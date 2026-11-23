@@ -1,0 +1,619 @@
+import heuristicsCatalog from "../data/catalogs/heuristics.json";
+import pipesCatalog from "../data/catalogs/pipes.json";
+import nfpa13Data from "../data/standards/nfpa13-2022.json";
+import nfpa20Data from "../data/standards/nfpa20-2022.json";
+import nfpa22Data from "../data/standards/nfpa22-2023.json";
+import ra9514Data from "../data/standards/ra9514-rirr-2019.json";
+import {
+  AFSSResultSchema,
+  type AFSSResult,
+  type AssumptionRecord,
+  type HazardClass,
+  type ProjectInput,
+  ProjectInputSchema,
+} from "../schema/afss.schema";
+import {
+  evaluateFirePumpTotalPressureAtFlow,
+  municipalSupplyPressureAtFlow,
+  NFPA20_STANDARD_PUMPS,
+  sizeEquipmentAndCurves,
+  type CurvesPayload,
+  type DemandPayload,
+  type EquipmentPayload,
+  type Nfpa20PumpTableRow,
+  type SizeEquipmentResult,
+} from "./equipment";
+import {
+  computeQuickResponseReductionPct,
+  computeRemoteAreaGeometry,
+  type RemoteAreaGeometry,
+} from "./geometry";
+import {
+  darcyWeisbachLossPsi,
+  elevationLossPsi,
+  getVelocityStatus,
+  hazenWilliamsLossPerFt,
+  pipeVelocityFtPerSec,
+  resolveActualIdIn,
+  resolveHazenWilliamsCFactor,
+  seedBranchNominalIn,
+  seedMainNominalIn,
+  solveSingleBranchLine,
+  solveTreeHydraulics,
+  sprinklerDischargeFlowGpm,
+  velocityPressurePsi,
+  type RemoteAreaGeometryLike,
+  type SingleBranchSolveParams,
+  type SingleBranchSolveResult,
+  type SynthesizedNetworkLike,
+  type TreeHydraulicsResult,
+} from "./hydraulics";
+import {
+  getActualPipeIdIn,
+  materializeNetwork,
+  resolveCFactor,
+  seedBranchNominalSize,
+  seedMainNominalSize,
+  type MaterializedNetwork,
+} from "./network";
+import {
+  barPerMToPsiPerFt,
+  barToPsi,
+  convertSIToUS,
+  convertUSToSI,
+  formatValueForDisplay,
+  fpsToMps,
+  FT_TO_M,
+  FT2_TO_M2,
+  ft2ToM2,
+  ftToM,
+  GAL_TO_L,
+  GAL_TO_M3,
+  galToM3,
+  GPM_PER_FT2_TO_MM_PER_MIN,
+  gpmPerFt2ToMmPerMin,
+  gpmToLpm,
+  IN_TO_MM,
+  inToMm,
+  K_US_TO_K_METRIC,
+  kMetricToKUs,
+  kUsToKMetric,
+  lpmToGpm,
+  m2ToFt2,
+  m3ToGal,
+  mmPerMinToGpmPerFt2,
+  mmToIn,
+  mpsToFps,
+  mToFt,
+  PSI_PER_FT_TO_BAR_PER_M,
+  PSI_TO_BAR,
+  psiPerFtToBarPerM,
+  psiToBar,
+  roundTankVolumeGal,
+  roundTankVolumeM3,
+} from "./units";
+import { validatePostSolve, validatePreSolve, type PostSolveValidationContext } from "./validator";
+
+export const ENGINE_VERSION = "1.0.0";
+
+// ============================================================================
+// Pure Deterministic 64-bit Hex Hash (No Node crypto dependency)
+// ============================================================================
+
+function canonicalStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalStringify(item)).join(",")}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj)
+    .filter((k) => obj[k] !== undefined)
+    .sort();
+  const entries = keys.map((k) => `${JSON.stringify(k)}:${canonicalStringify(obj[k])}`);
+  return `{${entries.join(",")}}`;
+}
+
+/**
+ * Pure TypeScript 64-bit deterministic FNV-1a / dual-32-bit hash returning a 16-char lowercase hex string.
+ * Runs identically in browser and Node/Vitest without importing Node's `crypto`.
+ */
+export function computeDeterministicHash64(data: unknown): string {
+  const str = typeof data === "string" ? data : canonicalStringify(data);
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5 ^ 0x9e3779b9;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x01000193);
+  }
+  const hex1 = (h1 >>> 0).toString(16).padStart(8, "0");
+  const hex2 = (h2 >>> 0).toString(16).padStart(8, "0");
+  return `${hex1}${hex2}`;
+}
+
+const STANDARDS_EDITION_HASH = computeDeterministicHash64({
+  nfpa13: nfpa13Data,
+  nfpa20: nfpa20Data,
+  nfpa22: nfpa22Data,
+  ra9514: ra9514Data,
+  pipes: pipesCatalog,
+  heuristics: heuristicsCatalog,
+});
+
+// ============================================================================
+// Assumptions & Citations Builders
+// ============================================================================
+
+function getSafeHazardSpec(hazardClass: HazardClass) {
+  if (hazardClass === "STORAGE_OVER_12FT") {
+    return nfpa13Data.hazards.OH1;
+  }
+  return nfpa13Data.hazards[hazardClass];
+}
+
+function buildAssumptions(
+  input: ProjectInput,
+  cFactorUsed: number,
+  safetyMarginPsi: number,
+): AssumptionRecord[] {
+  const hazSpec = getSafeHazardSpec(input.hazardClass);
+  const assumptions: AssumptionRecord[] = [];
+
+  // 1. Design Density
+  const isDensityOverridden = input.designDensityGpmPerFt2Override !== undefined;
+  const densityVal = input.designDensityGpmPerFt2Override ?? hazSpec.designDensityGpmPerFt2;
+  assumptions.push({
+    id: "DESIGN_DENSITY",
+    kind: isDensityOverridden ? "USER_OVERRIDE" : "CODE_DEFAULT",
+    label: "Design Application Density",
+    rawValueUS: densityVal,
+    unitCategory: "DENSITY_GPM_FT2",
+    citationOrReason: isDensityOverridden
+      ? `User override (${densityVal.toFixed(2)} gpm/ft² vs. NFPA 13 default ${hazSpec.designDensityGpmPerFt2.toFixed(2)} gpm/ft²)`
+      : `NFPA 13 (2022) ${hazSpec.citations.densityArea} (${hazSpec.label})`,
+  });
+
+  // 2. Base Design Area
+  const isBaseAreaOverridden = input.baseDesignAreaFt2Override !== undefined;
+  const baseAreaVal = input.baseDesignAreaFt2Override ?? hazSpec.baseDesignAreaFt2;
+  assumptions.push({
+    id: "BASE_DESIGN_AREA",
+    kind: isBaseAreaOverridden ? "USER_OVERRIDE" : "CODE_DEFAULT",
+    label: "Base Design Area (Ad0)",
+    rawValueUS: baseAreaVal,
+    unitCategory: "AREA_FT2",
+    citationOrReason: isBaseAreaOverridden
+      ? `User override (${baseAreaVal} ft² vs. NFPA 13 default ${hazSpec.baseDesignAreaFt2} ft²)`
+      : `NFPA 13 (2022) ${hazSpec.citations.densityArea} (${hazSpec.label})`,
+  });
+
+  // 3. Sprinkler K-Factor
+  assumptions.push({
+    id: "SPRINKLER_K_FACTOR",
+    kind: input.kFactor !== 5.6 ? "USER_OVERRIDE" : "CODE_DEFAULT",
+    label: "Sprinkler Discharge Coefficient (K-Factor)",
+    rawValueUS: input.kFactor,
+    unitCategory: "K_FACTOR_US",
+    citationOrReason: "NFPA 13 (2022) Table 7.2.2.1",
+  });
+
+  // 4. Hazen-Williams C-Factor
+  const isCFactorOverridden = input.cFactorOverride !== undefined;
+  assumptions.push({
+    id: "HAZEN_WILLIAMS_C",
+    kind: isCFactorOverridden ? "USER_OVERRIDE" : "CODE_DEFAULT",
+    label: "Hazen-Williams Pipe Roughness C-Factor",
+    rawValueUS: cFactorUsed,
+    unitCategory: "ENUM_TEXT",
+    textValue: `C = ${cFactorUsed}`,
+    citationOrReason: isCFactorOverridden
+      ? `User custom C-factor override (C = ${cFactorUsed})`
+      : "NFPA 13 (2022) Table 28.2.4.8.1",
+  });
+
+  // 5. Total Hose Stream Allowance
+  const isHoseOverridden = input.totalHoseAllowanceGpmOverride !== undefined;
+  const totalHoseVal = input.totalHoseAllowanceGpmOverride ?? hazSpec.totalHoseAllowanceGpm;
+  assumptions.push({
+    id: "TOTAL_HOSE_ALLOWANCE",
+    kind: isHoseOverridden ? "USER_OVERRIDE" : "CODE_DEFAULT",
+    label: "Total Combined Hose Stream Allowance",
+    rawValueUS: totalHoseVal,
+    unitCategory: "FLOW_GPM",
+    citationOrReason: isHoseOverridden
+      ? `User override (${totalHoseVal} gpm vs. NFPA 13 default ${hazSpec.totalHoseAllowanceGpm} gpm)`
+      : `NFPA 13 (2022) ${hazSpec.citations.hoseAndDuration}`,
+  });
+
+  // 6. Water Supply Duration
+  const isDurationOverridden = input.durationMinutesOverride !== undefined;
+  const durationVal = input.durationMinutesOverride ?? hazSpec.defaultDurationMinutes;
+  assumptions.push({
+    id: "WATER_SUPPLY_DURATION",
+    kind: isDurationOverridden ? "USER_OVERRIDE" : "CODE_DEFAULT",
+    label: "Water Supply Duration",
+    rawValueUS: durationVal,
+    unitCategory: "DURATION_MIN",
+    citationOrReason: isDurationOverridden
+      ? `User override (${durationVal} min vs. default upper bound ${hazSpec.defaultDurationMinutes} min)`
+      : `NFPA 13 (2022) ${hazSpec.citations.hoseAndDuration} & RA 9514 RIRR`,
+  });
+
+  // 7. Fitting Equivalent-Length Multiplier (Heuristic / Override)
+  const defaultFitMult = heuristicsCatalog.defaults.fittingMultiplier.value;
+  const isFitMultOverridden = Math.abs(input.heuristics.fittingMultiplier - defaultFitMult) > 1e-9;
+  assumptions.push({
+    id: "FITTING_MULTIPLIER",
+    kind: isFitMultOverridden ? "USER_OVERRIDE" : "HEURISTIC",
+    label: "Fitting Equivalent-Length Multiplier",
+    rawValueUS: input.heuristics.fittingMultiplier,
+    unitCategory: "MULTIPLIER",
+    citationOrReason: isFitMultOverridden
+      ? `User override (×${input.heuristics.fittingMultiplier.toFixed(2)} vs. default ×${defaultFitMult.toFixed(2)} heuristic)`
+      : heuristicsCatalog.defaults.fittingMultiplier.label,
+  });
+
+  // 8. Riser & Valve Loss Allowance (Heuristic / Override)
+  const defaultValveLoss = heuristicsCatalog.defaults.riserValveLossPsi.value;
+  const isValveLossOverridden = Math.abs(input.heuristics.riserValveLossPsi - defaultValveLoss) > 1e-9;
+  assumptions.push({
+    id: "RISER_VALVE_ALLOWANCE",
+    kind: isValveLossOverridden ? "USER_OVERRIDE" : "HEURISTIC",
+    label: "Riser & Valve Assembly Loss Allowance",
+    rawValueUS: input.heuristics.riserValveLossPsi,
+    unitCategory: "PRESSURE_PSI",
+    citationOrReason: isValveLossOverridden
+      ? `User override (+${input.heuristics.riserValveLossPsi.toFixed(1)} psi vs. default +${defaultValveLoss.toFixed(1)} psi heuristic)`
+      : heuristicsCatalog.defaults.riserValveLossPsi.label,
+  });
+
+  // 9. Safety Margin Cushion (Heuristic / Override)
+  const isSafetyMarginOverridden = input.heuristics.safetyMarginMode === "FIXED_PSI";
+  assumptions.push({
+    id: "SAFETY_MARGIN",
+    kind: isSafetyMarginOverridden ? "USER_OVERRIDE" : "HEURISTIC",
+    label: "Hydraulic Safety Margin Cushion",
+    rawValueUS: safetyMarginPsi,
+    unitCategory: "PRESSURE_PSI",
+    citationOrReason: isSafetyMarginOverridden
+      ? `User fixed safety margin override (${safetyMarginPsi.toFixed(1)} psi)`
+      : heuristicsCatalog.defaults.safetyMargin.label,
+  });
+
+  // 10. Network Topology Heuristic
+  assumptions.push({
+    id: "TOPOLOGY_MODEL",
+    kind: "HEURISTIC",
+    label: "Network Topology Model",
+    rawValueUS: null,
+    unitCategory: "ENUM_TEXT",
+    textValue:
+      input.network.kind === "idealized-tree"
+        ? "End-fed branch line & end-fed cross main tree"
+        : "Explicit tree graph network",
+    citationOrReason: "Tier 1 conservative end-fed tree synthesis heuristic (GM-12)",
+  });
+
+  // 11. Pipe Group Overrides if present
+  if (input.network.kind === "idealized-tree" && input.network.pipeGroupOverrides) {
+    const ov = input.network.pipeGroupOverrides;
+    if (ov.branchNominalIn) {
+      assumptions.push({
+        id: "PIPE_OVERRIDE_BRANCH",
+        kind: "USER_OVERRIDE",
+        label: "Branch Line Uniform Pipe Diameter Override",
+        rawValueUS: null,
+        unitCategory: "ENUM_TEXT",
+        textValue: `${ov.branchNominalIn} in.`,
+        citationOrReason: "User expert pipe size override (Input Level 3)",
+      });
+    }
+    if (ov.crossMainNominalIn) {
+      assumptions.push({
+        id: "PIPE_OVERRIDE_CROSS_MAIN",
+        kind: "USER_OVERRIDE",
+        label: "Cross Main Pipe Diameter Override",
+        rawValueUS: null,
+        unitCategory: "ENUM_TEXT",
+        textValue: `${ov.crossMainNominalIn} in.`,
+        citationOrReason: "User expert pipe size override (Input Level 3)",
+      });
+    }
+    if (ov.feedMainNominalIn) {
+      assumptions.push({
+        id: "PIPE_OVERRIDE_FEED_MAIN",
+        kind: "USER_OVERRIDE",
+        label: "Feed Main Pipe Diameter Override",
+        rawValueUS: null,
+        unitCategory: "ENUM_TEXT",
+        textValue: `${ov.feedMainNominalIn} in.`,
+        citationOrReason: "User expert pipe size override (Input Level 3)",
+      });
+    }
+    if (ov.riserNominalIn) {
+      assumptions.push({
+        id: "PIPE_OVERRIDE_RISER",
+        kind: "USER_OVERRIDE",
+        label: "System Riser Pipe Diameter Override",
+        rawValueUS: null,
+        unitCategory: "ENUM_TEXT",
+        textValue: `${ov.riserNominalIn} in.`,
+        citationOrReason: "User expert pipe size override (Input Level 3)",
+      });
+    }
+  }
+
+  return assumptions;
+}
+
+function buildCitationsUsed(input: ProjectInput): AFSSResult["citationsUsed"] {
+  const citations: AFSSResult["citationsUsed"] = [
+    {
+      standard: nfpa13Data.edition,
+      clause: "Figure 19.2.3.1.1 & Table 19.2.3.1.2",
+      description:
+        "Occupancy hazard minimum design density, base design area, hose stream allowance, and water supply duration.",
+      verified: nfpa13Data.verified,
+    },
+    {
+      standard: nfpa13Data.edition,
+      clause: "Tables 10.2.4.2.1(a)–(c), Table 7.2.2.1 & §28.2.4.9.1",
+      description:
+        "Maximum protection area and spacing per sprinkler, nominal K-factors, and 7.0 psi minimum operating head pressure.",
+      verified: nfpa13Data.verified,
+    },
+    {
+      standard: nfpa13Data.edition,
+      clause: "§28.2.2.1.1, §28.2.4.2.1 & Table 28.2.4.8.1",
+      description:
+        "Hazen-Williams pipe friction loss formula, remote area branch-line head count 1.2*sqrt(Ad)/S, and pipe C-factors.",
+      verified: nfpa13Data.verified,
+    },
+    {
+      standard: nfpa13Data.edition,
+      clause: "Chapter 27 (Tables 27.2.2.1.1 & 27.2.3.1.1) & Table 28.2.3.1.1",
+      description:
+        "Pipe schedule head-count tables for branch seeding and equivalent Schedule 40 pipe lengths for fittings and valves.",
+      verified: nfpa13Data.verified,
+    },
+  ];
+
+  if (input.isQuickResponse) {
+    citations.push({
+      standard: nfpa13Data.edition,
+      clause: "§19.2.3.2.3.1 & Figure 19.2.3.2.3.1",
+      description:
+        "Quick-Response sprinkler design area reduction y = 55 - 1.5*h for wet-pipe LH/OH systems with ceiling height 10–20 ft.",
+      verified: nfpa13Data.verified,
+    });
+  }
+
+  if (input.systemType === "dry" || input.isSlopedCeilingOver2In12) {
+    citations.push({
+      standard: nfpa13Data.edition,
+      clause: "§19.2.3.2.2, §19.2.3.2.4 & §19.2.3.2.7",
+      description:
+        "Multiplicative +30% design area modifiers for dry-pipe systems and sloped ceilings exceeding 2 in 12 pitch.",
+      verified: nfpa13Data.verified,
+    });
+  }
+
+  citations.push(
+    {
+      standard: nfpa20Data.edition,
+      clause: "§4.10.1, Table 4.22(a), §4.16.3.2, §4.16.3.4, §4.28 & §6.2.1",
+      description:
+        "Standard centrifugal fire pump rated capacities, suction/discharge headers, 15 ft/s suction limit, performance curve envelope, and jockey pump pressure settings.",
+      verified: nfpa20Data.verified,
+    },
+    {
+      standard: nfpa22Data.edition,
+      clause: nfpa22Data.clause,
+      description: nfpa22Data.rules.effectiveVolumeDescription,
+      verified: nfpa22Data.verified,
+    },
+    {
+      standard: ra9514Data.edition,
+      clause: "Rule 10 Division 6 (§10.2.6.6 & §10.2.6.7)",
+      description:
+        "Philippine Fire Code automatic sprinkler system, water supply reserve, and >= 15.0 m high-rise standpipe threshold.",
+      verified: ra9514Data.verified,
+    },
+  );
+
+  return citations;
+}
+
+// ============================================================================
+// Primary Pure Solver Entry Point: solve(rawInput: ProjectInput): AFSSResult
+// ============================================================================
+
+export function solve(rawInput: ProjectInput): AFSSResult {
+  const input = ProjectInputSchema.parse(rawInput);
+  const inputHash = computeDeterministicHash64(input);
+  const cFactorUsed = resolveHazenWilliamsCFactor(input);
+  const citationsUsed = buildCitationsUsed(input);
+
+  // Stage 0: Pre-Solve Hard BLOCK Validation
+  const preFlags = validatePreSolve(input);
+  const hasPreBlock = preFlags.some((f) => f.severity === "BLOCK");
+
+  if (hasPreBlock) {
+    const initialSafetyMargin =
+      input.heuristics.safetyMarginMode === "FIXED_PSI" ? input.heuristics.customSafetyMarginPsi : 10.0;
+    const assumptions = buildAssumptions(input, cFactorUsed, initialSafetyMargin);
+
+    const blockedResult: AFSSResult = {
+      schemaVersion: 1,
+      engineVersion: ENGINE_VERSION,
+      standardsEditionHash: STANDARDS_EDITION_HASH,
+      inputHash,
+      status: "BLOCK",
+      positioningBanner: "PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL",
+      flags: preFlags,
+      assumptions,
+      citationsUsed,
+      payload: null,
+    };
+
+    return AFSSResultSchema.parse(blockedResult);
+  }
+
+  // Stage 1: Remote Area & Head Count Geometry
+  const geom = computeRemoteAreaGeometry(input);
+
+  // Stage 2: Idealized Tree / Graph Network Materialization
+  const network = materializeNetwork(input, geom);
+
+  // Stage 3: Node-to-Node Hydraulic Walk
+  const hydraulics = solveTreeHydraulics(input, geom, network);
+
+  // Stage 4: System Demand, Municipal Supply Curve & Equipment Sizing
+  const equipAndCurves = sizeEquipmentAndCurves(input, hydraulics);
+
+  // Stage 5: Post-Solve Validation (Post-solve BLOCKs & WARNs)
+  const postFlags = validatePostSolve({
+    input,
+    remoteArea: geom,
+    hydraulics,
+    equipmentResult: equipAndCurves,
+    demand: equipAndCurves.demand,
+    equipment: equipAndCurves.equipment,
+    hydraulicSteps: hydraulics.hydraulicSteps,
+    pipeSchedule: equipAndCurves.pipeSchedule,
+  });
+
+  const allFlags = [...preFlags, ...postFlags];
+  const hasBlock = allFlags.some((f) => f.severity === "BLOCK");
+  const hasWarn = allFlags.some((f) => f.severity === "WARN");
+  const status: AFSSResult["status"] = hasBlock ? "BLOCK" : hasWarn ? "WARN" : "OK";
+
+  const assumptions = buildAssumptions(input, cFactorUsed, equipAndCurves.demand.safetyMarginPsi);
+
+  const result: AFSSResult = {
+    schemaVersion: 1,
+    engineVersion: ENGINE_VERSION,
+    standardsEditionHash: STANDARDS_EDITION_HASH,
+    inputHash,
+    status,
+    positioningBanner: "PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL",
+    flags: allFlags,
+    assumptions,
+    citationsUsed,
+    payload:
+      status === "BLOCK"
+        ? null
+        : {
+            remoteArea: {
+              baseAreaFt2: geom.baseAreaFt2,
+              dryMultiplier: geom.dryMultiplier,
+              slopeMultiplier: geom.slopeMultiplier,
+              qrReductionPct: geom.qrReductionPct,
+              finalAreaFt2: geom.finalAreaFt2,
+              designDensityGpmPerFt2: geom.designDensityGpmPerFt2,
+              spacingAlongBranchFt: geom.spacingAlongBranchFt,
+              spacingBetweenBranchesFt: geom.spacingBetweenBranchesFt,
+              coveragePerHeadFt2: geom.coveragePerHeadFt2,
+              totalOperatingHeadsN: geom.totalOperatingHeadsN,
+              headsPerBranchNb: geom.headsPerBranchNb,
+              activeBranchLines: geom.activeBranchLines,
+              remoteHeadFlowGpm: hydraulics.remoteHeadFlowGpm,
+              remoteHeadPressurePsi: hydraulics.remoteHeadPressurePsi,
+            },
+            demand: equipAndCurves.demand,
+            equipment: equipAndCurves.equipment,
+            curves: equipAndCurves.curves,
+            hydraulicSteps: hydraulics.hydraulicSteps,
+            pipeSchedule: equipAndCurves.pipeSchedule,
+          },
+  };
+
+  return AFSSResultSchema.parse(result);
+}
+
+// Re-export all helper functions and types from engine modules
+export {
+  // units.ts
+  FT_TO_M,
+  IN_TO_MM,
+  GAL_TO_L,
+  PSI_TO_BAR,
+  FT2_TO_M2,
+  PSI_PER_FT_TO_BAR_PER_M,
+  GPM_PER_FT2_TO_MM_PER_MIN,
+  K_US_TO_K_METRIC,
+  GAL_TO_M3,
+  ftToM,
+  mToFt,
+  inToMm,
+  mmToIn,
+  ft2ToM2,
+  m2ToFt2,
+  gpmToLpm,
+  lpmToGpm,
+  psiToBar,
+  barToPsi,
+  psiPerFtToBarPerM,
+  barPerMToPsiPerFt,
+  gpmPerFt2ToMmPerMin,
+  mmPerMinToGpmPerFt2,
+  kUsToKMetric,
+  kMetricToKUs,
+  fpsToMps,
+  mpsToFps,
+  galToM3,
+  m3ToGal,
+  convertUSToSI,
+  convertSIToUS,
+  roundTankVolumeM3,
+  roundTankVolumeGal,
+  formatValueForDisplay,
+  // geometry.ts
+  computeQuickResponseReductionPct,
+  computeRemoteAreaGeometry,
+  type RemoteAreaGeometry,
+  // network.ts
+  getActualPipeIdIn,
+  resolveCFactor,
+  seedBranchNominalSize,
+  seedMainNominalSize,
+  materializeNetwork,
+  type MaterializedNetwork,
+  // hydraulics.ts
+  hazenWilliamsLossPerFt,
+  darcyWeisbachLossPsi,
+  elevationLossPsi,
+  pipeVelocityFtPerSec,
+  velocityPressurePsi,
+  sprinklerDischargeFlowGpm,
+  resolveActualIdIn,
+  resolveHazenWilliamsCFactor,
+  getVelocityStatus,
+  seedBranchNominalIn,
+  seedMainNominalIn,
+  solveSingleBranchLine,
+  solveTreeHydraulics,
+  type SingleBranchSolveParams,
+  type SingleBranchSolveResult,
+  type RemoteAreaGeometryLike,
+  type SynthesizedNetworkLike,
+  type TreeHydraulicsResult,
+  // equipment.ts
+  NFPA20_STANDARD_PUMPS,
+  municipalSupplyPressureAtFlow,
+  evaluateFirePumpTotalPressureAtFlow,
+  sizeEquipmentAndCurves,
+  type Nfpa20PumpTableRow,
+  type DemandPayload,
+  type EquipmentPayload,
+  type CurvesPayload,
+  type SizeEquipmentResult,
+  // validator.ts
+  validatePreSolve,
+  validatePostSolve,
+  type PostSolveValidationContext,
+};

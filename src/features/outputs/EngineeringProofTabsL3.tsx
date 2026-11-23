@@ -1,0 +1,391 @@
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { useState } from "react";
+import type { AFSSResult } from "../../schema/afss.schema";
+import { useAFSSStore } from "../../store/useAFSSStore";
+import {
+  type DisplayUnitSystem,
+  type InputReadiness,
+  formatDiameter,
+  formatFlow,
+  formatFrictionGradient,
+  formatKFactor,
+  formatLength,
+  formatPipeNominal,
+  formatPressure,
+  formatVelocity,
+} from "./formatters";
+
+export interface EngineeringProofTabsL3Props {
+  inputReadiness?: InputReadiness;
+  lastResult?: AFSSResult | null;
+  displayUnitSystem?: DisplayUnitSystem;
+}
+
+type ProofTabId = "hydraulic-table" | "pipe-schedule" | "code-citations";
+
+const TH_STYLE: React.CSSProperties = {
+  textAlign: "left",
+  padding: "8px 10px",
+  borderBottom: "2px solid #cbd5e1",
+  backgroundColor: "#f8fafc",
+  fontSize: "11px",
+  fontWeight: 700,
+  color: "#334155",
+  whiteSpace: "nowrap",
+};
+
+const TD_STYLE: React.CSSProperties = {
+  padding: "7px 10px",
+  borderBottom: "1px solid #e2e8f0",
+  fontSize: "12px",
+  color: "#0f172a",
+  whiteSpace: "nowrap",
+};
+
+export function EngineeringProofTabsL3(props: EngineeringProofTabsL3Props) {
+  const [isProofOpen, setIsProofOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<ProofTabId>("hydraulic-table");
+
+  const storeInputReadiness = useAFSSStore((s) => s.inputReadiness);
+  const storeLastResult = useAFSSStore((s) => s.lastResult);
+  const storeDisplayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
+
+  const inputReadiness = props.inputReadiness ?? storeInputReadiness;
+  const lastResult = props.lastResult !== undefined ? props.lastResult : storeLastResult;
+  const displayUnitSystem = props.displayUnitSystem ?? storeDisplayUnitSystem;
+
+  const handleTabClick = (tab: ProofTabId) => {
+    if (!isProofOpen) {
+      setActiveTab(tab);
+      setIsProofOpen(true);
+    } else if (activeTab === tab) {
+      setIsProofOpen(false);
+    } else {
+      setActiveTab(tab);
+    }
+  };
+
+  const payload =
+    inputReadiness === "READY" && lastResult && lastResult.status !== "BLOCK" ? lastResult.payload : null;
+
+  const unitFlowHdr = displayUnitSystem === "SI" ? "L/min" : "GPM";
+  const unitLenHdr = displayUnitSystem === "SI" ? "m" : "ft";
+  const unitPressHdr = displayUnitSystem === "SI" ? "bar" : "PSI";
+  const unitGradHdr = displayUnitSystem === "SI" ? "bar/m" : "psi/ft";
+  const unitVelHdr = displayUnitSystem === "SI" ? "m/s" : "ft/s";
+  const unitDiaHdr = displayUnitSystem === "SI" ? "mm" : "in";
+
+  const tabButtonStyle = (tab: ProofTabId): React.CSSProperties => {
+    const selected = isProofOpen && activeTab === tab;
+    return {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "6px",
+      padding: "8px 14px",
+      borderRadius: "8px",
+      border: selected ? "1px solid #0284c7" : "1px solid #cbd5e1",
+      backgroundColor: selected ? "#e0f2fe" : "#ffffff",
+      color: selected ? "#0369a1" : "#334155",
+      fontSize: "13px",
+      fontWeight: 600,
+      cursor: "pointer",
+    };
+  };
+
+  return (
+    <section
+      data-testid="engineering-proof-tabs"
+      aria-label="Engineering Proof Tables and Code Citations"
+      style={{
+        backgroundColor: "#ffffff",
+        border: "1px solid #cbd5e1",
+        borderRadius: "10px",
+        padding: "14px 16px",
+      }}
+    >
+      <div
+        role="tablist"
+        aria-label="Engineering Proof Views"
+        style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}
+      >
+        <button
+          type="button"
+          role="tab"
+          data-testid="tab-btn-hydraulic-table"
+          aria-selected={isProofOpen && activeTab === "hydraulic-table"}
+          aria-expanded={isProofOpen && activeTab === "hydraulic-table"}
+          onClick={() => handleTabClick("hydraulic-table")}
+          style={tabButtonStyle("hydraulic-table")}
+        >
+          NFPA 13 Node-by-Node Hydraulic Table
+          {isProofOpen && activeTab === "hydraulic-table" ? (
+            <ChevronUp size={15} aria-hidden="true" />
+          ) : (
+            <ChevronDown size={15} aria-hidden="true" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          data-testid="tab-btn-pipe-schedule"
+          aria-selected={isProofOpen && activeTab === "pipe-schedule"}
+          aria-expanded={isProofOpen && activeTab === "pipe-schedule"}
+          onClick={() => handleTabClick("pipe-schedule")}
+          style={tabButtonStyle("pipe-schedule")}
+        >
+          Pipe Sizing Schedule & Velocity Audit
+          {isProofOpen && activeTab === "pipe-schedule" ? (
+            <ChevronUp size={15} aria-hidden="true" />
+          ) : (
+            <ChevronDown size={15} aria-hidden="true" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          data-testid="tab-btn-code-citations"
+          aria-selected={isProofOpen && activeTab === "code-citations"}
+          aria-expanded={isProofOpen && activeTab === "code-citations"}
+          onClick={() => handleTabClick("code-citations")}
+          style={tabButtonStyle("code-citations")}
+        >
+          Authoritative Code Citations & Audit Trail
+          {isProofOpen && activeTab === "code-citations" ? (
+            <ChevronUp size={15} aria-hidden="true" />
+          ) : (
+            <ChevronDown size={15} aria-hidden="true" />
+          )}
+        </button>
+      </div>
+
+      {isProofOpen ? (
+        <div role="tabpanel" style={{ marginTop: "14px" }}>
+          {activeTab === "hydraulic-table" ? (
+            <div data-testid="tab-hydraulic-table" style={{ overflowX: "auto" }}>
+              {payload && payload.hydraulicSteps.length > 0 ? (
+                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                  <thead>
+                    <tr>
+                      <th style={TH_STYLE}>Step / Segment ID</th>
+                      <th style={TH_STYLE}>Upstream → Downstream</th>
+                      <th style={TH_STYLE}>Elev z₁ → z₂ ({unitLenHdr})</th>
+                      <th style={TH_STYLE}>Head/Branch K</th>
+                      <th style={TH_STYLE}>Flow Added q ({unitFlowHdr})</th>
+                      <th style={TH_STYLE}>Cum. Flow Q ({unitFlowHdr})</th>
+                      <th style={TH_STYLE}>Nom. Size & ID ({unitDiaHdr})</th>
+                      <th style={TH_STYLE}>C-Factor</th>
+                      <th style={TH_STYLE}>Length L ({unitLenHdr})</th>
+                      <th style={TH_STYLE}>Fitting Equiv. Le ({unitLenHdr})</th>
+                      <th style={TH_STYLE}>Total Lt = L + Le ({unitLenHdr})</th>
+                      <th style={TH_STYLE}>Loss/Unit p ({unitGradHdr})</th>
+                      <th style={TH_STYLE}>Seg. Loss Pf ({unitPressHdr})</th>
+                      <th style={TH_STYLE}>Elev. Head Pe ({unitPressHdr})</th>
+                      <th style={TH_STYLE}>Velocity V ({unitVelHdr})</th>
+                      <th style={TH_STYLE}>Node Pressure Pt ({unitPressHdr})</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {payload.hydraulicSteps.map((row) => (
+                      <tr key={row.stepIndex}>
+                        <td style={TD_STYLE}>
+                          #{row.stepIndex} · {row.edgeId} ({row.group})
+                        </td>
+                        <td style={TD_STYLE}>
+                          {row.fromNodeId} → {row.toNodeId}
+                        </td>
+                        <td style={TD_STYLE}>
+                          {formatLength(row.elevFromFt, displayUnitSystem)} →{" "}
+                          {formatLength(row.elevToFt, displayUnitSystem)}
+                        </td>
+                        <td style={TD_STYLE}>
+                          {row.headOrBranchKFactor !== null
+                            ? formatKFactor(row.headOrBranchKFactor, displayUnitSystem)
+                            : "—"}
+                        </td>
+                        <td style={TD_STYLE}>{formatFlow(row.flowAddedGpm, displayUnitSystem)}</td>
+                        <td style={TD_STYLE}>{formatFlow(row.cumulativeFlowGpm, displayUnitSystem)}</td>
+                        <td style={TD_STYLE}>
+                          {formatPipeNominal(row.nominalIn, displayUnitSystem)} ·{" "}
+                          {formatDiameter(row.actualIdIn, displayUnitSystem)}
+                        </td>
+                        <td style={TD_STYLE}>{row.cFactor}</td>
+                        <td style={TD_STYLE}>{formatLength(row.straightLengthFt, displayUnitSystem)}</td>
+                        <td style={TD_STYLE}>
+                          {formatLength(row.fittingEquivLengthFt, displayUnitSystem)} (
+                          {row.fittingLengthSource})
+                        </td>
+                        <td style={TD_STYLE}>{formatLength(row.totalLengthFt, displayUnitSystem)}</td>
+                        <td style={TD_STYLE}>
+                          {formatFrictionGradient(row.frictionLossPerFtPsi, displayUnitSystem)}
+                        </td>
+                        <td style={TD_STYLE}>
+                          {formatPressure(row.segmentFrictionLossPsi, displayUnitSystem)}
+                        </td>
+                        <td style={TD_STYLE}>{formatPressure(row.elevationLossPsi, displayUnitSystem)}</td>
+                        <td
+                          style={{
+                            ...TD_STYLE,
+                            color:
+                              row.velocityStatus === "WARN_32"
+                                ? "#b91c1c"
+                                : row.velocityStatus === "WARN_20"
+                                  ? "#b45309"
+                                  : "#15803d",
+                            fontWeight: row.velocityStatus === "OK" ? 500 : 700,
+                          }}
+                        >
+                          {formatVelocity(row.velocityFtPerSec, displayUnitSystem)} ({row.velocityStatus})
+                        </td>
+                        <td style={TD_STYLE}>
+                          {formatPressure(row.upstreamTotalPressurePsi, displayUnitSystem)} →{" "}
+                          <strong>{formatPressure(row.downstreamTotalPressurePsi, displayUnitSystem)}</strong>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <div style={{ fontSize: "13px", color: "#64748b", padding: "10px 0" }}>
+                  No hydraulic calculation steps available in the current state.
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {activeTab === "pipe-schedule" ? (
+            <div data-testid="tab-pipe-schedule" style={{ overflowX: "auto" }}>
+              {payload && payload.pipeSchedule.length > 0 ? (
+                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                  <thead>
+                    <tr>
+                      <th style={TH_STYLE}>Group</th>
+                      <th style={TH_STYLE}>Segment</th>
+                      <th style={TH_STYLE}>Recommended Nominal</th>
+                      <th style={TH_STYLE}>Actual Nominal</th>
+                      <th style={TH_STYLE}>Design Flow ({unitFlowHdr})</th>
+                      <th style={TH_STYLE}>Velocity ({unitVelHdr})</th>
+                      <th style={TH_STYLE}>Limit ({unitVelHdr})</th>
+                      <th style={TH_STYLE}>Audit Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {payload.pipeSchedule.map((row) => (
+                      <tr key={`${row.group}-${row.segmentLabel}`}>
+                        <td style={TD_STYLE}>{row.group}</td>
+                        <td style={TD_STYLE}>{row.segmentLabel}</td>
+                        <td style={TD_STYLE}>
+                          {formatPipeNominal(row.recommendedNominalIn, displayUnitSystem)}
+                        </td>
+                        <td style={TD_STYLE}>
+                          {formatPipeNominal(row.actualNominalIn, displayUnitSystem)}
+                          {row.isOverridden ? " [USER OVERRIDE]" : ""}
+                        </td>
+                        <td style={TD_STYLE}>{formatFlow(row.designFlowGpm, displayUnitSystem)}</td>
+                        <td style={TD_STYLE}>{formatVelocity(row.velocityFtPerSec, displayUnitSystem)}</td>
+                        <td style={TD_STYLE}>{formatVelocity(row.limitFtPerSec, displayUnitSystem)}</td>
+                        <td
+                          style={{
+                            ...TD_STYLE,
+                            fontWeight: 700,
+                            color:
+                              row.status === "OK"
+                                ? "#15803d"
+                                : row.status === "WARN_32"
+                                  ? "#b91c1c"
+                                  : "#b45309",
+                          }}
+                        >
+                          {row.status}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <div style={{ fontSize: "13px", color: "#64748b", padding: "10px 0" }}>
+                  No pipe schedule available in the current state.
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {activeTab === "code-citations" ? (
+            <div
+              data-testid="tab-code-citations"
+              style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+            >
+              {lastResult ? (
+                <>
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      backgroundColor: "#f8fafc",
+                      border: "1px solid #cbd5e1",
+                      borderRadius: "8px",
+                      fontSize: "12px",
+                      color: "#334155",
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: "16px",
+                    }}
+                  >
+                    <div>
+                      <strong>Notice:</strong> {lastResult.positioningBanner}
+                    </div>
+                    <div>
+                      <strong>engineVersion:</strong> <code>{lastResult.engineVersion}</code>
+                    </div>
+                    <div>
+                      <strong>standardsEditionHash:</strong> <code>{lastResult.standardsEditionHash}</code>
+                    </div>
+                    <div>
+                      <strong>inputHash:</strong> <code>{lastResult.inputHash}</code>
+                    </div>
+                  </div>
+
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                      <thead>
+                        <tr>
+                          <th style={TH_STYLE}>Standard / Edition</th>
+                          <th style={TH_STYLE}>Clause / Table</th>
+                          <th style={TH_STYLE}>Engineering Rule</th>
+                          <th style={TH_STYLE}>Verification</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {lastResult.citationsUsed.map((c, idx) => (
+                          <tr key={`${c.standard}-${c.clause}-${idx}`}>
+                            <td style={TD_STYLE}>{c.standard}</td>
+                            <td style={TD_STYLE}>{c.clause}</td>
+                            <td style={{ ...TD_STYLE, whiteSpace: "normal", minWidth: "260px" }}>
+                              {c.description}
+                            </td>
+                            <td style={TD_STYLE}>
+                              <span
+                                style={{
+                                  fontWeight: 700,
+                                  color: c.verified ? "#15803d" : "#b45309",
+                                }}
+                              >
+                                {c.verified ? "Verified" : "Pending Hardcopy Verification"}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : (
+                <div style={{ fontSize: "13px", color: "#64748b" }}>No audit trail available yet.</div>
+              )}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
