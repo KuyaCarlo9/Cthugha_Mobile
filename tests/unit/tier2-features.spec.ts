@@ -18,7 +18,7 @@ describe("L2-GUARDED Tier 2 Store Actions & PDF Report Sections (GM-30..GM-35)",
       useAFSSStore.getState().seedGraphFromIdealizedTree();
       const state = useAFSSStore.getState();
 
-      expect(state.projectInput.schemaVersion).toBe(3);
+      expect(state.projectInput.schemaVersion).toBe(4);
       expect(state.projectInput.network.kind).toBe("graph");
       if (state.projectInput.network.kind === "graph") {
         expect(state.projectInput.network.nodes.length).toBeGreaterThan(2);

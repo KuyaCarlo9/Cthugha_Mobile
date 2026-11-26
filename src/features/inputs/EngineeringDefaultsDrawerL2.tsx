@@ -4,6 +4,7 @@ import { useAFSSStore } from "../../store/useAFSSStore";
 import { ExpertOverridesL3 } from "./ExpertOverridesL3";
 import { getHazardDefaults, isQrEligibleCombination } from "./hazardDefaults";
 import { Tier2ModulesDrawer } from "./Tier2ModulesDrawer";
+import { Tier4ModulesDrawer } from "./Tier4ModulesDrawer";
 import { UnitNumericInput } from "./UnitNumericInput";
 
 const K_FACTORS: KFactor[] = [5.6, 8.0, 11.2, 14.0, 16.8];
@@ -705,6 +706,7 @@ export function EngineeringDefaultsDrawerL2() {
           </div>
 
           <Tier2ModulesDrawer />
+          <Tier4ModulesDrawer />
           <ExpertOverridesL3 />
         </div>
       ) : null}

@@ -354,5 +354,38 @@
     "maxWallClearanceRatio": 0.5,
     "cmdaCeilingMaxFt": 30.0,
     "qrCeilingMaxFt": 20.0
+  },
+  "storageRules": {
+    "clause": "Chapters 20–23 (CMDA, CMSA, ESFR Ceiling-Only Storage up to 45 ft)",
+    "maxStorageCeilingHeightFt": 45.0,
+    "maxStorageHeightFt": 40.0,
+    "hoseAllowanceGpm": 250,
+    "defaultDurationMinutes": 60,
+    "cmdaBaseAreaFt2": 2000,
+    "cmdaDensityGpmPerFt2ByCommodity": {
+      "CLASS_I_II": 0.3,
+      "CLASS_III": 0.35,
+      "CLASS_IV": 0.45,
+      "GROUP_A_PLASTIC": 0.6
+    },
+    "cmsaHeadsByCommodity": {
+      "CLASS_I_II": { "operatingHeadsN": 15, "minPressurePsi": 25, "kFactor": 16.8 },
+      "CLASS_III": { "operatingHeadsN": 15, "minPressurePsi": 25, "kFactor": 16.8 },
+      "CLASS_IV": { "operatingHeadsN": 15, "minPressurePsi": 35, "kFactor": 19.6 },
+      "GROUP_A_PLASTIC": { "operatingHeadsN": 15, "minPressurePsi": 50, "kFactor": 25.2 }
+    },
+    "esfrByMaxCeilingFt": [
+      { "maxCeilingFt": 30, "kFactor": 14.0, "operatingHeadsN": 12, "minPressurePsi": 50 },
+      { "maxCeilingFt": 35, "kFactor": 16.8, "operatingHeadsN": 12, "minPressurePsi": 52 },
+      { "maxCeilingFt": 40, "kFactor": 22.4, "operatingHeadsN": 12, "minPressurePsi": 40 },
+      { "maxCeilingFt": 45, "kFactor": 25.2, "operatingHeadsN": 12, "minPressurePsi": 40 }
+    ]
+  },
+  "hangerSeismicRules": {
+    "clause": "Chapters 17 & 18 (Hanger Spacing & Seismic Lateral Bracing Fpw = Cp * Wp)",
+    "maxHangerSpacingFtSmallPipe": 12.0,
+    "maxHangerSpacingFtLargePipe": 15.0,
+    "smallPipeMaxNominalIn": "1-1/4",
+    "defaultSeismicCp": 0.5
   }
 }

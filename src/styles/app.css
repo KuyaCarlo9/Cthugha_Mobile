@@ -1308,3 +1308,37 @@ svg [data-testid^="canvas-edge-"]:focus-visible {
     transition: none;
   }
 }
+
+/* Tier 4: Gridded Matrix, Storage, Multi-Pump/PRV, Permit Gate & Project Library */
+[data-testid="tier4-modules-drawer"] {
+  border-left: 3px solid #0369a1;
+  overflow: hidden;
+  box-shadow: var(--afss-shadow-sm);
+}
+
+[data-testid="tier4-modules-drawer"] [role="tab"] {
+  cursor: pointer;
+  min-height: 34px;
+  font-weight: 600;
+}
+
+[data-testid="tier4-modules-drawer"] [role="tab"][aria-selected="true"] {
+  border-color: #0369a1;
+  background-color: #e0f2fe;
+  color: #0c4a6e;
+}
+
+[data-testid="tier4-verdict-summary"] {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-testid="tab-boq-hangers"] {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 899px) {
+  [data-testid="tier4-modules-drawer"] [role="tab"] {
+    flex: 1 1 auto;
+    text-align: center;
+  }
+}

@@ -32,6 +32,11 @@ const REQUIRED_L0_FILES: readonly string[] = [
   "src/engine/spatialDetector.ts",
   "src/engine/spatialValidator.ts",
   "src/engine/sprinklerRecommender.ts",
+  "src/engine/griddedSolver.ts",
+  "src/engine/storage.ts",
+  "src/engine/multiPumpAndPrv.ts",
+  "src/engine/boqAndHangers.ts",
+  "src/engine/permitGate.ts",
   "src/data/standards/nfpa13-2022.json",
   "src/data/standards/nfpa14-2019.json",
   "src/data/standards/nfpa20-2022.json",
@@ -40,6 +45,7 @@ const REQUIRED_L0_FILES: readonly string[] = [
   "tests/golden/tier1-golden.spec.ts",
   "tests/golden/tier2-golden.spec.ts",
   "tests/golden/tier3-golden.spec.ts",
+  "tests/golden/tier4-golden.spec.ts",
 ];
 
 const IGNORED_DIRS = new Set([
@@ -178,7 +184,7 @@ function verifyMasterPlanLedgerAndErrata(errors: string[]): {
 
   const content = fs.readFileSync(MASTER_PLAN_PATH, "utf8");
 
-  for (let i = 1; i <= 42; i++) {
+  for (let i = 1; i <= 48; i++) {
     const id = `GM-${String(i).padStart(2, "0")}`;
     const rowRegex = new RegExp(`\\|\\s*\\*\\*${id}\\*\\*\\s*\\|`);
     if (rowRegex.test(content)) {
@@ -223,6 +229,7 @@ function verifyUnlockTokenAndGitTags(
   v1TagExists: boolean;
   v2TagExists: boolean;
   v3TagExists: boolean;
+  v4TagExists: boolean;
 } {
   const v1TagOutput = runGitCommand('git tag -l "v1.0.0"');
   const v1TagExists = v1TagOutput.split(/\r?\n/).some((t) => t.trim() === "v1.0.0");
@@ -232,6 +239,9 @@ function verifyUnlockTokenAndGitTags(
 
   const v3TagOutput = runGitCommand('git tag -l "v3.0.0"');
   const v3TagExists = v3TagOutput.split(/\r?\n/).some((t) => t.trim() === "v3.0.0");
+
+  const v4TagOutput = runGitCommand('git tag -l "v4.0.0"');
+  const v4TagExists = v4TagOutput.split(/\r?\n/).some((t) => t.trim() === "v4.0.0");
 
   let unlockPayload: UnlockTokenPayload | null = null;
   if (fs.existsSync(UNLOCK_TOKEN_ABS_PATH)) {
@@ -280,6 +290,12 @@ function verifyUnlockTokenAndGitTags(
         if (v3TagExists) {
           errors.push(
             'Post-Release Bootstrap Lockout Violation (GM-15 / §3.3): BOOTSTRAP-T3 token cannot be active after git tag "v3.0.0" exists.',
+          );
+        }
+      } else if (scopeOrBootstrap === "BOOTSTRAP-T4" || bootstrapTier === "4") {
+        if (v4TagExists) {
+          errors.push(
+            'Post-Release Bootstrap Lockout Violation (GM-15 / §3.3): BOOTSTRAP-T4 token cannot be active after git tag "v4.0.0" exists.',
           );
         }
       } else if (bootstrapTier) {
@@ -338,7 +354,7 @@ function verifyUnlockTokenAndGitTags(
     }
   }
 
-  return { tokenStatus, v1TagExists, v2TagExists, v3TagExists };
+  return { tokenStatus, v1TagExists, v2TagExists, v3TagExists, v4TagExists };
 }
 
 function main(): void {
@@ -366,7 +382,7 @@ function main(): void {
 
   // 4. Verify git tags & unlock-token.json rules
   const changedFiles = getModifiedAndUntrackedFiles();
-  const { tokenStatus, v1TagExists, v2TagExists, v3TagExists } = verifyUnlockTokenAndGitTags(
+  const { tokenStatus, v1TagExists, v2TagExists, v3TagExists, v4TagExists } = verifyUnlockTokenAndGitTags(
     errors,
     new Set(gmFound),
     changedFiles,
@@ -378,7 +394,7 @@ function main(): void {
   console.log("======================================================================");
   console.log(`Workspace Root      : ${ROOT_DIR}`);
   console.log(`MASTER_PLAN.md      : ${fs.existsSync(MASTER_PLAN_PATH) ? "PRESENT" : "MISSING"}`);
-  console.log(`Decision Ledger     : ${gmFound.length}/42 (GM-01..GM-42)`);
+  console.log(`Decision Ledger     : ${gmFound.length}/48 (GM-01..GM-48)`);
   console.log(`Transcript Errata   : ${errFound.length}/6  (ERR-01..ERR-06)`);
   console.log(`Required L0 Files   : ${verifiedL0Files.length}/${REQUIRED_L0_FILES.length} verified`);
   console.log(
@@ -389,6 +405,9 @@ function main(): void {
   );
   console.log(
     `Git Tag v3.0.0      : ${v3TagExists ? "TAGGED (BOOTSTRAP-T3 Closed)" : "NOT TAGGED (Pre-Release)"}`,
+  );
+  console.log(
+    `Git Tag v4.0.0      : ${v4TagExists ? "TAGGED (BOOTSTRAP-T4 Closed)" : "NOT TAGGED (Pre-Release)"}`,
   );
   console.log(`Unlock Token State  : ${tokenStatus}`);
   console.log("----------------------------------------------------------------------");

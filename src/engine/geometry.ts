@@ -1,5 +1,6 @@
 import nfpa13Data from "../data/standards/nfpa13-2022.json";
 import type { HazardClass, ProjectInput, SprinklerCurveMode } from "../schema/afss.schema";
+import { evaluateHighPiledStorage, type StorageDemandResult } from "./storage";
 
 export interface RemoteAreaGeometry {
   baseAreaFt2: number;
@@ -18,6 +19,7 @@ export interface RemoteAreaGeometry {
   remoteHeadFlowGpm: number;
   remoteHeadPressurePsi: number;
   sprinklerCurveMode: SprinklerCurveMode;
+  storageDemand?: StorageDemandResult;
 }
 
 interface HazardDefaultSpec {
@@ -80,6 +82,43 @@ export function computeQuickResponseReductionPct(
 }
 
 export function computeRemoteAreaGeometry(input: ProjectInput): RemoteAreaGeometry {
+  const storageDemand = evaluateHighPiledStorage(input);
+  if (storageDemand) {
+    const spacingAlongBranchFt = 10.0;
+    const spacingBetweenBranchesFt = 10.0;
+    const coveragePerHeadFt2 = 100.0;
+    const totalOperatingHeadsN = storageDemand.operatingHeadsN;
+    const headsPerBranchNb = Math.min(
+      totalOperatingHeadsN,
+      Math.max(1, Math.ceil((1.2 * Math.sqrt(storageDemand.designAreaFt2)) / spacingAlongBranchFt)),
+    );
+    const activeBranchLines = Math.ceil(totalOperatingHeadsN / headsPerBranchNb);
+    const headsOnLastBranch = totalOperatingHeadsN - (activeBranchLines - 1) * headsPerBranchNb;
+    const kEff = Math.max(input.kFactor, storageDemand.recommendedKFactor);
+    const remoteHeadPressurePsi = storageDemand.minOperatingPressurePsi;
+    const remoteHeadFlowGpm = kEff * Math.sqrt(remoteHeadPressurePsi);
+
+    return {
+      baseAreaFt2: storageDemand.designAreaFt2,
+      dryMultiplier: 1.0,
+      slopeMultiplier: 1.0,
+      qrReductionPct: 0.0,
+      finalAreaFt2: storageDemand.designAreaFt2,
+      designDensityGpmPerFt2: storageDemand.designDensityGpmPerFt2 ?? remoteHeadFlowGpm / coveragePerHeadFt2,
+      spacingAlongBranchFt,
+      spacingBetweenBranchesFt,
+      coveragePerHeadFt2,
+      totalOperatingHeadsN,
+      headsPerBranchNb,
+      activeBranchLines,
+      headsOnLastBranch,
+      remoteHeadFlowGpm,
+      remoteHeadPressurePsi,
+      sprinklerCurveMode: "STANDARD_SPRAY",
+      storageDemand,
+    };
+  }
+
   const hazardDef = getHazardSpec(input.hazardClass);
   const sprinklerCurveMode: SprinklerCurveMode = input.sprinklerCurveMode ?? "STANDARD_SPRAY";
   const kFactor = input.kFactor;

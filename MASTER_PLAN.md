@@ -5,9 +5,9 @@
 
 ---
 
-## 0. Decision Ledger (`GM-01` .. `GM-42`), Source Transcript Errata (`ERR-01` .. `ERR-06`) & Audit Log
+## 0. Decision Ledger (`GM-01` .. `GM-48`), Source Transcript Errata (`ERR-01` .. `ERR-06`) & Audit Log
 
-### 0.1 Decision Ledger (`GM-01` .. `GM-42`)
+### 0.1 Decision Ledger (`GM-01` .. `GM-48`)
 
 | ID | Topic | Locked Decision |
 | :--- | :--- | :--- |
@@ -53,6 +53,12 @@
 | **GM-40** | Automatic Node-Angle & Diameter-Change Detector | 3D vector angle thresholds at nodes (`< 22.5°` straight, `22.5°–67.5°` `ELBOW_45`, `> 67.5°` `ELBOW_90`; degree $\ge 3$ junction assigns `TEE_THROUGH` to collinear incoming $< 45^\circ$ and `TEE_BRANCH` to side inlets $\ge 45^\circ$) + diameter-step `REDUCER` detection (`CONCENTRIC` default, `ECCENTRIC` on horizontal suction/air-trap transitions) active whenever `edge.autoDetectFittings = true`. |
 | **GM-41** | Sprinkler Recommender Matrix | Full NFPA 13 Table 7.2.4.1 & occupancy matrix driven by hazard class, ceiling height, system type, optional `maxAmbientCeilingTempF` ($\le 100^\circ\text{F} \to 155^\circ\text{F}$ Ordinary, $101\text{–}150^\circ\text{F} \to 200^\circ\text{F}$ Intermediate, $151\text{–}225^\circ\text{F} \to 286^\circ\text{F}$ High, $> 225^\circ\text{F} \to 360^\circ\text{F}$ Extra High), and optional `ceilingConstruction` (`FINISHED_SUSPENDED -> PENDENT`, `EXPOSED_UNOBSTRUCTED` or `dry -> UPRIGHT`, `CORRIDOR_NARROW` on LH/OH1 `-> SIDEWALL`), including `CMSA`/`ESFR` Tier 4 advisory rows when `STORAGE_OVER_12FT` or ceiling $> 30\text{ ft}$ while keeping KPIs `BLOCK`ed (`payload: null`) per `GM-20`. |
 | **GM-42** | Workspace Integration, Visual Equipment Nodes & Schema v3 | Preserve default cold-load `Form & Verdict` view (`<= 7` L1 control groups, `0` conditional fields, collapsed L2 drawer, `0` `table td` cells so `E2E-01..14` stay green) + add TopBar mode switcher (`Form & Verdict` \| `2.5D Layout Canvas`) + `"Open in 2.5D Canvas"` button in Tier 2 Network DAG tab; extend `GraphNode.kind` with `"PUMP_ROOM"` & `"CISTERN"` synced to Dashboard/PDF; bump `SchemaVersionSchema` to `1 \| 2 \| 3` with deterministic `v1 -> v2 -> v3` migration (`v2-to-v3.ts`). |
+| **GM-43** | Gridded / Looped Hydraulic Solver | Newton-Raphson Nodal Pressure-Head Matrix (Global Gradient Algorithm via Gaussian elimination with partial pivoting) converging to $|\Delta P| \le 10^{-5}\text{ psi}$ and $|\sum Q| \le 10^{-4}\text{ gpm}$ in $\le 100$ iterations across Hazen-Williams and Darcy-Weisbach pipes + exact fittings + valve curves/$C_v$, plus automated NFPA 13 §28.2.4.4 branch-shift peaking verification. Unlocks when `layout === 'gridded'` AND `network.kind === 'graph'` (preserving `idealized-tree` + `gridded` `BLOCK_GRIDDED_TIER4` regression). |
+| **GM-44** | High-Piled / Rack Storage (`> 12 ft`, NFPA 13 Ch. 20–23) | Full ceiling-only `CMDA`, `CMSA` (`K11.2/16.8/19.6/25.2`), and `ESFR` (`K14.0/16.8/22.4/25.2/28.0/33.6`) up to `45 ft` ceiling for Class I–IV & Group A Plastics (palletized + single/double-row racks). Lifts `BLOCK_STORAGE_OVER_12FT` and `BLOCK_CEILING_OVER_30FT` **only** when `storageConfig?.enabled === true`, preserving all Tier 1–3 `BLOCK` tests when omitted. |
+| **GM-45** | Multi-Pump Staging, Drivers, Churn Relief & High-Rise PRVs | Parallel duty NFPA 20 pumps (`2–4` equal units + optional standby) lifting `BLOCK_DEMAND_EXCEEDS_SINGLE_NFPA20_PUMP` **only** when `multiPumpConfig?.enabled === true`; Electric motor (`BHP`, `kW`, `FLA @ 460V`, locked-rotor kVA) and Diesel engine (`BHP` + UL-142 fuel tank `1.0 gal/hp + 5%` per NFPA 20 §11.4.2) sizing; churn relief valve sizing (`> 175` / `> 250 psi` per Table 4.22(a)) + thermal circulation relief; and multi-zone high-rise PRV zone schedule capping every zone at `<= 175 psi`. |
+| **GM-46** | Manufacturer $C_v$ Catalog, Cost-Optimized Grid, BOQ & Hangers | Expand `valves.json` with $C_v$ assemblies (`PRV_PRESSURE_REDUCING`, `DELUGE_VALVE`, `SWING_CHECK_CV`, `OSY_GATE_CV`: $\Delta P = (Q/C_v)^2 \cdot \text{SG}$); add cost-weight loop/grid auto-sizer using `pipes.json` `relativeCostPerFt`; export BOQ via zero-dependency RFC-4180 `.csv`, Excel-compatible SpreadsheetML `.xml`, PDF Appendix, and JSON Hanger/Seismic Schedule (NFPA 13 Ch. 17–18, $F_{pw} = C_p W_p$). |
+| **GM-47** | Strict 6-Part Permit-Grade Submittal Unlock Gate | Unlocks `"PERMIT SUBMITTAL CALCULATION — NFPA 13 / BFP COMPLIANT"` **only** when all 6 checks pass simultaneously: (1) `network.kind === 'graph'`, (2) zero `HEURISTIC` assumptions (exact Table 28.2.3.1.1 fittings + explicit valve curves/$C_v$), (3) zero `BLOCK` flags & zero `spatialViolations`, (4) non-empty `preparedByPme` & `prcLicenseNo`, (5) user-signed `permitSubmittal.ra9514ClausesVerifiedByPme === true` attestation (keeping static `ra9514-rirr-2019.json` `verified: false` intact), and (6) if `gridded`, Newton-Raphson solver converged with peaking verified. |
+| **GM-48** | Local-First Multi-Project Workspace & Schema v4 | Local-first multi-project library (`IndexedDB` with `localStorage` fallback: save/load/rename/duplicate/delete + `.afss.json` round-trip) paired with a typed `CloudSyncAdapter` (`LocalOnlyCloudSyncAdapter` default, zero secret blockers); bump `SchemaVersionSchema` to `1 \| 2 \| 3 \| 4` with deterministic `v1 -> v2 -> v3 -> v4` migration (`v3-to-v4.ts`). |
 
 ---
 
@@ -1240,3 +1246,35 @@ All 4 new Tier 2 specs run alongside `E2E-01..E2E-10` across Chromium Desktop, W
 * **`GLD-21`**: Full Sprinkler Recommender Matrix across hazard, ambient temperature (`95/135/190/260°F`), ceiling construction (`Suspended/Exposed/Corridor`), `Dry`, and `Storage > 12 ft` (`ESFR`/`CMSA` advisory while `solve()` stays `BLOCK`).
 * **`GLD-22`**: Visual `STANDPIPE_OUTLET`, `PUMP_ROOM`, and `CISTERN` equipment nodes synced into `canvasEquipmentSummary` alongside live hydraulics.
 * **`E2E-15`..`E2E-18`**: Interactive SVG 2.5D canvas & 3D `z` elevation badges (`E2E-15`), live auto-detected fittings & reducer callouts (`E2E-16`), real-time red-flag spacing/wall alerts (`E2E-17`), and Sprinkler Recommender + visual equipment nodes + PDF export + `@axe-core/playwright` (`E2E-18`) across Chromium Desktop, WebKit Mobile (`iPhone 13`), and Firefox Desktop.
+
+---
+
+## 8. Tier 4 — Gridded/Looped Solver & Permit-Grade Submittal Suite Specification (`GM-43` .. `GM-48`)
+
+> [!IMPORTANT]
+> **Tier 4 Scope Boundary (`UNLOCK L0 BOOTSTRAP-T4 GM-15`)**: Tier 4 delivers the complete production engineering suite: Newton-Raphson nodal pressure-head matrix solver for gridded/looped pipe networks (`layout = 'gridded'`) with NFPA 13 §28.2.4.4 peaking verification and cost-optimized loop/grid sizing, High-Piled / Rack Storage (`> 12 ft` up to `45 ft` ceiling) CMDA / CMSA / ESFR ceiling-only solver (`GM-44`), Parallel Multi-Pump staging (`> 5000 gpm`), Electric/Diesel drivers, Churn relief valves, Multi-Zone High-Rise PRVs (`GM-45`), Manufacturer $C_v$ valve catalog, Automated BOQ & NFPA 13 Ch. 17–18 Hanger/Seismic Load schedules (`GM-46`), Strict 6-part Permit-Grade Submittal unlock gate (`"PERMIT SUBMITTAL CALCULATION — NFPA 13 / BFP COMPLIANT"`, `GM-47`), and Local-First Multi-Project Workspace + `CloudSyncAdapter` + Schema v4 migrations (`GM-48`). All Tier 1–3 golden and E2E invariants remain 100% preserved unless explicitly unlocked by Tier 4 mode flags.
+
+### 8.1 Tier 4 Engine Equations & Contracts (`L0-LOCKED`)
+1. **Gridded Nodal Matrix Solver (`src/engine/griddedSolver.ts`, `GM-43`)**:
+   * Unknown pressure $P_i$ at every non-root node (`SPRINKLER`, `JUNCTION`, `RISER_TOP`, `STANDPIPE_OUTLET`), solving $\sum_{e \ni i} Q_e(P_u, P_v) - q_i(P_i) = 0$ by Newton-Raphson / Global Gradient Jacobian with partial pivoting to $|\Delta P| \le 10^{-5}\text{ psi}$ and $|\sum Q| \le 10^{-4}\text{ gpm}$ (`<= 100` iterations).
+   * Supports Hazen-Williams, Darcy-Weisbach, exact adjusted fittings, valve $\Delta P(Q)$ / $C_v$ losses, and Velocity Pressure $P_v$.
+   * Verifies NFPA 13 §28.2.4.4 gridded branch-line peaking shifts and reports `maxLoopHeadErrorPsi`, `loopCount`, and optional `costOptimizeGrid` (`estimatedPipeCostIndex`).
+2. **High-Piled Storage Ch. 20–23 (`src/engine/storage.ts`, `GM-44`)**:
+   * Solves ceiling-only `CMDA`, `CMSA`, and `ESFR` across Class I–IV & Group A Plastics up to `45 ft` ceiling when `storageConfig.enabled === true`.
+3. **Multi-Pump Staging, Drivers, Churn Relief & PRV Zones (`src/engine/multiPumpAndPrv.ts`, `GM-45`)**:
+   * Splits pump demand across $N_{\text{duty}} \in \{1..4\}$ equal NFPA 20 units (+ standby), sizes electric motor ($\text{BHP}, \text{kW}, \text{FLA}@460\text{V}, \text{LRC}$) and diesel engine ($\text{BHP}, \text{UL-142 fuel } = 1.0\text{ gal/hp}\times 1.05$), churn relief valves (`> 175 psi` / `> 250 psi`), and multi-zone high-rise PRVs capping every zone working pressure $\le 175\text{ psi}$.
+4. **BOQ & NFPA 13 Ch. 17–18 Hanger/Seismic Schedule (`src/engine/boqAndHangers.ts`, `GM-46`)**:
+   * Aggregates exact sprinkler heads, pipe runs by `(material, nominalIn)` with relative cost weights, fittings, reducers, and valves, plus hanger counts (`12 ft` max for `<= 1-1/4"`, `15 ft` max for `>= 1-1/2"` steel), water-filled pipe dead weight $W_p$, and seismic lateral load $F_{pw} = C_p W_p$.
+5. **Strict 6-Part Permit-Grade Gate (`src/engine/permitGate.ts`, `GM-47`)**:
+   * Emits `"PERMIT SUBMITTAL CALCULATION — NFPA 13 / BFP COMPLIANT"` iff: (1) explicit `graph`, (2) zero `HEURISTIC` assumptions, (3) zero `BLOCK` flags & zero `spatialViolations`, (4) PME Name & PRC License entered, (5) `permitSubmittal.ra9514ClausesVerifiedByPme === true`, and (6) if `gridded`, Newton-Raphson converged & peaking verified.
+
+### 8.2 Tier 4 Golden & Playwright E2E Gates (`GLD-23` .. `GLD-30`, `E2E-19` .. `E2E-22`)
+* **`GLD-23`**: Gridded `2x3` loop Newton-Raphson convergence (`|ΔP| <= 1e-5 psi`, `|ΣQ| <= 1e-4 gpm`, Kirchhoff loop closure, peaking check) while `idealized-tree + gridded` keeps `BLOCK_GRIDDED_TIER4`.
+* **`GLD-24`**: High-piled `> 12 ft` CMDA / CMSA / ESFR storage (`<= 45 ft` ceiling) while unconfigured `STORAGE_OVER_12FT` keeps `BLOCK_STORAGE_OVER_12FT`.
+* **`GLD-25`**: Parallel multi-pump (`> 5000 gpm` split into 2–4 pumps + electric/diesel driver + fuel tank + churn relief + PRV zone schedule) while unconfigured `> 5000 gpm` keeps `BLOCK_DEMAND_EXCEEDS_SINGLE_NFPA20_PUMP`.
+* **`GLD-26`**: Manufacturer $C_v$ valve loss ($\Delta P = (Q/C_v)^2 \cdot \text{SG}$) & cost-optimized gridded loop pipe sizing.
+* **`GLD-27`**: Automated BOQ totals & NFPA 13 Ch. 17–18 hanger/seismic schedule ($F_{pw} = C_p W_p$).
+* **`GLD-28`**: Strict 6-part Permit-Grade Submittal unlock verification (locks preliminary on any missing condition; unlocks only when all 6 pass).
+* **`GLD-29`**: Gridded Darcy-Weisbach antifreeze + Velocity Pressure $P_v$ matrix convergence.
+* **`GLD-30`**: Deterministic `v1 -> v2 -> v3 -> v4` migration & `AFSSResult` hash parity.
+* **`E2E-19`..`E2E-22`**: Gridded Newton-Raphson & peaking UI (`E2E-19`), High-Piled ESFR Storage + Multi-Pump/Diesel + High-Rise PRV Zones (`E2E-20`), Zero-dep BOQ CSV/Excel XML/Hanger JSON exports + Local-First Multi-Project Library (`E2E-21`), and Full 6-part Permit-Grade PDF unlock + `@axe-core/playwright` (`E2E-22`) across Chromium Desktop, WebKit Mobile, and Firefox Desktop.

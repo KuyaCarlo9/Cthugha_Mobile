@@ -71,8 +71,8 @@ test.describe("E2E-14: Tier 2 Legacy v1->v2 Migration & Multi-Test Municipal Low
       };
     });
 
-    expect(migratedState.inputVersion).toBe(3);
-    expect(migratedState.resultVersion).toBe(3);
+    expect(migratedState.inputVersion).toBe(4);
+    expect(migratedState.resultVersion).toBe(4);
     expect(Math.abs(migratedState.sprinklerFlowGpm - 261.8365)).toBeLessThan(0.1);
     expect(Math.abs(migratedState.demandPsi - 55.4414)).toBeLessThan(0.1);
 
@@ -81,7 +81,7 @@ test.describe("E2E-14: Tier 2 Legacy v1->v2 Migration & Multi-Test Municipal Low
     }
     await expect(page.getByTestId("kpi-card-fire-pump")).toContainText("750 GPM @ 70 PSI");
 
-    // 2. Export .afss.json and verify exported schemaVersion === 3
+    // 2. Export .afss.json and verify exported schemaVersion === 4
     const downloadPromise = page.waitForEvent("download");
     await page.getByTestId("btn-export-json").click();
     const download = await downloadPromise;
@@ -91,7 +91,7 @@ test.describe("E2E-14: Tier 2 Legacy v1->v2 Migration & Multi-Test Municipal Low
       schemaVersion: number;
       projectMeta: { title: string };
     };
-    expect(exportedJson.schemaVersion).toBe(3);
+    expect(exportedJson.schemaVersion).toBe(4);
     expect(exportedJson.projectMeta.title).toBe("Legacy V1 Migration Test");
 
     // 3. Switch to Municipal Supply in US mode with strong primary flow test -> Passes

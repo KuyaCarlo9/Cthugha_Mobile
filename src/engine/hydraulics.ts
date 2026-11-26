@@ -19,6 +19,7 @@ import type {
 } from "../schema/afss.schema";
 import { autoSizeGraphTree } from "./autoSizer";
 import { isLegacyTier1PartialGraph, solveGeneralTreeDag } from "./graphSolver";
+import { type GriddedSolverSummaryResult, solveGriddedNodalMatrix } from "./griddedSolver";
 import { evaluateRiserValves } from "./valves";
 
 // NFPA 13 (2022) Table 28.2.3.1.1 Equivalent Schedule 40 Steel Pipe Lengths (ft) at C=120
@@ -863,6 +864,7 @@ export interface TreeHydraulicsResult {
   reducerCallouts?: ReducerCallout[];
   autoDetectedFittings?: DetectedEdgeFittings[];
   canvasEquipmentSummary?: CanvasEquipmentSummary;
+  griddedSolverSummary?: GriddedSolverSummaryResult;
 }
 
 function computeFallbackRemoteAreaGeometry(input: ProjectInput): RemoteAreaGeometryLike {
@@ -982,8 +984,11 @@ export function solveTreeHydraulics(
 
   const geom = geometry ?? computeFallbackRemoteAreaGeometry(input);
 
-  // Route general Tier 2 explicit Tree DAG graphs (and auto-sizer) while preserving Tier 1 GLD-08 partial graph path
+  // Route general Tier 4 gridded matrix OR Tier 2 explicit Tree DAG graphs (preserving Tier 1 GLD-08 partial graph path)
   if (input.network.kind === "graph" && !isLegacyTier1PartialGraph(input, geom.totalOperatingHeadsN)) {
+    if (input.layout === "gridded") {
+      return solveGriddedNodalMatrix(input, geom as unknown as import("./geometry").RemoteAreaGeometry);
+    }
     if (input.autoSizeUnlockedEdges) {
       const autoRes = autoSizeGraphTree(input, geom);
       return {

@@ -37,8 +37,8 @@ Every path in the CTHUGHA repository is governed by the **4-Axis Edit-Access Gov
 
 ## 3. `/grill-me` `L1-GRILL-ME` Ritual (`GM-14`)
 
-1. Before modifying any `L1-GRILL-ME` file (`/src/schema/**`, `/src/data/catalogs/**`, `/scripts/**`, `/e2e/**`, `MASTER_PLAN.md`, `.agents/rules/**`, `.github/workflows/**`, `CODEOWNERS`), align design decisions with the user via `/grill-me` (or follow an explicit user specification tied to `MASTER_PLAN.md` Decision Ledger entries `GM-01`..`GM-42`).
-2. Ensure every locked decision is recorded in `MASTER_PLAN.md` §0.1 (`GM-01`..`GM-42`) and every source transcript discrepancy is recorded in `MASTER_PLAN.md` §0.2 (`ERR-01`..`ERR-06`).
+1. Before modifying any `L1-GRILL-ME` file (`/src/schema/**`, `/src/data/catalogs/**`, `/scripts/**`, `/e2e/**`, `MASTER_PLAN.md`, `.agents/rules/**`, `.github/workflows/**`, `CODEOWNERS`), align design decisions with the user via `/grill-me` (or follow an explicit user specification tied to `MASTER_PLAN.md` Decision Ledger entries `GM-01`..`GM-48`).
+2. Ensure every locked decision is recorded in `MASTER_PLAN.md` §0.1 (`GM-01`..`GM-48`) and every source transcript discrepancy is recorded in `MASTER_PLAN.md` §0.2 (`ERR-01`..`ERR-06`).
 3. Note: `.agents/unlock-token.json` is classified as a **transient** governance artifact and is excluded from `L1-GRILL-ME` diff triggering so token cleanup never deadlocks.
 
 ---

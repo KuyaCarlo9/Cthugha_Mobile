@@ -118,12 +118,12 @@ describe("Tier 2 Catalog Contracts & Deterministic v1 -> v2 Schema Migrations (G
     });
   });
 
-  describe("2. valves.json 6-assembly ΔP(Q) catalog invariants (GM-30)", () => {
-    it("covers all 6 ValveAssemblyIdSchema values across sizes 2 in.–10 in. with strictly non-decreasing (flowGpm, lossPsi) curves", () => {
+  describe("2. valves.json 10-assembly ΔP(Q) catalog invariants (GM-30, GM-46)", () => {
+    it("covers all 10 ValveAssemblyIdSchema values across sizes 2 in.–10 in. with strictly non-decreasing (flowGpm, lossPsi) curves", () => {
       const allValveIds = ValveAssemblyIdSchema.options;
       const requiredSizes: NominalPipeSize[] = ["2", "2-1/2", "3", "4", "6", "8", "10"];
 
-      expect(allValveIds).toHaveLength(6);
+      expect(allValveIds).toHaveLength(10);
 
       for (const valveId of allValveIds) {
         const assembly = valvesCatalog.assemblies[valveId as ValveAssemblyId];
@@ -183,12 +183,13 @@ describe("Tier 2 Catalog Contracts & Deterministic v1 -> v2 Schema Migrations (G
     });
   });
 
-  describe("4. Deterministic migrateProjectInputV1ToV2, V2ToV3 & parseAndMigrateProjectInput contracts (GM-29, GM-42)", () => {
+  describe("4. Deterministic migrateProjectInputV1ToV2, V2ToV3, V3ToV4 & parseAndMigrateProjectInput contracts (GM-29, GM-42, GM-48)", () => {
     it("upgrades v1 to v2 purely and idempotently with explicit Tier 2 defaults and zero input mutation", () => {
-      expect(CURRENT_SCHEMA_VERSION).toBe(3);
+      expect(CURRENT_SCHEMA_VERSION).toBe(4);
       expect(typeof SCHEMA_VERSION_DISPATCH_TABLE[1]).toBe("function");
       expect(typeof SCHEMA_VERSION_DISPATCH_TABLE[2]).toBe("function");
       expect(typeof SCHEMA_VERSION_DISPATCH_TABLE[3]).toBe("function");
+      expect(typeof SCHEMA_VERSION_DISPATCH_TABLE[4]).toBe("function");
 
       const originalV1 = buildV1Project({
         kFactor: 8.0,
@@ -246,28 +247,30 @@ describe("Tier 2 Catalog Contracts & Deterministic v1 -> v2 Schema Migrations (G
       });
 
       const migrated = parseAndMigrateProjectInput(JSON.stringify(customV1));
-      expect(migrated.schemaVersion).toBe(3);
+      expect(migrated.schemaVersion).toBe(4);
       expect(migrated.sprinklerCurveMode).toBe("EXTENDED_COVERAGE");
       expect(migrated.autoSizeUnlockedEdges).toBe(true);
       expect(migrated.riserValveIds).toEqual(["RPZ_BACKFLOW", "WET_ALARM_CHECK"]);
 
-      // Preserving v1 or v2 when explicitly requested
+      // Preserving v1, v2, or v3 when explicitly requested
       const preserved = parseAndMigrateProjectInput(customV1, { preserveV1: true });
       expect(preserved.schemaVersion).toBe(1);
       expect(preserved).toEqual(customV1);
 
       const preservedV2 = parseAndMigrateProjectInput(customV1, { preserveV2: true });
       expect(preservedV2.schemaVersion).toBe(2);
-      expect(migrateProjectInputV2ToV3(preservedV2)).toEqual(migrated);
+      const preservedV3 = parseAndMigrateProjectInput(customV1, { preserveV3: true });
+      expect(preservedV3.schemaVersion).toBe(3);
+      expect(migrateProjectInputV2ToV3(preservedV2)).toEqual(preservedV3);
 
-      // Omitting schemaVersion defaults to CURRENT_SCHEMA_VERSION (3)
+      // Omitting schemaVersion defaults to CURRENT_SCHEMA_VERSION (4)
       const { schemaVersion: _omitted, ...versionless } = customV1;
-      const defaultedV3 = parseAndMigrateProjectInput(versionless);
-      expect(defaultedV3.schemaVersion).toBe(3);
+      const defaultedV4 = parseAndMigrateProjectInput(versionless);
+      expect(defaultedV4.schemaVersion).toBe(4);
 
       // Unsupported versions rejected cleanly
-      expect(() => parseAndMigrateProjectInput({ ...customV1, schemaVersion: 4 })).toThrow(
-        /Unsupported schemaVersion 4/,
+      expect(() => parseAndMigrateProjectInput({ ...customV1, schemaVersion: 5 })).toThrow(
+        /Unsupported schemaVersion 5/,
       );
       expect(() => parseAndMigrateProjectInput({ ...customV1, schemaVersion: 1.5 })).toThrow(
         /Invalid schemaVersion/,
@@ -370,11 +373,13 @@ describe("Tier 2 Catalog Contracts & Deterministic v1 -> v2 Schema Migrations (G
 
         const v2FromDirect = migrateProjectInputV1ToV2(v1);
         const v2FromJson = parseAndMigrateProjectInput(JSON.stringify(v1), { preserveV2: true });
-        const v3FromJson = parseAndMigrateProjectInput(JSON.stringify(v1));
+        const v3FromJson = parseAndMigrateProjectInput(JSON.stringify(v1), { preserveV3: true });
+        const v4FromJson = parseAndMigrateProjectInput(JSON.stringify(v1));
 
         expect(v2FromJson).toEqual(v2FromDirect);
         expect(v2FromDirect.schemaVersion).toBe(2);
         expect(v3FromJson.schemaVersion).toBe(3);
+        expect(v4FromJson.schemaVersion).toBe(4);
 
         const resV1 = AFSSResultSchema.parse(solve(v1));
         const resV2 = AFSSResultSchema.parse(solve(v2FromDirect));

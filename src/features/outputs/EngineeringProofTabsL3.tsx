@@ -1,7 +1,24 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useState } from "react";
+import { ftToM } from "../../engine/units";
+import {
+  downloadBoqCsvFile,
+  downloadBoqSpreadsheetFile,
+  downloadHangerSeismicJsonFile,
+} from "../../export/boqExporter";
 import type { AFSSResult } from "../../schema/afss.schema";
 import { useAFSSStore } from "../../store/useAFSSStore";
+
+const LB_TO_KG = 0.45359237;
+const FT_TO_M = 0.3048;
+
+function lbToKg(lb: number): number {
+  return lb * LB_TO_KG;
+}
+
+function kgPerMFromLbPerFt(lbPerFt: number): number {
+  return (lbPerFt * LB_TO_KG) / FT_TO_M;
+}
 import {
   type DisplayUnitSystem,
   type InputReadiness,
@@ -22,7 +39,7 @@ export interface EngineeringProofTabsL3Props {
   includeVelocityPressure?: boolean;
 }
 
-type ProofTabId = "hydraulic-table" | "pipe-schedule" | "code-citations";
+type ProofTabId = "hydraulic-table" | "pipe-schedule" | "boq-hangers" | "code-citations";
 
 const TH_STYLE: React.CSSProperties = {
   textAlign: "left",
@@ -48,6 +65,7 @@ export function EngineeringProofTabsL3(props: EngineeringProofTabsL3Props) {
   const [activeTab, setActiveTab] = useState<ProofTabId>("hydraulic-table");
 
   const storeInputReadiness = useAFSSStore((s) => s.inputReadiness);
+  const storeProjectInput = useAFSSStore((s) => s.projectInput);
   const storeLastResult = useAFSSStore((s) => s.lastResult);
   const storeDisplayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
   const storeIncludeVelocityPressure = useAFSSStore((s) => s.projectInput.includeVelocityPressure);
@@ -139,6 +157,23 @@ export function EngineeringProofTabsL3(props: EngineeringProofTabsL3Props) {
         >
           Pipe Sizing Schedule & Velocity Audit
           {isProofOpen && activeTab === "pipe-schedule" ? (
+            <ChevronUp size={15} aria-hidden="true" />
+          ) : (
+            <ChevronDown size={15} aria-hidden="true" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          data-testid="tab-btn-boq-hangers"
+          aria-selected={isProofOpen && activeTab === "boq-hangers"}
+          aria-expanded={isProofOpen && activeTab === "boq-hangers"}
+          onClick={() => handleTabClick("boq-hangers")}
+          style={tabButtonStyle("boq-hangers")}
+        >
+          BOQ, Hangers &amp; Seismic
+          {isProofOpen && activeTab === "boq-hangers" ? (
             <ChevronUp size={15} aria-hidden="true" />
           ) : (
             <ChevronDown size={15} aria-hidden="true" />
@@ -427,6 +462,147 @@ export function EngineeringProofTabsL3(props: EngineeringProofTabsL3Props) {
                   )}
                 </div>
               ) : null}
+            </div>
+          ) : null}
+
+          {activeTab === "boq-hangers" ? (
+            <div
+              data-testid="tab-boq-hangers"
+              style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+            >
+              {payload?.boqSummary && payload.hangerSeismicSchedule && lastResult ? (
+                <>
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                    }}
+                  >
+                    <div style={{ fontSize: "12px", color: "#0f172a" }}>
+                      <strong>Heads:</strong> {payload.boqSummary.totalSprinklerHeads} |{" "}
+                      <strong>Pipe:</strong>{" "}
+                      {formatLength(payload.boqSummary.totalPipeLengthFt, displayUnitSystem)} |{" "}
+                      <strong>Cost Index:</strong> {payload.boqSummary.totalEstimatedCostIndex.toFixed(1)} |{" "}
+                      <strong>Hangers:</strong> {payload.hangerSeismicSchedule.totalHangers} |{" "}
+                      <strong>Seismic Fpw:</strong>{" "}
+                      {displayUnitSystem === "SI"
+                        ? `${lbToKg(payload.hangerSeismicSchedule.totalSeismicLateralLoadLb).toFixed(1)} kg`
+                        : `${payload.hangerSeismicSchedule.totalSeismicLateralLoadLb.toFixed(1)} lb`}
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                      <button
+                        type="button"
+                        data-testid="btn-export-boq-csv"
+                        onClick={() => downloadBoqCsvFile(storeProjectInput, lastResult)}
+                        style={{
+                          padding: "5px 10px",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          borderRadius: "6px",
+                          border: "1px solid #0369a1",
+                          backgroundColor: "#0369a1",
+                          color: "#ffffff",
+                          cursor: "pointer",
+                        }}
+                      >
+                        Export BOQ CSV
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="btn-export-boq-xls"
+                        onClick={() => downloadBoqSpreadsheetFile(storeProjectInput, lastResult)}
+                        style={{
+                          padding: "5px 10px",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          borderRadius: "6px",
+                          border: "1px solid #047857",
+                          backgroundColor: "#047857",
+                          color: "#ffffff",
+                          cursor: "pointer",
+                        }}
+                      >
+                        Export Excel XML (.xls)
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="btn-export-hangers-json"
+                        onClick={() => downloadHangerSeismicJsonFile(storeProjectInput, lastResult)}
+                        style={{
+                          padding: "5px 10px",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          borderRadius: "6px",
+                          border: "1px solid #334155",
+                          backgroundColor: "#ffffff",
+                          color: "#0f172a",
+                          cursor: "pointer",
+                        }}
+                      >
+                        Hangers &amp; Seismic JSON
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                      <thead>
+                        <tr>
+                          <th style={TH_STYLE}>Nominal</th>
+                          <th style={TH_STYLE}>Material</th>
+                          <th style={TH_STYLE}>Length ({unitLenHdr})</th>
+                          <th style={TH_STYLE}>Max Spacing ({unitLenHdr})</th>
+                          <th style={TH_STYLE}>Hangers</th>
+                          <th style={TH_STYLE}>
+                            Filled Wt ({displayUnitSystem === "SI" ? "kg/m" : "lb/ft"})
+                          </th>
+                          <th style={TH_STYLE}>Seismic Fpw ({displayUnitSystem === "SI" ? "kg" : "lb"})</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {payload.hangerSeismicSchedule.lines.map((line) => (
+                          <tr key={`${line.materialId}-${line.nominalIn}`}>
+                            <td style={TD_STYLE}>{formatPipeNominal(line.nominalIn, displayUnitSystem)}</td>
+                            <td style={TD_STYLE}>{line.materialId}</td>
+                            <td style={TD_STYLE}>
+                              {(displayUnitSystem === "SI"
+                                ? ftToM(line.totalLengthFt)
+                                : line.totalLengthFt
+                              ).toFixed(2)}
+                            </td>
+                            <td style={TD_STYLE}>
+                              {(displayUnitSystem === "SI"
+                                ? ftToM(line.maxHangerSpacingFt)
+                                : line.maxHangerSpacingFt
+                              ).toFixed(2)}
+                            </td>
+                            <td style={TD_STYLE}>{line.hangerCount}</td>
+                            <td style={TD_STYLE}>
+                              {(displayUnitSystem === "SI"
+                                ? kgPerMFromLbPerFt(line.waterFilledWeightLbPerFt)
+                                : line.waterFilledWeightLbPerFt
+                              ).toFixed(2)}
+                            </td>
+                            <td style={TD_STYLE}>
+                              {(displayUnitSystem === "SI"
+                                ? lbToKg(line.seismicLateralLoadLb)
+                                : line.seismicLateralLoadLb
+                              ).toFixed(1)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : (
+                <div style={{ fontSize: "13px", color: "#64748b" }}>
+                  No BOQ &amp; Hanger Schedule available yet.
+                </div>
+              )}
             </div>
           ) : null}
 

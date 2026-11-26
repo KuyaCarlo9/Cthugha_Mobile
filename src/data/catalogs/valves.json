@@ -1,6 +1,6 @@
 {
-  "catalogVersion": "2.0.0",
-  "source": "Representative UL/FM-listed manufacturer hydraulic friction loss curves (Watts/Ames/Viking/Tyco class, GM-30)",
+  "catalogVersion": "4.0.0",
+  "source": "Representative UL/FM-listed manufacturer hydraulic friction loss & Cv curves (Watts/Ames/Viking/Tyco/Victaulic class, GM-30 & GM-46)",
   "assemblies": {
     "RPZ_BACKFLOW": {
       "id": "RPZ_BACKFLOW",
@@ -327,6 +327,214 @@
           { "flowGpm": 1500, "lossPsi": 1.2 },
           { "flowGpm": 3500, "lossPsi": 4.2 },
           { "flowGpm": 5000, "lossPsi": 8.2 }
+        ]
+      }
+    },
+    "PRV_PRESSURE_REDUCING": {
+      "id": "PRV_PRESSURE_REDUCING",
+      "label": "UL/FM Pressure-Reducing Valve (PRV, Cv)",
+      "category": "PRV",
+      "source": "valve-curve",
+      "cvByNominalIn": {
+        "2": 65,
+        "2-1/2": 100,
+        "3": 140,
+        "4": 250,
+        "6": 560,
+        "8": 950,
+        "10": 1450
+      },
+      "curvesByNominalIn": {
+        "2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 2.3669 },
+          { "flowGpm": 250, "lossPsi": 14.7929 }
+        ],
+        "2-1/2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 200, "lossPsi": 4.0 },
+          { "flowGpm": 400, "lossPsi": 16.0 }
+        ],
+        "3": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 250, "lossPsi": 3.1888 },
+          { "flowGpm": 500, "lossPsi": 12.7551 }
+        ],
+        "4": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 500, "lossPsi": 4.0 },
+          { "flowGpm": 1000, "lossPsi": 16.0 }
+        ],
+        "6": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 1000, "lossPsi": 3.1888 },
+          { "flowGpm": 2000, "lossPsi": 12.7551 }
+        ],
+        "8": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 1500, "lossPsi": 2.4931 },
+          { "flowGpm": 3000, "lossPsi": 9.9723 }
+        ],
+        "10": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 2500, "lossPsi": 2.9727 },
+          { "flowGpm": 5000, "lossPsi": 11.8906 }
+        ]
+      }
+    },
+    "DELUGE_VALVE": {
+      "id": "DELUGE_VALVE",
+      "label": "Deluge / Preaction Clapper Valve (Cv)",
+      "category": "ALARM_CHECK",
+      "source": "valve-curve",
+      "cvByNominalIn": {
+        "2": 95,
+        "2-1/2": 145,
+        "3": 210,
+        "4": 390,
+        "6": 860,
+        "8": 1520,
+        "10": 2350
+      },
+      "curvesByNominalIn": {
+        "2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 1.108 },
+          { "flowGpm": 250, "lossPsi": 6.9252 }
+        ],
+        "2-1/2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 200, "lossPsi": 1.9025 },
+          { "flowGpm": 400, "lossPsi": 7.61 }
+        ],
+        "3": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 250, "lossPsi": 1.4172 },
+          { "flowGpm": 500, "lossPsi": 5.6689 }
+        ],
+        "4": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 500, "lossPsi": 1.6437 },
+          { "flowGpm": 1000, "lossPsi": 6.5746 }
+        ],
+        "6": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 1000, "lossPsi": 1.3521 },
+          { "flowGpm": 2000, "lossPsi": 5.4083 }
+        ],
+        "8": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 1500, "lossPsi": 0.9739 },
+          { "flowGpm": 3000, "lossPsi": 3.8954 }
+        ],
+        "10": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 2500, "lossPsi": 1.1317 },
+          { "flowGpm": 5000, "lossPsi": 4.5269 }
+        ]
+      }
+    },
+    "SWING_CHECK_CV": {
+      "id": "SWING_CHECK_CV",
+      "label": "Grooved Swing Check Valve (Cv)",
+      "category": "CHECK",
+      "source": "valve-curve",
+      "cvByNominalIn": {
+        "2": 135,
+        "2-1/2": 210,
+        "3": 320,
+        "4": 580,
+        "6": 1320,
+        "8": 2300,
+        "10": 3600
+      },
+      "curvesByNominalIn": {
+        "2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 0.5487 },
+          { "flowGpm": 250, "lossPsi": 3.4294 }
+        ],
+        "2-1/2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 200, "lossPsi": 0.907 },
+          { "flowGpm": 400, "lossPsi": 3.6281 }
+        ],
+        "3": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 250, "lossPsi": 0.6104 },
+          { "flowGpm": 500, "lossPsi": 2.4414 }
+        ],
+        "4": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 500, "lossPsi": 0.7432 },
+          { "flowGpm": 1000, "lossPsi": 2.9727 }
+        ],
+        "6": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 1000, "lossPsi": 0.5739 },
+          { "flowGpm": 2000, "lossPsi": 2.2957 }
+        ],
+        "8": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 1500, "lossPsi": 0.4253 },
+          { "flowGpm": 3000, "lossPsi": 1.7013 }
+        ],
+        "10": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 2500, "lossPsi": 0.4823 },
+          { "flowGpm": 5000, "lossPsi": 1.929 }
+        ]
+      }
+    },
+    "OSY_GATE_CV": {
+      "id": "OSY_GATE_CV",
+      "label": "OS&Y Gate Control Valve (Cv)",
+      "category": "CONTROL",
+      "source": "valve-curve",
+      "cvByNominalIn": {
+        "2": 240,
+        "2-1/2": 360,
+        "3": 550,
+        "4": 1020,
+        "6": 2350,
+        "8": 4100,
+        "10": 6400
+      },
+      "curvesByNominalIn": {
+        "2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 0.1736 },
+          { "flowGpm": 250, "lossPsi": 1.0851 }
+        ],
+        "2-1/2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 200, "lossPsi": 0.3086 },
+          { "flowGpm": 400, "lossPsi": 1.2346 }
+        ],
+        "3": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 250, "lossPsi": 0.2066 },
+          { "flowGpm": 500, "lossPsi": 0.8264 }
+        ],
+        "4": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 500, "lossPsi": 0.2403 },
+          { "flowGpm": 1000, "lossPsi": 0.9612 }
+        ],
+        "6": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 1000, "lossPsi": 0.1811 },
+          { "flowGpm": 2000, "lossPsi": 0.7243 }
+        ],
+        "8": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 1500, "lossPsi": 0.1338 },
+          { "flowGpm": 3000, "lossPsi": 0.5354 }
+        ],
+        "10": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 2500, "lossPsi": 0.1526 },
+          { "flowGpm": 5000, "lossPsi": 0.6104 }
         ]
       }
     }

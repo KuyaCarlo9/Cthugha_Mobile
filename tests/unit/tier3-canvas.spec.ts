@@ -9,7 +9,7 @@ describe("L2-GUARDED Tier 3 2.5D Canvas Store Actions & PDF Report Sections (GM-
     useAFSSStore.getState().setDisplayUnitSystem("SI");
   });
 
-  it("openIn25DCanvas() converts idealized-tree to graph v3 with ROOM_1 boundary, 3D/auto-detect flags, CANVAS_25D mode, and 0 initial violations", () => {
+  it("openIn25DCanvas() converts idealized-tree to current graph schema with ROOM_1 boundary, 3D/auto-detect flags, CANVAS_25D mode, and 0 initial violations", () => {
     expect(useAFSSStore.getState().projectInput.network.kind).toBe("idealized-tree");
     expect(useAFSSStore.getState().workspaceMode).toBe("FORM_AND_VERDICT");
 
@@ -17,7 +17,7 @@ describe("L2-GUARDED Tier 3 2.5D Canvas Store Actions & PDF Report Sections (GM-
     const state = useAFSSStore.getState();
 
     expect(state.workspaceMode).toBe("CANVAS_25D");
-    expect(state.projectInput.schemaVersion).toBe(3);
+    expect(state.projectInput.schemaVersion).toBe(4);
     expect(state.projectInput.network.kind).toBe("graph");
     if (state.projectInput.network.kind !== "graph") {
       throw new Error("Expected graph network after openIn25DCanvas()");

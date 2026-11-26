@@ -196,21 +196,23 @@ function buildReportLines(input: ProjectInput, result: AFSSResult, unitSystem: U
     });
   };
 
+  const isPermitGrade = result.positioningBanner === "PERMIT SUBMITTAL CALCULATION — NFPA 13 / BFP COMPLIANT";
+
   // Document Title & Positioning
-  push("CTHUGHA AFSS HYDRAULIC CALCULATION & FEASIBILITY REPORT", {
+  push("CTHUGHA AFSS HYDRAULIC CALCULATION & SUBMITTAL REPORT", {
     font: "F2",
     fontSize: 13,
     lineHeight: 18,
     colorRgb: [0.06, 0.14, 0.28],
   });
-  push("PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL", {
+  push(result.positioningBanner, {
     font: "F2",
     fontSize: 9.5,
     lineHeight: 14,
-    colorRgb: [0.68, 0.12, 0.12],
+    colorRgb: isPermitGrade ? [0.02, 0.45, 0.25] : [0.68, 0.12, 0.12],
   });
 
-  if (hasActiveOverridesOrWarnings(result)) {
+  if (!isPermitGrade && hasActiveOverridesOrWarnings(result)) {
     push("WARNING: OVERRIDES / HEURISTICS ACTIVE", {
       font: "F2",
       fontSize: 9.5,
@@ -693,6 +695,96 @@ function buildReportLines(input: ProjectInput, result: AFSSResult, unitSystem: U
     }
   }
 
+  const griddedSummary = result.payload?.griddedSolverSummary;
+  if (griddedSummary) {
+    addSectionTitle("6H. GRIDDED NODAL MATRIX & BRANCH PEAKING SUMMARY");
+    push(
+      `Newton-Raphson Status: ${griddedSummary.converged ? "CONVERGED" : "UNCONVERGED"} in ${griddedSummary.iterations} iteration(s) | Loops: ${griddedSummary.loopCount} | Max |dQ|: ${griddedSummary.maxNodeFlowResidualGpm.toExponential(2)} gpm | Max |dhf|: ${griddedSummary.maxLoopHeadErrorPsi.toExponential(2)} psi`,
+      { font: "F2", fontSize: 8.0, lineHeight: 11.5 },
+    );
+    push(
+      `Branch Peaking (NFPA 13 §28.2.4.4): ${griddedSummary.peakingVerified ? "VERIFIED" : "PENDING"} (offset ${griddedSummary.peakShiftOffsetHead}, peak ${formatDualPressure(griddedSummary.peakDemandPressurePsi, unitSystem)}) | Cost-Optimized: ${griddedSummary.costOptimized ? "YES" : "NO"}`,
+      { fontSize: 8.0, lineHeight: 11.5 },
+    );
+  }
+
+  const storageDemand = result.payload?.storageDemand;
+  const multiPumpSummary = result.payload?.multiPumpSummary;
+  const driverSizing = result.payload?.driverSizing;
+  const churnReliefSummary = result.payload?.churnReliefSummary;
+  const prvZones = result.payload?.prvZoneSchedule;
+  if (
+    storageDemand ||
+    multiPumpSummary ||
+    driverSizing ||
+    churnReliefSummary ||
+    (prvZones && prvZones.length > 0)
+  ) {
+    addSectionTitle("6I. HIGH-PILED STORAGE, MULTI-PUMP, CHURN & HIGH-RISE PRV SUMMARY");
+    if (storageDemand) {
+      push(
+        `Storage (${storageDemand.protectionMode}, ${storageDemand.commodityClass}, ${storageDemand.arrangement}): Height=${formatDualLength(storageDemand.storageHeightFt, unitSystem)}, Ceiling=${formatDualLength(storageDemand.ceilingHeightFt, unitSystem)}, N=${storageDemand.operatingHeadsN} heads @ min ${formatDualPressure(storageDemand.minOperatingPressurePsi, unitSystem)}, K=${storageDemand.recommendedKFactor}, Hose=${formatDualFlow(storageDemand.hoseAllowanceGpm, unitSystem)}, ${storageDemand.durationMinutes} min (${storageDemand.citation})`,
+        { fontSize: 8.0, lineHeight: 11.5 },
+      );
+    }
+    if (multiPumpSummary) {
+      push(
+        `Parallel Pumps: ${multiPumpSummary.dutyPumpCount} duty + ${multiPumpSummary.standbyPumpCount} standby @ ${formatDualFlow(multiPumpSummary.perPumpRatedFlowGpm, unitSystem)} each (Total ${formatDualFlow(multiPumpSummary.totalRatedFlowGpm, unitSystem)} @ ${formatDualPressure(multiPumpSummary.ratedNetPressurePsi, unitSystem)}, Suc ${multiPumpSummary.minSuctionPipePerPumpIn} in / Disch ${multiPumpSummary.minDischargePipePerPumpIn} in)`,
+        { fontSize: 8.0, lineHeight: 11.5 },
+      );
+    }
+    if (driverSizing) {
+      push(
+        `Driver Sizing (${driverSizing.driverType}): ${driverSizing.brakeHorsepowerPerPump.toFixed(1)} BHP/pump (${driverSizing.citation})`,
+        { fontSize: 8.0, lineHeight: 11.5 },
+      );
+    }
+    if (churnReliefSummary) {
+      push(
+        `Churn & Relief: Churn ${formatDualPressure(churnReliefSummary.churnTotalDischargePsi, unitSystem)} | Circ Relief=${formatDualFlow(churnReliefSummary.thermalCirculationReliefGpm, unitSystem)} | Main Relief=${churnReliefSummary.reliefValveRequired ? `${churnReliefSummary.reliefValveNominalIn ?? "2"} in REQUIRED` : "Not required"}`,
+        { fontSize: 8.0, lineHeight: 11.5 },
+      );
+    }
+    if (prvZones && prvZones.length > 0) {
+      for (const z of prvZones) {
+        pushRawLine(
+          `  PRV ${z.label}: Elev ${formatDualLength(z.minElevFt, unitSystem)}..${formatDualLength(z.maxElevFt, unitSystem)} | Base ${formatDualPressure(z.staticPressureAtBasePsi, unitSystem)} | PRV=${z.prvRequired ? `${z.prvSetOutletPsi.toFixed(0)} psi` : "None"}`,
+          { fontSize: 7.2, lineHeight: 11 },
+        );
+      }
+    }
+  }
+
+  const boqSummary = result.payload?.boqSummary;
+  const hangerSchedule = result.payload?.hangerSeismicSchedule;
+  const permitStatus = result.payload?.permitSubmittalStatus;
+  if (boqSummary || hangerSchedule || permitStatus) {
+    addSectionTitle("6J. MATERIAL TAKE-OFF (BOQ), HANGER/SEISMIC & PERMIT STATUS");
+    if (boqSummary) {
+      push(
+        `BOQ Summary: ${boqSummary.totalSprinklerHeads} sprinkler head(s) | Total Pipe: ${formatDualLength(boqSummary.totalPipeLengthFt, unitSystem)} | Cost Index: ${boqSummary.totalEstimatedCostIndex.toFixed(1)}`,
+        { font: "F2", fontSize: 8.0, lineHeight: 11.5 },
+      );
+    }
+    if (hangerSchedule) {
+      push(
+        `Hangers & Seismic (Cp=${hangerSchedule.seismicFactorCp.toFixed(2)}): ${hangerSchedule.totalHangers} hangers | Water-Filled Wt=${hangerSchedule.totalWaterFilledWeightLb.toFixed(1)} lb | Lateral Fpw=${hangerSchedule.totalSeismicLateralLoadLb.toFixed(1)} lb`,
+        { fontSize: 8.0, lineHeight: 11.5 },
+      );
+    }
+    if (permitStatus) {
+      push(
+        `Permit Gate (${permitStatus.eligible ? "ELIGIBLE" : "PRELIMINARY ONLY"}): ${permitStatus.positioningBanner}`,
+        {
+          font: "F2",
+          fontSize: 8.0,
+          lineHeight: 11.5,
+          colorRgb: permitStatus.eligible ? [0.02, 0.45, 0.25] : [0.68, 0.12, 0.12],
+        },
+      );
+    }
+  }
+
   // Authoritative Code Citations
   addSectionTitle("7. AUTHORITATIVE CODE CITATIONS & PINNED STANDARDS");
   push("Pinned Standards Editions: NFPA 13 (2022) | NFPA 20 (2022) | NFPA 22 (2023) | RA 9514 RIRR (2019)", {
@@ -741,17 +833,19 @@ function buildPageContentStream(
 ): string {
   const ops: string[] = [];
 
+  const isPermitGrade = result.positioningBanner === "PERMIT SUBMITTAL CALCULATION — NFPA 13 / BFP COMPLIANT";
+
   // Top Header Banner
   ops.push("q");
-  ops.push("0.97 0.94 0.94 rg");
+  ops.push(isPermitGrade ? "0.93 0.99 0.95 rg" : "0.97 0.94 0.94 rg");
   ops.push(`${MARGIN_LEFT} 752 ${USABLE_WIDTH} 22 re f`);
-  ops.push("0.72 0.12 0.12 RG 0.8 w");
+  ops.push(isPermitGrade ? "0.02 0.47 0.34 RG 0.8 w" : "0.72 0.12 0.12 RG 0.8 w");
   ops.push(`${MARGIN_LEFT} 752 ${USABLE_WIDTH} 22 re S`);
   ops.push("BT");
   ops.push("/F2 9 Tf");
-  ops.push("0.68 0.10 0.10 rg");
+  ops.push(isPermitGrade ? "0.02 0.47 0.34 rg" : "0.68 0.10 0.10 rg");
   ops.push(`1 0 0 1 ${MARGIN_LEFT + 8} 760 Tm`);
-  ops.push(`${encodePdfLiteral("PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL")} Tj`);
+  ops.push(`${encodePdfLiteral(result.positioningBanner)} Tj`);
   ops.push("ET");
   ops.push("Q");
 
@@ -799,7 +893,7 @@ function buildPageContentStream(
   ops.push("/F1 7.2 Tf");
   ops.push("0.35 0.38 0.42 rg");
   ops.push(`1 0 0 1 ${MARGIN_LEFT} 30 Tm`);
-  const footerText = `PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL | Page ${pageNumber} of ${totalPages} | Engine v${result.engineVersion} | Hash ${result.inputHash}`;
+  const footerText = `${result.positioningBanner} | Page ${pageNumber} of ${totalPages} | Engine v${result.engineVersion} | Hash ${result.inputHash}`;
   ops.push(`${encodePdfLiteral(footerText)} Tj`);
   ops.push("ET");
   ops.push("Q");
@@ -903,7 +997,10 @@ export async function buildPdfReportBytes(
 ): Promise<Uint8Array> {
   const lines = buildReportLines(input, result, unitSystem);
   const pages = paginateLines(lines);
-  const showWatermark = hasActiveOverridesOrWarnings(result);
+  const isPermitUnlocked =
+    result.positioningBanner === "PERMIT SUBMITTAL CALCULATION — NFPA 13 / BFP COMPLIANT" &&
+    result.status === "OK";
+  const showWatermark = !isPermitUnlocked && hasActiveOverridesOrWarnings(result);
   const pageStreams = pages.map((pageLines, idx) =>
     buildPageContentStream(pageLines, idx + 1, pages.length, result, showWatermark),
   );

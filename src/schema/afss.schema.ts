@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const SchemaVersionSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]);
+export const SchemaVersionSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]);
 export type SchemaVersion = z.infer<typeof SchemaVersionSchema>;
 
 export const CeilingConstructionSchema = z.enum([
@@ -63,6 +63,11 @@ export const ValveAssemblyIdSchema = z.enum([
   "DRY_PIPE_VALVE",
   "BUTTERFLY_OSY_CONTROL",
   "BASKET_STRAINER",
+  // Tier 4 Cv assemblies (GM-46)
+  "PRV_PRESSURE_REDUCING",
+  "DELUGE_VALVE",
+  "SWING_CHECK_CV",
+  "OSY_GATE_CV",
 ]);
 export type ValveAssemblyId = z.infer<typeof ValveAssemblyIdSchema>;
 
@@ -83,6 +88,12 @@ export const KFactorSchema = z.union([
   z.literal(11.2),
   z.literal(14.0),
   z.literal(16.8),
+  // Tier 4 CMSA & ESFR K-factors (GM-44)
+  z.literal(19.6),
+  z.literal(22.4),
+  z.literal(25.2),
+  z.literal(28.0),
+  z.literal(33.6),
 ]);
 export type KFactor = z.infer<typeof KFactorSchema>;
 
@@ -239,6 +250,41 @@ export const FluidSpecSchema = z.object({
 });
 export type FluidSpec = z.infer<typeof FluidSpecSchema>;
 
+// Tier 4 Optional Input Contracts (GM-43..GM-48)
+export const StorageProtectionConfigSchema = z.object({
+  enabled: z.boolean(),
+  protectionMode: z.enum(["CMDA", "CMSA", "ESFR"]),
+  commodityClass: z.enum(["CLASS_I_II", "CLASS_III", "CLASS_IV", "GROUP_A_PLASTIC"]),
+  arrangement: z.enum(["PALLETIZED_SOLID_PILE", "SINGLE_DOUBLE_ROW_RACK"]),
+  storageHeightFt: z.number().positive().max(40),
+  ceilingHeightFt: z.number().positive().max(45),
+});
+export type StorageProtectionConfig = z.infer<typeof StorageProtectionConfigSchema>;
+
+export const MultiPumpConfigSchema = z.object({
+  enabled: z.boolean(),
+  dutyPumpCount: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+  includeStandbyPump: z.boolean().default(true),
+  driverType: z.enum(["ELECTRIC", "DIESEL"]).default("ELECTRIC"),
+  voltageVolts: z.number().positive().max(13800).optional(),
+  pumpEfficiency: z.number().min(0.4).max(0.95).optional(),
+});
+export type MultiPumpConfig = z.infer<typeof MultiPumpConfigSchema>;
+
+export const HighRisePrvConfigSchema = z.object({
+  enabled: z.boolean(),
+  maxZoneWorkingPressurePsi: z.number().positive().max(250).optional(),
+  zoneHeightFt: z.number().positive().max(500).optional(),
+});
+export type HighRisePrvConfig = z.infer<typeof HighRisePrvConfigSchema>;
+
+export const PermitSubmittalConfigSchema = z.object({
+  ra9514ClausesVerifiedByPme: z.boolean(),
+  pmeAttestationDateIso: z.string().optional(),
+  bfpJurisdictionNote: z.string().max(240).optional(),
+});
+export type PermitSubmittalConfig = z.infer<typeof PermitSubmittalConfigSchema>;
+
 export const ProjectInputSchema = z.object({
   schemaVersion: SchemaVersionSchema,
   standardsEdition: z
@@ -308,6 +354,12 @@ export const ProjectInputSchema = z.object({
   standpipe: StandpipeSpecSchema.optional(),
   suction: SuctionAndTankSpecSchema.optional(),
   fluid: FluidSpecSchema.optional(),
+  // Tier 4 Solver, Storage, Multi-Pump, PRV & Permit Submittal Hooks (GM-43..GM-48)
+  storageConfig: StorageProtectionConfigSchema.optional(),
+  multiPumpConfig: MultiPumpConfigSchema.optional(),
+  highRisePrvConfig: HighRisePrvConfigSchema.optional(),
+  permitSubmittal: PermitSubmittalConfigSchema.optional(),
+  costOptimizeGrid: z.boolean().optional(),
 });
 
 export type ProjectInput = z.infer<typeof ProjectInputSchema>;
@@ -622,6 +674,168 @@ export const AFSSResultSchema = z.object({
       reducerCallouts: z.array(ReducerCalloutSchema).optional(),
       autoDetectedFittings: z.array(DetectedEdgeFittingsSchema).optional(),
       canvasEquipmentSummary: CanvasEquipmentSummarySchema.optional(),
+      // Tier 4 Result Payload Extensions (GM-43..GM-47)
+      griddedSolverSummary: z
+        .object({
+          converged: z.boolean(),
+          iterations: z.number().int().nonnegative(),
+          maxNodeFlowResidualGpm: z.number().nonnegative(),
+          maxLoopHeadErrorPsi: z.number().nonnegative(),
+          loopCount: z.number().int().nonnegative(),
+          peakingVerified: z.boolean(),
+          peakShiftOffsetHead: z.number().int(),
+          peakDemandPressurePsi: z.number().nonnegative(),
+          costOptimized: z.boolean(),
+          estimatedPipeCostIndex: z.number().nonnegative().optional(),
+        })
+        .optional(),
+      storageDemand: z
+        .object({
+          protectionMode: z.enum(["CMDA", "CMSA", "ESFR"]),
+          commodityClass: z.string(),
+          arrangement: z.string(),
+          storageHeightFt: z.number().positive(),
+          ceilingHeightFt: z.number().positive(),
+          designDensityGpmPerFt2: z.number().positive().optional(),
+          designAreaFt2: z.number().positive(),
+          operatingHeadsN: z.number().int().positive(),
+          minOperatingPressurePsi: z.number().positive(),
+          recommendedKFactor: z.number().positive(),
+          hoseAllowanceGpm: z.number().nonnegative(),
+          durationMinutes: z.number().positive(),
+          citation: z.string(),
+        })
+        .optional(),
+      multiPumpSummary: z
+        .object({
+          dutyPumpCount: z.number().int().positive(),
+          standbyPumpCount: z.number().int().nonnegative(),
+          perPumpRatedFlowGpm: z.number().positive(),
+          totalRatedFlowGpm: z.number().positive(),
+          ratedNetPressurePsi: z.number().positive(),
+          minSuctionPipePerPumpIn: Nfpa20NominalPipeSizeSchema,
+          minDischargePipePerPumpIn: Nfpa20NominalPipeSizeSchema,
+        })
+        .optional(),
+      driverSizing: z
+        .object({
+          driverType: z.enum(["ELECTRIC", "DIESEL"]),
+          brakeHorsepowerPerPump: z.number().nonnegative(),
+          motorKwPerPump: z.number().nonnegative().optional(),
+          fullLoadAmpsPerPump: z.number().nonnegative().optional(),
+          lockedRotorKvaPerPump: z.number().nonnegative().optional(),
+          dieselFuelTankGalPerPump: z.number().nonnegative().optional(),
+          totalDieselFuelTankGal: z.number().nonnegative().optional(),
+          citation: z.string(),
+        })
+        .optional(),
+      churnReliefSummary: z
+        .object({
+          churnTotalDischargePsi: z.number().nonnegative(),
+          reliefValveRequired: z.boolean(),
+          reliefValveNominalIn: Nfpa20NominalPipeSizeSchema.optional(),
+          thermalCirculationReliefGpm: z.number().nonnegative(),
+          exceeds250PsiHighPressure: z.boolean(),
+          citation: z.string(),
+        })
+        .optional(),
+      prvZoneSchedule: z
+        .array(
+          z.object({
+            zoneIndex: z.number().int().positive(),
+            label: z.string(),
+            minElevFt: z.number(),
+            maxElevFt: z.number(),
+            staticPressureAtBasePsi: z.number(),
+            prvRequired: z.boolean(),
+            prvSetOutletPsi: z.number().nonnegative(),
+            maxZoneWorkingPsi: z.number().nonnegative(),
+          }),
+        )
+        .optional(),
+      boqSummary: z
+        .object({
+          totalSprinklerHeads: z.number().int().nonnegative(),
+          sprinklerLines: z.array(
+            z.object({
+              kFactor: z.number().positive(),
+              orientation: z.string(),
+              temperatureRatingF: z.number(),
+              count: z.number().int().nonnegative(),
+            }),
+          ),
+          pipeLines: z.array(
+            z.object({
+              materialId: PipeMaterialIdSchema,
+              nominalIn: NominalPipeSizeSchema,
+              totalLengthFt: z.number().nonnegative(),
+              estimatedCostIndex: z.number().nonnegative(),
+            }),
+          ),
+          fittingLines: z.array(
+            z.object({
+              type: z.string(),
+              nominalIn: NominalPipeSizeSchema,
+              count: z.number().int().nonnegative(),
+            }),
+          ),
+          reducerLines: z.array(
+            z.object({
+              label: z.string(),
+              kind: z.enum(["CONCENTRIC", "ECCENTRIC"]),
+              count: z.number().int().nonnegative(),
+            }),
+          ),
+          valveLines: z.array(
+            z.object({
+              valveId: z.string(),
+              label: z.string(),
+              nominalIn: NominalPipeSizeSchema,
+              count: z.number().int().nonnegative(),
+            }),
+          ),
+          totalPipeLengthFt: z.number().nonnegative(),
+          totalEstimatedCostIndex: z.number().nonnegative(),
+        })
+        .optional(),
+      hangerSeismicSchedule: z
+        .object({
+          seismicFactorCp: z.number().nonnegative(),
+          totalHangers: z.number().int().nonnegative(),
+          totalWaterFilledWeightLb: z.number().nonnegative(),
+          totalSeismicLateralLoadLb: z.number().nonnegative(),
+          lines: z.array(
+            z.object({
+              nominalIn: NominalPipeSizeSchema,
+              materialId: PipeMaterialIdSchema,
+              totalLengthFt: z.number().nonnegative(),
+              maxHangerSpacingFt: z.number().positive(),
+              hangerCount: z.number().int().nonnegative(),
+              waterFilledWeightLbPerFt: z.number().nonnegative(),
+              totalWeightLb: z.number().nonnegative(),
+              seismicLateralLoadLb: z.number().nonnegative(),
+            }),
+          ),
+          citation: z.string(),
+        })
+        .optional(),
+      permitSubmittalStatus: z
+        .object({
+          eligible: z.boolean(),
+          positioningBanner: z.enum([
+            "PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL",
+            "PERMIT SUBMITTAL CALCULATION — NFPA 13 / BFP COMPLIANT",
+          ]),
+          checks: z.array(
+            z.object({
+              id: z.string(),
+              label: z.string(),
+              passed: z.boolean(),
+              detail: z.string(),
+            }),
+          ),
+        })
+        .optional(),
     })
     .nullable(),
 });

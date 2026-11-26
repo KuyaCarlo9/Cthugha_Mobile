@@ -53,6 +53,7 @@ export function TopBar() {
     };
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("mousedown", handleClickOutside);
+
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("mousedown", handleClickOutside);
@@ -101,6 +102,9 @@ export function TopBar() {
     projectInput.projectMeta.preparedByPme.trim().length > 0 ||
     projectInput.projectMeta.prcLicenseNo.trim().length > 0;
 
+  const isPermitGrade =
+    lastResult.positioningBanner === "PERMIT SUBMITTAL CALCULATION — NFPA 13 / BFP COMPLIANT";
+
   return (
     <header
       data-testid="workspace-topbar"
@@ -139,9 +143,9 @@ export function TopBar() {
             data-testid="positioning-badge"
             style={{
               display: "inline-block",
-              backgroundColor: "#7f1d1d",
-              color: "#fecaca",
-              border: "1px solid #ef4444",
+              backgroundColor: isPermitGrade ? "#047857" : "#7f1d1d",
+              color: isPermitGrade ? "#ffffff" : "#fecaca",
+              border: isPermitGrade ? "1px solid #10b981" : "1px solid #ef4444",
               borderRadius: "4px",
               padding: "2px 8px",
               fontSize: "11px",
@@ -149,7 +153,7 @@ export function TopBar() {
               letterSpacing: "0.03em",
             }}
           >
-            PRELIMINARY DESIGN &amp; FEASIBILITY — NOT FOR PERMIT SUBMITTAL
+            {lastResult.positioningBanner}
           </span>
         </div>
 

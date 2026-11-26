@@ -21,20 +21,25 @@ import {
   type GraphEdge,
   type GraphNode,
   type HazardClass,
+  type HighRisePrvConfig,
   type InsideHoseGpm,
   type KFactor,
+  type MultiPumpConfig,
   type NominalPipeSize,
+  type PermitSubmittalConfig,
   type PipeMaterialId,
   type ProjectInput,
   ProjectInputSchema,
   type RoomPolygon,
   type SprinklerCurveMode,
   type StandpipeSpec,
+  type StorageProtectionConfig,
   type SuctionAndTankSpec,
   SuctionAndTankSpecSchema,
   type ValveAssemblyId,
 } from "../schema/afss.schema";
 import { CURRENT_SCHEMA_VERSION, parseAndMigrateProjectInput } from "../schema/migrations/index";
+import { defaultProjectLibrary, type SavedProjectRecord } from "../storage/projectLibrary";
 
 export const AFSS_STORAGE_KEY = "cthugha_afss_project_v1" as const;
 
@@ -42,6 +47,7 @@ export type DisplayUnitSystem = "SI" | "US";
 export type InputReadiness = "READY" | "AWAITING_REQUIRED_INPUT";
 export type MobileTab = "INPUTS" | "VERDICT";
 export type Tier2Tab = "NETWORK" | "STANDPIPE" | "SUCTION" | "FLUID" | "CURVES";
+export type Tier4Tab = "GRIDDED" | "STORAGE" | "MULTIPUMP" | "PERMIT" | "LIBRARY";
 export type WorkspaceMode = "FORM_AND_VERDICT" | "CANVAS_25D";
 export type CanvasTool =
   | "SELECT"
@@ -92,6 +98,10 @@ export interface AFSSStoreState {
   isL3ExpertOpen: boolean;
   isTier2DrawerOpen: boolean;
   activeTier2Tab: Tier2Tab;
+  isTier4DrawerOpen: boolean;
+  activeTier4Tab: Tier4Tab;
+  savedProjects: SavedProjectRecord[];
+  activeSavedProjectId: string | null;
   lastIdealizedExtent: IdealizedExtent;
   isRirrModalOpen: boolean;
   overrideCount: number;
@@ -216,6 +226,25 @@ export interface AFSSStoreState {
   ) => void;
   setMaxAmbientCeilingTempF: (tempF?: number) => void;
   setCeilingConstruction: (construction?: CeilingConstruction) => void;
+
+  // Tier 4 Gridded Matrix, Storage, Multi-Pump/PRV, Permit Gate & Project Library Actions (GM-43..GM-48)
+  setTier4DrawerOpen: (isOpen: boolean) => void;
+  toggleTier4Drawer: () => void;
+  setActiveTier4Tab: (tab: Tier4Tab) => void;
+  setLayout: (layout: "tree" | "gridded") => void;
+  setCostOptimizeGrid: (enabled: boolean) => void;
+  setStorageConfig: (patch: Partial<StorageProtectionConfig> | undefined) => void;
+  setMultiPumpConfig: (patch: Partial<MultiPumpConfig> | undefined) => void;
+  setHighRisePrvConfig: (patch: Partial<HighRisePrvConfig> | undefined) => void;
+  setPermitSubmittal: (patch: Partial<PermitSubmittalConfig> | undefined) => void;
+  seedGriddedNetwork: () => void;
+  applyPermitReadyPreset: () => void;
+  refreshSavedProjects: () => Promise<SavedProjectRecord[]>;
+  saveCurrentToLibrary: (title?: string, overwriteId?: string) => Promise<SavedProjectRecord>;
+  loadSavedProject: (id: string) => Promise<boolean>;
+  renameSavedProject: (id: string, newTitle: string) => Promise<SavedProjectRecord | null>;
+  duplicateSavedProject: (id: string) => Promise<SavedProjectRecord | null>;
+  deleteSavedProject: (id: string) => Promise<boolean>;
 
   // Compatibility aliases
   setSupplyMode: (mode: "PUMP_AND_TANK" | "MUNICIPAL") => void;
@@ -425,6 +454,14 @@ export function computeOverrideCount(input: ProjectInput): number {
   }
   if (input.maxAmbientCeilingTempF !== undefined) count++;
   if (input.ceilingConstruction !== undefined) count++;
+
+  // Tier 4 overrides (strictly 0 on cold load)
+  if (input.layout === "gridded") count++;
+  if (input.costOptimizeGrid === true) count++;
+  if (input.storageConfig?.enabled === true) count++;
+  if (input.multiPumpConfig?.enabled === true) count++;
+  if (input.highRisePrvConfig?.enabled === true) count++;
+  if (input.permitSubmittal?.ra9514ClausesVerifiedByPme === true) count++;
 
   return count;
 }
@@ -844,6 +881,8 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           isL3ExpertOpen: false,
           isTier2DrawerOpen: false,
           activeTier2Tab: "NETWORK",
+          isTier4DrawerOpen: false,
+          activeTier4Tab: "GRIDDED",
           lastIdealizedExtent: extractIdealizedExtent(defaultInput),
           isRirrModalOpen: false,
           workspaceMode: "FORM_AND_VERDICT",
@@ -888,6 +927,10 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
     isL3ExpertOpen: false,
     isTier2DrawerOpen: false,
     activeTier2Tab: "NETWORK",
+    isTier4DrawerOpen: false,
+    activeTier4Tab: "GRIDDED",
+    savedProjects: [],
+    activeSavedProjectId: null,
     lastIdealizedExtent: initial.lastIdealizedExtent,
     isRirrModalOpen: false,
     overrideCount: initial.overrideCount,
@@ -2308,6 +2351,283 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           ceilingConstruction,
         },
       })),
+
+    // Tier 4 Gridded Matrix, Storage, Multi-Pump/PRV, Permit Gate & Project Library Actions (GM-43..GM-48)
+    setTier4DrawerOpen: (isTier4DrawerOpen) => set({ isTier4DrawerOpen }),
+    toggleTier4Drawer: () => set((s) => ({ isTier4DrawerOpen: !s.isTier4DrawerOpen })),
+    setActiveTier4Tab: (activeTier4Tab) => set({ activeTier4Tab }),
+    setLayout: (layout) =>
+      applyInputUpdate((state) => ({
+        projectInput: {
+          ...state.projectInput,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
+          layout,
+        },
+      })),
+    setCostOptimizeGrid: (costOptimizeGrid) =>
+      applyInputUpdate((state) => ({
+        projectInput: {
+          ...state.projectInput,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
+          costOptimizeGrid,
+        },
+      })),
+    setStorageConfig: (patch) =>
+      applyInputUpdate((state) => {
+        if (!patch) {
+          return {
+            projectInput: {
+              ...state.projectInput,
+              schemaVersion: CURRENT_SCHEMA_VERSION,
+              storageConfig: undefined,
+            },
+          };
+        }
+        const prev = state.projectInput.storageConfig ?? {
+          enabled: true,
+          protectionMode: "CMDA",
+          commodityClass: "CLASS_III",
+          arrangement: "SINGLE_DOUBLE_ROW_RACK",
+          storageHeightFt: 20,
+          ceilingHeightFt: 25,
+        };
+        const merged: StorageProtectionConfig = {
+          ...prev,
+          ...patch,
+        };
+        const nextHazard: HazardClass = merged.enabled
+          ? "STORAGE_OVER_12FT"
+          : state.projectInput.hazardClass === "STORAGE_OVER_12FT"
+            ? "OH2"
+            : state.projectInput.hazardClass;
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            hazardClass: nextHazard,
+            storageConfig: merged,
+          },
+        };
+      }),
+    setMultiPumpConfig: (patch) =>
+      applyInputUpdate((state) => {
+        if (!patch) {
+          return {
+            projectInput: {
+              ...state.projectInput,
+              schemaVersion: CURRENT_SCHEMA_VERSION,
+              multiPumpConfig: undefined,
+            },
+          };
+        }
+        const prev: MultiPumpConfig = state.projectInput.multiPumpConfig ?? {
+          enabled: true,
+          dutyPumpCount: 2,
+          includeStandbyPump: true,
+          driverType: "ELECTRIC",
+          voltageVolts: 460,
+          pumpEfficiency: 0.78,
+        };
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            multiPumpConfig: { ...prev, ...patch },
+          },
+        };
+      }),
+    setHighRisePrvConfig: (patch) =>
+      applyInputUpdate((state) => {
+        if (!patch) {
+          return {
+            projectInput: {
+              ...state.projectInput,
+              schemaVersion: CURRENT_SCHEMA_VERSION,
+              highRisePrvConfig: undefined,
+            },
+          };
+        }
+        const prev: HighRisePrvConfig = state.projectInput.highRisePrvConfig ?? {
+          enabled: true,
+          maxZoneWorkingPressurePsi: 175,
+          zoneHeightFt: 150,
+        };
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            highRisePrvConfig: { ...prev, ...patch },
+          },
+        };
+      }),
+    setPermitSubmittal: (patch) =>
+      applyInputUpdate((state) => {
+        if (!patch) {
+          return {
+            projectInput: {
+              ...state.projectInput,
+              schemaVersion: CURRENT_SCHEMA_VERSION,
+              permitSubmittal: undefined,
+            },
+          };
+        }
+        const prev: PermitSubmittalConfig = state.projectInput.permitSubmittal ?? {
+          ra9514ClausesVerifiedByPme: false,
+        };
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            permitSubmittal: { ...prev, ...patch },
+          },
+        };
+      }),
+    seedGriddedNetwork: () =>
+      applyInputUpdate((state) => {
+        const kFac = state.projectInput.kFactor;
+        const mat = state.projectInput.pipeMaterialId;
+        const nodes: GraphNode[] = [
+          { id: "M_A1", kind: "SPRINKLER", xFt: 0, yFt: 0, zFt: 15, kFactor: kFac },
+          { id: "H_1_1", kind: "SPRINKLER", xFt: 12, yFt: 0, zFt: 15, kFactor: kFac },
+          { id: "H_1_2", kind: "SPRINKLER", xFt: 24, yFt: 0, zFt: 15, kFactor: kFac },
+          { id: "M_B1", kind: "SPRINKLER", xFt: 36, yFt: 0, zFt: 15, kFactor: kFac },
+          { id: "M_A2", kind: "SPRINKLER", xFt: 0, yFt: 12, zFt: 15, kFactor: kFac },
+          { id: "H_2_1", kind: "SPRINKLER", xFt: 12, yFt: 12, zFt: 15, kFactor: kFac },
+          { id: "H_2_2", kind: "SPRINKLER", xFt: 24, yFt: 12, zFt: 15, kFactor: kFac },
+          { id: "M_B2", kind: "SPRINKLER", xFt: 36, yFt: 12, zFt: 15, kFactor: kFac },
+          { id: "R_TOP", kind: "RISER_TOP", xFt: -20, yFt: 0, zFt: 15 },
+          { id: "R_BASE", kind: "RISER_BASE", xFt: -20, yFt: 0, zFt: 0 },
+        ];
+        const mkEdge = (
+          id: string,
+          group: GraphEdge["group"],
+          fromNodeId: string,
+          toNodeId: string,
+          lengthFt: number,
+          nominalIn: NominalPipeSize,
+        ): GraphEdge => ({
+          id,
+          group,
+          fromNodeId,
+          toNodeId,
+          lengthFt,
+          nominalIn,
+          materialId: mat,
+          isSizeLocked: false,
+          autoDetectFittings: true,
+          use3DGeometryLength: true,
+          fittings: [],
+        });
+        const edges: GraphEdge[] = [
+          mkEdge("E_B1_1", "BRANCH", "M_A1", "H_1_1", 12, "1-1/2"),
+          mkEdge("E_B1_2", "BRANCH", "H_1_1", "H_1_2", 12, "1-1/2"),
+          mkEdge("E_B1_3", "BRANCH", "H_1_2", "M_B1", 12, "1-1/2"),
+          mkEdge("E_B2_1", "BRANCH", "M_A2", "H_2_1", 12, "1-1/2"),
+          mkEdge("E_B2_2", "BRANCH", "H_2_1", "H_2_2", 12, "1-1/2"),
+          mkEdge("E_B2_3", "BRANCH", "H_2_2", "M_B2", 12, "1-1/2"),
+          mkEdge("E_CMA_1", "CROSS_MAIN", "M_A1", "M_A2", 12, "3"),
+          mkEdge("E_CMB_1", "CROSS_MAIN", "M_B1", "M_B2", 12, "2-1/2"),
+          mkEdge("E_FM_1", "FEED_MAIN", "R_TOP", "M_A1", 20, "4"),
+          mkEdge("E_LOOP_TIE", "CROSS_MAIN", "R_TOP", "M_A2", 23.3238, "3"),
+          mkEdge("E_RISER_1", "RISER", "R_TOP", "R_BASE", 15, "4"),
+        ];
+        const boundaries: RoomPolygon[] = [
+          {
+            id: "ROOM_GRID",
+            label: "Gridded Warehouse Bay",
+            ceilingHeightFt: 15,
+            verticesFt: [
+              { xFt: -5, yFt: -5 },
+              { xFt: 41, yFt: -5 },
+              { xFt: 41, yFt: 17 },
+              { xFt: -5, yFt: 17 },
+            ],
+          },
+        ];
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            layout: "gridded",
+            network: { kind: "graph", nodes, edges, boundaries },
+          },
+        };
+      }),
+    applyPermitReadyPreset: () => {
+      get().seedGriddedNetwork();
+      applyInputUpdate((state) => ({
+        projectInput: {
+          ...state.projectInput,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
+          hazardClass: "OH1",
+          systemType: "wet",
+          isQuickResponse: false,
+          isSlopedCeilingOver2In12: false,
+          layout: "gridded",
+          frictionModel: "hazen-williams",
+          riserValveIds:
+            state.projectInput.riserValveIds && state.projectInput.riserValveIds.length > 0
+              ? state.projectInput.riserValveIds
+              : ["WET_ALARM_CHECK", "OSY_GATE_CV"],
+          supply: {
+            mode: "PUMP_AND_TANK",
+            minSuctionPressurePsi: 0,
+            allowableLeakageGalPer10Min: 10,
+          },
+          projectMeta: {
+            ...state.projectInput.projectMeta,
+            preparedByPme: state.projectInput.projectMeta.preparedByPme.trim() || "Engr. Clara Reyes, PME",
+            prcLicenseNo: state.projectInput.projectMeta.prcLicenseNo.trim() || "0044556",
+          },
+          permitSubmittal: {
+            ra9514ClausesVerifiedByPme: true,
+            pmeAttestationDateIso: new Date().toISOString().slice(0, 10),
+          },
+        },
+      }));
+    },
+    refreshSavedProjects: async () => {
+      const list = await defaultProjectLibrary.listProjects();
+      set({ savedProjects: list });
+      return list;
+    },
+    saveCurrentToLibrary: async (title, overwriteId) => {
+      const saved = await defaultProjectLibrary.saveProject(get().projectInput, {
+        id: overwriteId,
+        title,
+      });
+      const list = await defaultProjectLibrary.listProjects();
+      set({ savedProjects: list, activeSavedProjectId: saved.id });
+      return saved;
+    },
+    loadSavedProject: async (id) => {
+      const rec = await defaultProjectLibrary.getProject(id);
+      if (!rec) return false;
+      loadProjectInput(rec.payload);
+      set({ activeSavedProjectId: rec.id });
+      return true;
+    },
+    renameSavedProject: async (id, newTitle) => {
+      const updated = await defaultProjectLibrary.renameProject(id, newTitle);
+      const list = await defaultProjectLibrary.listProjects();
+      set({ savedProjects: list });
+      return updated;
+    },
+    duplicateSavedProject: async (id) => {
+      const copy = await defaultProjectLibrary.duplicateProject(id);
+      const list = await defaultProjectLibrary.listProjects();
+      set({ savedProjects: list });
+      return copy;
+    },
+    deleteSavedProject: async (id) => {
+      const ok = await defaultProjectLibrary.deleteProject(id);
+      const list = await defaultProjectLibrary.listProjects();
+      set((s) => ({
+        savedProjects: list,
+        activeSavedProjectId: s.activeSavedProjectId === id ? null : s.activeSavedProjectId,
+      }));
+      return ok;
+    },
 
     // Compatibility aliases
     setSupplyMode: setWaterSupplyMode,

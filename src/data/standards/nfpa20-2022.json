@@ -59,5 +59,25 @@
     "jockeyPressureBandPsi": 10.0,
     "firePumpCutInDropPsi": 5.0,
     "npshSafetyMarginFt": 2.0
-  }
+  },
+  "driverDefaults": {
+    "clause": "§9.5, §11.2, §11.4.2 & §4.20",
+    "pumpEfficiency": 0.78,
+    "electricMotorEfficiency": 0.93,
+    "powerFactor": 0.85,
+    "defaultVoltageV": 460,
+    "lockedRotorMultiplier": 6.0,
+    "dieselFuelGalPerHp": 1.0,
+    "dieselFuelReserveFactor": 1.05,
+    "thermalCirculationReliefGpm": 5.0
+  },
+  "reliefValveByRatedFlowIn": [
+    { "maxRatedFlowGpm": 250, "reliefNominalIn": "2" },
+    { "maxRatedFlowGpm": 500, "reliefNominalIn": "2-1/2" },
+    { "maxRatedFlowGpm": 750, "reliefNominalIn": "3" },
+    { "maxRatedFlowGpm": 1000, "reliefNominalIn": "4" },
+    { "maxRatedFlowGpm": 1500, "reliefNominalIn": "4" },
+    { "maxRatedFlowGpm": 2500, "reliefNominalIn": "6" },
+    { "maxRatedFlowGpm": 5000, "reliefNominalIn": "8" }
+  ]
 }

@@ -592,6 +592,136 @@ export function RemoteAreaAndAssumptionsL2(props: RemoteAreaAndAssumptionsL2Prop
       ) : null}
 
       {/* Explicit Assumptions, Heuristics & Overrides Disclosure Strip */}
+      {lastResult?.payload &&
+      (lastResult.payload.griddedSolverSummary ||
+        lastResult.payload.storageDemand ||
+        lastResult.payload.multiPumpSummary ||
+        lastResult.payload.driverSizing ||
+        lastResult.payload.churnReliefSummary ||
+        (lastResult.payload.prvZoneSchedule && lastResult.payload.prvZoneSchedule.length > 0)) ? (
+        <section
+          data-testid="tier4-verdict-summary"
+          aria-label="Tier 4 Gridded Solver, Storage, Multi-Pump and PRV Verdicts"
+          style={{
+            backgroundColor: "#ffffff",
+            border: "1px solid #bae6fd",
+            borderRadius: "10px",
+            padding: "14px 16px",
+          }}
+        >
+          <div style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a", marginBottom: "8px" }}>
+            Tier 4 Advanced System Verdicts
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", fontSize: "12px", color: "#0f172a" }}>
+            {lastResult.payload.griddedSolverSummary ? (
+              <div
+                data-testid="verdict-chip-gridded"
+                style={{
+                  border: "1px solid #7dd3fc",
+                  backgroundColor: "#f0f9ff",
+                  borderRadius: "8px",
+                  padding: "6px 10px",
+                }}
+              >
+                <strong>Gridded Matrix:</strong>{" "}
+                {lastResult.payload.griddedSolverSummary.converged ? "CONVERGED" : "UNCONVERGED"} (
+                {lastResult.payload.griddedSolverSummary.iterations} iter,{" "}
+                {lastResult.payload.griddedSolverSummary.loopCount} loops, Peaking{" "}
+                {lastResult.payload.griddedSolverSummary.peakingVerified ? "Verified" : "Pending"})
+              </div>
+            ) : null}
+
+            {lastResult.payload.storageDemand ? (
+              <div
+                data-testid="verdict-chip-storage"
+                style={{
+                  border: "1px solid #6ee7b7",
+                  backgroundColor: "#ecfdf5",
+                  borderRadius: "8px",
+                  padding: "6px 10px",
+                }}
+              >
+                <strong>Storage ({lastResult.payload.storageDemand.protectionMode}):</strong>{" "}
+                {lastResult.payload.storageDemand.operatingHeadsN} heads @{" "}
+                {formatPressure(lastResult.payload.storageDemand.minOperatingPressurePsi, displayUnitSystem)}{" "}
+                (Hose {formatFlow(lastResult.payload.storageDemand.hoseAllowanceGpm, displayUnitSystem)})
+              </div>
+            ) : null}
+
+            {lastResult.payload.multiPumpSummary ? (
+              <div
+                data-testid="verdict-chip-multipump"
+                style={{
+                  border: "1px solid #cbd5e1",
+                  backgroundColor: "#f8fafc",
+                  borderRadius: "8px",
+                  padding: "6px 10px",
+                }}
+              >
+                <strong>Parallel Pumps:</strong> {lastResult.payload.multiPumpSummary.dutyPumpCount} duty +{" "}
+                {lastResult.payload.multiPumpSummary.standbyPumpCount} standby @{" "}
+                {formatFlow(lastResult.payload.multiPumpSummary.perPumpRatedFlowGpm, displayUnitSystem)} each
+              </div>
+            ) : null}
+
+            {lastResult.payload.driverSizing ? (
+              <div
+                data-testid="verdict-chip-driver"
+                style={{
+                  border: "1px solid #cbd5e1",
+                  backgroundColor: "#f8fafc",
+                  borderRadius: "8px",
+                  padding: "6px 10px",
+                }}
+              >
+                <strong>Driver ({lastResult.payload.driverSizing.driverType}):</strong>{" "}
+                {lastResult.payload.driverSizing.brakeHorsepowerPerPump.toFixed(1)} BHP/pump
+              </div>
+            ) : null}
+
+            {lastResult.payload.churnReliefSummary ? (
+              <div
+                data-testid="verdict-chip-churn"
+                style={{
+                  border: "1px solid #fde68a",
+                  backgroundColor: "#fffbeb",
+                  borderRadius: "8px",
+                  padding: "6px 10px",
+                }}
+              >
+                <strong>Churn Relief:</strong>{" "}
+                {lastResult.payload.churnReliefSummary.reliefValveRequired
+                  ? `Main ${formatPipeNominal(
+                      lastResult.payload.churnReliefSummary.reliefValveNominalIn ?? "2",
+                      displayUnitSystem,
+                    )} + `
+                  : ""}
+                {formatFlow(
+                  lastResult.payload.churnReliefSummary.thermalCirculationReliefGpm,
+                  displayUnitSystem,
+                )}{" "}
+                circ
+              </div>
+            ) : null}
+
+            {lastResult.payload.prvZoneSchedule && lastResult.payload.prvZoneSchedule.length > 0 ? (
+              <div
+                data-testid="verdict-chip-prv"
+                style={{
+                  border: "1px solid #cbd5e1",
+                  backgroundColor: "#f8fafc",
+                  borderRadius: "8px",
+                  padding: "6px 10px",
+                }}
+              >
+                <strong>High-Rise PRV Zones:</strong> {lastResult.payload.prvZoneSchedule.length} zone(s)
+              </div>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Explicit Assumptions, Heuristics & Overrides Disclosure Strip */}
       <section
         data-testid="assumptions-strip"
         aria-label="Assumptions, Heuristics, and Overrides Ledger"

@@ -22,6 +22,14 @@ import {
   type AutoSizerSummary,
 } from "./autoSizer";
 import {
+  type BoqSummaryResult,
+  computeBoqSummary,
+  computeHangerSeismicSchedule,
+  type HangerSeismicScheduleResult,
+  resolvePipeCostPerFt,
+  resolveWaterFilledWeightLbPerFt,
+} from "./boqAndHangers";
+import {
   evaluateFirePumpTotalPressureAtFlow,
   evaluateMunicipalLowerEnvelopeAtFlow,
   municipalSupplyPressureAtFlow,
@@ -50,8 +58,24 @@ import {
   type GraphTreeHydraulicsResult,
   type TreeDagValidationResult,
 } from "./graphSolver";
+import {
+  type GriddedSolverSummaryResult,
+  type GriddedTopologyCheckResult,
+  solveGriddedNodalMatrix,
+  validateConnectedGraphTopology,
+} from "./griddedSolver";
+import {
+  type ChurnReliefResult,
+  evaluateChurnRelief,
+  evaluateHighRisePrvZones,
+  evaluateMultiPumpAndDrivers,
+  type MultiPumpResult,
+  type PrvZoneEntry,
+} from "./multiPumpAndPrv";
+import { evaluatePermitSubmittalGate, type PermitSubmittalStatusResult } from "./permitGate";
+import { evaluateHighPiledStorage, type StorageDemandResult } from "./storage";
 
-export const ENGINE_VERSION = "3.0.0";
+export const ENGINE_VERSION = "4.0.0";
 import {
   darcyWeisbachLossPsi,
   elevationLossPsi,
@@ -154,6 +178,7 @@ import {
   createValveLossItem,
   evaluateRiserValves,
   getValveLabel,
+  lookupValveCvLossPsi,
   lookupValveLossPsi,
   type RiserValveEvaluationResult,
 } from "./valves";
@@ -225,9 +250,14 @@ function buildAssumptions(
   cFactorUsed: number,
   safetyMarginPsi: number,
   valveLosses?: TreeHydraulicsResult["valveLosses"],
+  hydraulicSteps?: TreeHydraulicsResult["hydraulicSteps"],
 ): AssumptionRecord[] {
   const hazSpec = getSafeHazardSpec(input.hazardClass);
   const assumptions: AssumptionRecord[] = [];
+  const isExactGraphNoMult =
+    input.network.kind === "graph" &&
+    (hydraulicSteps?.length ?? 0) > 0 &&
+    hydraulicSteps!.every((s) => s.fittingLengthSource !== "HEURISTIC_MULTIPLIER");
 
   // 1. Design Density
   const isDensityOverridden = input.designDensityGpmPerFt2Override !== undefined;
@@ -327,19 +357,32 @@ function buildAssumptions(
       : `NFPA 13 (2022) ${hazSpec.citations.hoseAndDuration} & RA 9514 RIRR`,
   });
 
-  // 7. Fitting Equivalent-Length Multiplier (Heuristic / Override)
+  // 7. Fitting Equivalent-Length Multiplier (Heuristic / Override / Exact Table 28.2.3.1.1)
   const defaultFitMult = heuristicsCatalog.defaults.fittingMultiplier.value;
   const isFitMultOverridden = Math.abs(input.heuristics.fittingMultiplier - defaultFitMult) > 1e-9;
-  assumptions.push({
-    id: "FITTING_MULTIPLIER",
-    kind: isFitMultOverridden ? "USER_OVERRIDE" : "HEURISTIC",
-    label: "Fitting Equivalent-Length Multiplier",
-    rawValueUS: input.heuristics.fittingMultiplier,
-    unitCategory: "MULTIPLIER",
-    citationOrReason: isFitMultOverridden
-      ? `User override (×${input.heuristics.fittingMultiplier.toFixed(2)} vs. default ×${defaultFitMult.toFixed(2)} heuristic)`
-      : heuristicsCatalog.defaults.fittingMultiplier.label,
-  });
+  if (isExactGraphNoMult && !isFitMultOverridden) {
+    assumptions.push({
+      id: "FITTING_MULTIPLIER",
+      kind: "CODE_DEFAULT",
+      label: "Fitting Equivalent-Length Method",
+      rawValueUS: null,
+      unitCategory: "ENUM_TEXT",
+      textValue: "Exact Table 28.2.3.1.1 / Auto-Detected",
+      citationOrReason:
+        "NFPA 13 (2022) Table 28.2.3.1.1 per-segment exact & auto-detected fitting equivalent lengths",
+    });
+  } else {
+    assumptions.push({
+      id: "FITTING_MULTIPLIER",
+      kind: isFitMultOverridden ? "USER_OVERRIDE" : "HEURISTIC",
+      label: "Fitting Equivalent-Length Multiplier",
+      rawValueUS: input.heuristics.fittingMultiplier,
+      unitCategory: "MULTIPLIER",
+      citationOrReason: isFitMultOverridden
+        ? `User override (×${input.heuristics.fittingMultiplier.toFixed(2)} vs. default ×${defaultFitMult.toFixed(2)} heuristic)`
+        : heuristicsCatalog.defaults.fittingMultiplier.label,
+    });
+  }
 
   // 8. Riser & Valve Loss Allowance (Manufacturer Valve Curve vs. Tier 1 Flat Heuristic, GM-30)
   if (valveLosses && valveLosses.source === "VALVE_CURVE") {
@@ -368,11 +411,11 @@ function buildAssumptions(
     });
   }
 
-  // 9. Safety Margin Cushion (Heuristic / Override)
+  // 9. Safety Margin Cushion
   const isSafetyMarginOverridden = input.heuristics.safetyMarginMode === "FIXED_PSI";
   assumptions.push({
     id: "SAFETY_MARGIN",
-    kind: isSafetyMarginOverridden ? "USER_OVERRIDE" : "HEURISTIC",
+    kind: isSafetyMarginOverridden ? "USER_OVERRIDE" : isExactGraphNoMult ? "CODE_DEFAULT" : "HEURISTIC",
     label: "Hydraulic Safety Margin Cushion",
     rawValueUS: safetyMarginPsi,
     unitCategory: "PRESSURE_PSI",
@@ -381,21 +424,25 @@ function buildAssumptions(
       : heuristicsCatalog.defaults.safetyMargin.label,
   });
 
-  // 10. Network Topology Heuristic
+  // 10. Network Topology Model
   assumptions.push({
     id: "TOPOLOGY_MODEL",
-    kind: "HEURISTIC",
+    kind: input.network.kind === "graph" ? "CODE_DEFAULT" : "HEURISTIC",
     label: "Network Topology Model",
     rawValueUS: null,
     unitCategory: "ENUM_TEXT",
     textValue:
       input.network.kind === "idealized-tree"
         ? "End-fed branch line & end-fed cross main tree"
-        : "Explicit tree DAG graph network",
+        : input.layout === "gridded"
+          ? "Explicit gridded nodal matrix network"
+          : "Explicit tree DAG graph network",
     citationOrReason:
       input.network.kind === "idealized-tree"
         ? "Tier 1 conservative end-fed tree synthesis heuristic (GM-12)"
-        : "Tier 2 exact post-order Tree DAG hydraulic network solver (GM-33)",
+        : input.layout === "gridded"
+          ? "Tier 4 Newton-Raphson nodal pressure-head matrix solver (GM-43)"
+          : "Tier 2 exact post-order Tree DAG hydraulic network solver (GM-33)",
   });
 
   // 11. Pipe Group Overrides if present
@@ -595,6 +642,44 @@ function buildCitationsUsed(
     verified: ra9514Data.verified,
   });
 
+  if (input.layout === "gridded") {
+    citations.push({
+      standard: nfpa13Data.edition,
+      clause: "§28.2.4.3 & §28.2.4.4",
+      description:
+        "Gridded/looped nodal hydraulic network matrix balance (ΣQ = 0, Σhf = 0) and branch-line peaking verification.",
+      verified: nfpa13Data.verified,
+    });
+  }
+
+  if (input.storageConfig?.enabled) {
+    citations.push({
+      standard: nfpa13Data.edition,
+      clause: "Chapters 20–23",
+      description:
+        "High-piled ceiling-only CMDA, CMSA, and ESFR storage protection density/area and operating head schedules.",
+      verified: nfpa13Data.verified,
+    });
+  }
+
+  if (input.multiPumpConfig?.enabled) {
+    citations.push({
+      standard: nfpa20Data.edition,
+      clause: "§4.20, §9.5, §11.2 & §11.4.2",
+      description:
+        "Parallel fire pump staging, electric/diesel driver sizing, UL-142 fuel supply, and churn pressure relief.",
+      verified: nfpa20Data.verified,
+    });
+  }
+
+  citations.push({
+    standard: nfpa13Data.edition,
+    clause: "Chapters 17 & 18",
+    description:
+      "Sprinkler pipe hanger maximum spacing schedules, water-filled pipe dead loads, and seismic lateral bracing Fpw = Cp * Wp.",
+    verified: nfpa13Data.verified,
+  });
+
   return citations;
 }
 
@@ -676,10 +761,37 @@ export function solve(rawInput: ProjectInput): AFSSResult {
     cFactorUsed,
     equipAndCurves.demand.safetyMarginPsi,
     hydraulics.valveLosses,
+    hydraulics.hydraulicSteps,
   );
   const citationsUsed = buildCitationsUsed(input, {
     hasCisternDimensions: equipAndCurves.cisternDimensions !== undefined,
   });
+
+  const boqSummary = computeBoqSummary({
+    input,
+    hydraulicSteps: hydraulics.hydraulicSteps,
+    operatingHeadsN: geom.totalOperatingHeadsN,
+    recommendedOrientation: sprinklerRecommendation.orientation,
+    recommendedTempF: sprinklerRecommendation.temperatureRatingF,
+    autoDetectedFittings: hydraulics.autoDetectedFittings,
+    reducerCallouts: hydraulics.reducerCallouts,
+    valveItems: hydraulics.valveLosses?.items,
+  });
+  const hangerSeismicSchedule = computeHangerSeismicSchedule(boqSummary);
+
+  const permitSubmittalStatus = evaluatePermitSubmittalGate({
+    input,
+    assumptions,
+    hydraulicSteps: hydraulics.hydraulicSteps,
+    flags: allFlags,
+    spatialViolations,
+    griddedSolverSummary: hydraulics.griddedSolverSummary,
+  });
+
+  const effectiveBanner =
+    status === "BLOCK"
+      ? "PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL"
+      : permitSubmittalStatus.positioningBanner;
 
   const result: AFSSResult = {
     schemaVersion: input.schemaVersion,
@@ -687,7 +799,7 @@ export function solve(rawInput: ProjectInput): AFSSResult {
     standardsEditionHash: STANDARDS_EDITION_HASH,
     inputHash,
     status,
-    positioningBanner: "PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL",
+    positioningBanner: effectiveBanner,
     flags: allFlags,
     assumptions,
     citationsUsed,
@@ -733,6 +845,19 @@ export function solve(rawInput: ProjectInput): AFSSResult {
             ...(hydraulics.canvasEquipmentSummary
               ? { canvasEquipmentSummary: hydraulics.canvasEquipmentSummary }
               : {}),
+            ...(hydraulics.griddedSolverSummary
+              ? { griddedSolverSummary: hydraulics.griddedSolverSummary }
+              : {}),
+            ...(equipAndCurves.storageDemand ? { storageDemand: equipAndCurves.storageDemand } : {}),
+            ...(equipAndCurves.multiPumpSummary ? { multiPumpSummary: equipAndCurves.multiPumpSummary } : {}),
+            ...(equipAndCurves.driverSizing ? { driverSizing: equipAndCurves.driverSizing } : {}),
+            ...(equipAndCurves.churnReliefSummary
+              ? { churnReliefSummary: equipAndCurves.churnReliefSummary }
+              : {}),
+            ...(equipAndCurves.prvZoneSchedule ? { prvZoneSchedule: equipAndCurves.prvZoneSchedule } : {}),
+            boqSummary,
+            hangerSeismicSchedule,
+            permitSubmittalStatus,
           },
   };
 
@@ -809,6 +934,7 @@ export {
   // valves.ts
   createValveLossItem,
   getValveLabel,
+  lookupValveCvLossPsi,
   lookupValveLossPsi,
   evaluateRiserValves,
   type RiserValveEvaluationResult,
@@ -874,4 +1000,25 @@ export {
   // sprinklerRecommender.ts
   recommendSprinkler,
   type SprinklerRecommendationResult,
+  // Tier 4 modules (griddedSolver, storage, multiPumpAndPrv, boqAndHangers, permitGate)
+  validateConnectedGraphTopology,
+  solveGriddedNodalMatrix,
+  type GriddedTopologyCheckResult,
+  type GriddedSolverSummaryResult,
+  evaluateHighPiledStorage,
+  type StorageDemandResult,
+  evaluateMultiPumpAndDrivers,
+  evaluateChurnRelief,
+  evaluateHighRisePrvZones,
+  type MultiPumpResult,
+  type ChurnReliefResult,
+  type PrvZoneEntry,
+  resolvePipeCostPerFt,
+  resolveWaterFilledWeightLbPerFt,
+  computeBoqSummary,
+  computeHangerSeismicSchedule,
+  type BoqSummaryResult,
+  type HangerSeismicScheduleResult,
+  evaluatePermitSubmittalGate,
+  type PermitSubmittalStatusResult,
 };

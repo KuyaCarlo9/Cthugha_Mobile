@@ -9,6 +9,7 @@ import type {
 import type { DemandPayload, EquipmentPayload, SizeEquipmentResult } from "./equipment";
 import { computeRemoteAreaGeometry } from "./geometry";
 import { isLegacyTier1PartialGraph, validateTreeDagTopology } from "./graphSolver";
+import { validateConnectedGraphTopology } from "./griddedSolver";
 import type { RemoteAreaGeometryLike, TreeHydraulicsResult } from "./hydraulics";
 import type { NpshEvaluationResult } from "./npshAndTank";
 import type { SpatialViolationItem } from "./spatialValidator";
@@ -82,8 +83,10 @@ const HIGH_RISE_THRESHOLD_FT = 15.0 / 0.3048; // 49.21259842519685 ft (15.0 m pe
 export function validatePreSolve(input: ProjectInput): GuardrailFlag[] {
   const flags: GuardrailFlag[] = [];
 
-  // 1. Storage over 12 ft (3.66 m)
-  if (input.hazardClass === "STORAGE_OVER_12FT") {
+  const storageEnabled = input.storageConfig?.enabled === true;
+
+  // 1. Storage over 12 ft (3.66 m) — lifted ONLY when Tier 4 storageConfig.enabled is true (GM-44)
+  if (input.hazardClass === "STORAGE_OVER_12FT" && !storageEnabled) {
     flags.push({
       code: "BLOCK_STORAGE_OVER_12FT",
       severity: "BLOCK",
@@ -92,33 +95,48 @@ export function validatePreSolve(input: ProjectInput): GuardrailFlag[] {
         "High-piled storage above 12 ft (3.66 m) is governed by NFPA 13 Chapters 20–25 (CMDA commodity classes, CMSA, ESFR, and in-rack sprinklers), which cannot be sized using Occupancy Hazard density/area curves.",
       citation: "NFPA 13 (2022) §4.3.1.4 & Chapters 20–25",
       remediation:
-        "Select Light, Ordinary, or Extra Hazard for non-storage or Miscellaneous Storage <= 12 ft, or upgrade to Tier 4 for ESFR/CMSA/in-rack storage calculations.",
+        "Select Light, Ordinary, or Extra Hazard for non-storage or Miscellaneous Storage <= 12 ft, or enable Tier 4 High-Piled Storage Protection.",
     });
   }
 
-  // 2. Ceiling height > 30.0 ft (9.14 m)
-  if (input.ceilingHeightFt !== undefined && input.ceilingHeightFt > 30.0) {
+  // 2. Ceiling height > 30.0 ft (9.14 m) or > 45.0 ft when Tier 4 Storage enabled (GM-44)
+  const effectiveCeilingFt = Math.max(
+    input.ceilingHeightFt ?? 0,
+    storageEnabled ? (input.storageConfig?.ceilingHeightFt ?? 0) : 0,
+  );
+  if (storageEnabled) {
+    const maxStorageCeil = nfpa13Data.storageRules.maxStorageCeilingHeightFt;
+    if (effectiveCeilingFt > maxStorageCeil) {
+      flags.push({
+        code: "BLOCK_STORAGE_CEILING_OVER_45FT",
+        severity: "BLOCK",
+        title: `Ceiling Height Exceeds ${maxStorageCeil} ft Tier 4 Storage Envelope`,
+        message: `Entered ceiling height (${effectiveCeilingFt.toFixed(1)} ft) exceeds the ${maxStorageCeil} ft (13.7 m) ceiling-only ESFR/CMSA storage limit without in-rack sprinklers.`,
+        citation: "NFPA 13 (2022) Chapters 22–23 & GM-44",
+        remediation: `Reduce ceiling height to <= ${maxStorageCeil} ft or design multi-level in-rack sprinkler protection.`,
+      });
+    }
+  } else if (input.ceilingHeightFt !== undefined && input.ceilingHeightFt > 30.0) {
     flags.push({
       code: "BLOCK_CEILING_OVER_30FT",
       severity: "BLOCK",
       title: "Ceiling Height Exceeds 30 ft (9.14 m) CMDA Limit",
       message: `Entered ceiling height (${input.ceilingHeightFt.toFixed(1)} ft) exceeds the 30.0 ft (9.14 m) practical ceiling limit for standard spray CMDA feasibility without CMSA/ESFR or high-challenge design curves.`,
       citation: "NFPA 13 (2022) §19.2.3.1.1 & Chapter 20",
-      remediation: "Reduce ceiling height to <= 30.0 ft (9.14 m) or use Tier 4 CMSA/ESFR design curves.",
+      remediation: "Reduce ceiling height to <= 30.0 ft (9.14 m) or enable Tier 4 CMSA/ESFR storage curves.",
     });
   }
 
-  // 3. Gridded / looped layout (Tier 4 hook)
-  if (input.layout === "gridded") {
+  // 3. Gridded / looped layout (unlocked when network.kind === 'graph', preserved as BLOCK for idealized-tree)
+  if (input.layout === "gridded" && input.network.kind !== "graph") {
     flags.push({
       code: "BLOCK_GRIDDED_TIER4",
       severity: "BLOCK",
-      title: "Gridded / Looped Pipe Network Requires Tier 4 Hardy Cross Solver",
+      title: "Gridded / Looped Pipe Network Requires Tier 4 Explicit Graph & Newton-Raphson Solver",
       message:
-        "Gridded and looped networks require iterative Hardy Cross / Newton-Raphson loop balancing and peaking remote area translation.",
-      citation: "NFPA 13 (2022) §28.2.4.3",
-      remediation:
-        'Switch layout to "tree" for Tier 1 end-fed tree sizing or unlock the Tier 4 nodal matrix solver.',
+        "Gridded and looped networks require an explicit connected graph and iterative Newton-Raphson nodal matrix balancing with peaking verification.",
+      citation: "NFPA 13 (2022) §28.2.4.3 & §28.2.4.4",
+      remediation: 'Switch layout to "tree" for end-fed tree sizing or seed/draw a gridded graph in Tier 4.',
     });
   }
 
@@ -139,21 +157,35 @@ export function validatePreSolve(input: ProjectInput): GuardrailFlag[] {
     });
   }
 
-  // 4b. Explicit graph network must be a valid acyclic Tree DAG (GM-33)
+  // 4b. Explicit graph network topology validation (Tree DAG in tree mode, Connected Graph in gridded mode)
   if (input.network.kind === "graph") {
-    const estHeadsN = computeRemoteAreaGeometry(input).totalOperatingHeadsN;
-    if (!isLegacyTier1PartialGraph(input, estHeadsN)) {
-      const topo = validateTreeDagTopology(input.network.nodes, input.network.edges);
-      if (!topo.ok) {
+    if (input.layout === "gridded") {
+      const gridTopo = validateConnectedGraphTopology(input.network.nodes, input.network.edges);
+      if (!gridTopo.ok) {
         flags.push({
-          code: "BLOCK_GRAPH_NOT_A_TREE",
+          code: "BLOCK_GRIDDED_DISCONNECTED",
           severity: "BLOCK",
-          title: "Pipe Network Graph Is Not a Valid Acyclic Tree DAG",
-          message: `Explicit pipe network failed Tree DAG topology validation: ${topo.reason}`,
-          citation: "NFPA 13 (2022) §28.2.4 & Tree DAG Topology Guardrail (GM-33)",
-          remediation:
-            "Remove cycles, loops, disconnected branches, or nodes with out-degree > 1 so every path flows to a single RISER_BASE / SUPPLY root.",
+          title: "Gridded Pipe Network Graph Is Disconnected or Missing Root/Sprinklers",
+          message: `Gridded network failed connectivity validation: ${gridTopo.reason}`,
+          citation: "NFPA 13 (2022) §28.2.4.3 & Nodal Matrix Connectivity Guardrail (GM-43)",
+          remediation: "Connect all sprinkler and junction nodes back to a RISER_BASE / SUPPLY root node.",
         });
+      }
+    } else {
+      const estHeadsN = computeRemoteAreaGeometry(input).totalOperatingHeadsN;
+      if (!isLegacyTier1PartialGraph(input, estHeadsN)) {
+        const topo = validateTreeDagTopology(input.network.nodes, input.network.edges);
+        if (!topo.ok) {
+          flags.push({
+            code: "BLOCK_GRAPH_NOT_A_TREE",
+            severity: "BLOCK",
+            title: "Pipe Network Graph Is Not a Valid Acyclic Tree DAG",
+            message: `Explicit pipe network failed Tree DAG topology validation: ${topo.reason}`,
+            citation: "NFPA 13 (2022) §28.2.4 & Tree DAG Topology Guardrail (GM-33)",
+            remediation:
+              "Remove cycles, loops, disconnected branches, or nodes with out-degree > 1 so every path flows to a single RISER_BASE / SUPPLY root.",
+          });
+        }
       }
     }
   }
@@ -426,16 +458,29 @@ export function validatePostSolve(
   const flags: GuardrailFlag[] = [];
 
   // 1. Hard BLOCK: Pump demand exceeds single NFPA 20 centrifugal pump capacity (> 5000 gpm)
+  // Lifted when Tier 4 parallel multi-pump staging is enabled and per-pump demand <= 5000 gpm (GM-45)
   const pumpDemandGpm = demand?.pumpDemandFlowGpm ?? hydraulics?.sprinklerFlowGpm ?? 0;
-  if (pumpDemandGpm > 5000.0) {
+  const multiPumpEnabled = input.multiPumpConfig?.enabled === true;
+  const dutyCount = multiPumpEnabled ? input.multiPumpConfig!.dutyPumpCount : 1;
+  const perPumpDemandGpm = pumpDemandGpm / dutyCount;
+
+  if (!multiPumpEnabled && pumpDemandGpm > 5000.0) {
     flags.push({
       code: "BLOCK_DEMAND_EXCEEDS_SINGLE_NFPA20_PUMP",
       severity: "BLOCK",
       title: "Pump Flow Demand Exceeds Maximum Single NFPA 20 Pump Rating (5,000 GPM)",
       message: `Total fire pump demand (${pumpDemandGpm.toFixed(1)} gpm) exceeds the maximum standard single centrifugal fire pump rating of 5,000 gpm in NFPA 20 Table 4.22(a).`,
       citation: "NFPA 20 (2022) §4.10.1 & Table 4.22(a)",
-      remediation:
-        "Subdivide the system into multiple zones or use Tier 4 multi-pump parallel fire pump sizing.",
+      remediation: "Subdivide the system into multiple zones or enable Tier 4 Multi-Pump Parallel Staging.",
+    });
+  } else if (multiPumpEnabled && perPumpDemandGpm > 5000.0) {
+    flags.push({
+      code: "BLOCK_DEMAND_EXCEEDS_MULTI_PUMP_CAPACITY",
+      severity: "BLOCK",
+      title: "Per-Pump Parallel Demand Exceeds Maximum Single NFPA 20 Rating (5,000 GPM)",
+      message: `Demand per duty pump (${perPumpDemandGpm.toFixed(1)} gpm across ${dutyCount} duty pumps) still exceeds 5,000 gpm.`,
+      citation: "NFPA 20 (2022) §4.10.1 & GM-45",
+      remediation: "Increase parallel dutyPumpCount (up to 4) or subdivide fire protection zones.",
     });
   }
 

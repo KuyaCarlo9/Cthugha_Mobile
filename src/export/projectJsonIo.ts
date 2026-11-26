@@ -1,14 +1,9 @@
 import { type ProjectInput, ProjectInputSchema } from "../schema/afss.schema";
-import {
-  migrateProjectInputV1ToV2,
-  migrateProjectInputV2ToV3,
-  parseAndMigrateProjectInput,
-} from "../schema/migrations/index";
+import { parseAndMigrateProjectInput } from "../schema/migrations/index";
 
 export function serializeProjectToJson(input: ProjectInput): string {
-  const migratedV2 = migrateProjectInputV1ToV2(ProjectInputSchema.parse(input));
-  const migratedV3 = migrateProjectInputV2ToV3(migratedV2);
-  return JSON.stringify(migratedV3, null, 2);
+  const migrated = parseAndMigrateProjectInput(ProjectInputSchema.parse(input));
+  return JSON.stringify(migrated, null, 2);
 }
 
 export function parseProjectFromJson(jsonText: string): ProjectInput {

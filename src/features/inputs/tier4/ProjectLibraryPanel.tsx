@@ -1,0 +1,189 @@
+import { useEffect, useState } from "react";
+import { defaultProjectLibrary } from "../../../storage/projectLibrary";
+import { useAFSSStore } from "../../../store/useAFSSStore";
+
+export function ProjectLibraryPanel() {
+  const projectInput = useAFSSStore((s) => s.projectInput);
+  const savedProjects = useAFSSStore((s) => s.savedProjects);
+  const activeSavedProjectId = useAFSSStore((s) => s.activeSavedProjectId);
+  const refreshSavedProjects = useAFSSStore((s) => s.refreshSavedProjects);
+  const saveCurrentToLibrary = useAFSSStore((s) => s.saveCurrentToLibrary);
+  const loadSavedProject = useAFSSStore((s) => s.loadSavedProject);
+  const renameSavedProject = useAFSSStore((s) => s.renameSavedProject);
+  const duplicateSavedProject = useAFSSStore((s) => s.duplicateSavedProject);
+  const deleteSavedProject = useAFSSStore((s) => s.deleteSavedProject);
+
+  const [saveTitle, setSaveTitle] = useState(projectInput.projectMeta.title);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    void refreshSavedProjects();
+  }, [refreshSavedProjects]);
+
+  useEffect(() => {
+    setSaveTitle(projectInput.projectMeta.title);
+  }, [projectInput.projectMeta.title]);
+
+  const handleSave = async () => {
+    const rec = await saveCurrentToLibrary(saveTitle);
+    setStatusMessage(`Saved "${rec.title}" (v${rec.schemaVersion})`);
+  };
+
+  return (
+    <div data-testid="tier4-panel-library" className="space-y-3 text-xs text-slate-700">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span
+          data-testid="library-sync-badge"
+          className="rounded border border-slate-300 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-800"
+        >
+          Local-First Persistence ({defaultProjectLibrary.syncAdapter.kind})
+        </span>
+        {statusMessage ? (
+          <span data-testid="library-status-msg" className="font-medium text-emerald-800">
+            {statusMessage}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <input
+          type="text"
+          data-testid="input-library-save-title"
+          aria-label="Library Save Title"
+          value={saveTitle}
+          onChange={(e) => setSaveTitle(e.target.value)}
+          className="min-w-[180px] flex-1 rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+        />
+        <button
+          type="button"
+          data-testid="btn-library-save"
+          onClick={() => void handleSave()}
+          style={{
+            borderRadius: "6px",
+            border: "1px solid #075985",
+            backgroundColor: "#0369a1",
+            color: "#ffffff",
+            padding: "6px 12px",
+            fontWeight: 600,
+            cursor: "pointer",
+          }}
+        >
+          Save Current Project
+        </button>
+      </div>
+
+      <div data-testid="library-project-list" className="space-y-1.5">
+        {savedProjects.length === 0 ? (
+          <div className="rounded border border-dashed border-slate-300 p-3 text-slate-600">
+            No saved projects in local library yet. Click <strong>Save Current Project</strong> to store a
+            snapshot locally.
+          </div>
+        ) : (
+          savedProjects.map((rec) => (
+            <div
+              key={rec.id}
+              data-testid={`library-item-${rec.id}`}
+              className={`rounded border p-2.5 ${
+                activeSavedProjectId === rec.id ? "border-sky-600 bg-sky-50" : "border-slate-200 bg-white"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {renamingId === rec.id ? (
+                  <div className="flex flex-1 items-center gap-1.5">
+                    <input
+                      type="text"
+                      data-testid={`input-library-rename-${rec.id}`}
+                      value={renameDraft}
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      className="flex-1 rounded border border-slate-300 px-2 py-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      data-testid={`btn-library-confirm-rename-${rec.id}`}
+                      onClick={() => {
+                        void renameSavedProject(rec.id, renameDraft).then(() => {
+                          setRenamingId(null);
+                          setStatusMessage(`Renamed to "${renameDraft.trim() || rec.title}"`);
+                        });
+                      }}
+                      style={{
+                        borderRadius: "4px",
+                        border: "1px solid #065f46",
+                        backgroundColor: "#047857",
+                        color: "#ffffff",
+                        padding: "4px 8px",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      OK
+                    </button>
+                  </div>
+                ) : (
+                  <div>
+                    <div className="font-semibold text-slate-900">{rec.title}</div>
+                    <div className="text-[11px] text-slate-500">
+                      Schema v{rec.schemaVersion} · {rec.updatedAtIso.slice(0, 19).replace("T", " ")}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    data-testid={`library-load-${rec.id}`}
+                    onClick={() =>
+                      void loadSavedProject(rec.id).then((ok) => {
+                        if (ok) setStatusMessage(`Loaded "${rec.title}"`);
+                      })
+                    }
+                    className="rounded border border-slate-300 bg-white px-2 py-1 font-medium text-slate-800 hover:bg-slate-100"
+                  >
+                    Load
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`library-rename-${rec.id}`}
+                    onClick={() => {
+                      setRenamingId(rec.id);
+                      setRenameDraft(rec.title);
+                    }}
+                    className="rounded border border-slate-300 bg-white px-2 py-1 font-medium text-slate-800 hover:bg-slate-100"
+                  >
+                    Rename
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`library-duplicate-${rec.id}`}
+                    onClick={() =>
+                      void duplicateSavedProject(rec.id).then((copy) => {
+                        if (copy) setStatusMessage(`Duplicated as "${copy.title}"`);
+                      })
+                    }
+                    className="rounded border border-slate-300 bg-white px-2 py-1 font-medium text-slate-800 hover:bg-slate-100"
+                  >
+                    Duplicate
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`library-delete-${rec.id}`}
+                    onClick={() =>
+                      void deleteSavedProject(rec.id).then(() => {
+                        setStatusMessage(`Deleted "${rec.title}"`);
+                      })
+                    }
+                    className="rounded border border-rose-300 bg-white px-2 py-1 font-medium text-rose-800 hover:bg-rose-50"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}

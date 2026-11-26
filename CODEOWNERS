@@ -1,7 +1,7 @@
 # ==============================================================================
-# CTHUGHA — Automatic Fire Sprinkler System (AFSS) Calculator (Tiers 1, 2 & 3)
-# 4-Axis Edit-Access Governance CODEOWNERS (MASTER_PLAN.md §3.1, §6 & §7; GM-01..GM-42)
-# Governance Rules: GM-14, GM-15, GM-16, GM-28 | Tier 2: GM-29..36 | Tier 3: GM-37..42
+# CTHUGHA — Automatic Fire Sprinkler System (AFSS) Calculator (Tiers 1–4)
+# 4-Axis Edit-Access Governance CODEOWNERS (MASTER_PLAN.md §3.1, §6–§8; GM-01..GM-48)
+# Governance Rules: GM-14..16, GM-28 | T2: GM-29..36 | T3: GM-37..42 | T4: GM-43..48
 # ==============================================================================
 
 # Default fallback owner (L2-GUARDED per GM-28)

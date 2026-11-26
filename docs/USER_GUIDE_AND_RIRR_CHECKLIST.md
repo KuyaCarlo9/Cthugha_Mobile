@@ -353,4 +353,25 @@ Date                   : ______________________  Signature: _______________
 - **Sprinkler Recommender Card**: Always available in L2/Outputs using NFPA 13 Table 7.2.4.1 ambient temperature presets (`155°F` Ordinary through `360°F` Extra High) and ceiling construction (`PENDENT`, `UPRIGHT`, `SIDEWALL`). High-piled `> 12 ft` storage or ceilings `> 30 ft` surface a clear **`ESFR / CMSA — Tier 4 Deferred`** advisory pill (`tier4Advisory: true`) while hydraulic `solve()` safely remains `BLOCK` (`Tier 4`).
 - **Equipment Nodes Synced to Verdict & PDF**: Place visual **`Standpipe Valve`** (`STANDPIPE_OUTLET`), **`Pump Room`** (`PUMP_ROOM`), and **`Cistern`** (`CISTERN`) nodes directly on the 2.5D plan; counts and elevations sync live to L2 Dashboard equipment cards and Sections `6E`–`6G` of the PDF engineering submittal.
 
+## 8. Tier 4 Gridded/Looped Matrix, High-Piled Storage, Multi-Pump/PRV, BOQ & Permit Submittal Suite (`v4.0.0`)
+
+Tier 4 lives under **L2 -> Tier 4 Gridded Matrix, Storage, Multi-Pump & Permit Suite** (collapsed by default so cold load preserves zero table bloat):
+
+### 8.1 Newton-Raphson Gridded Solver & Peaking (`GM-43`)
+- Select **`gridded`** layout with an explicit Graph (or click **Seed Closed 2-Loop Gridded Network**) to solve looped networks via Global Gradient Newton-Raphson matrix (`|dP| <= 1e-5 psi`, `|sumQ| <= 1e-4 gpm`, automated NFPA 13 §28.2.4.4 branch-shift peaking check). Enabling **Cost-Aware Loop Pipe Optimization** performs velocity-constrained downsizing using `pipes.json` `relativeCostPerFt`.
+
+### 8.2 High-Piled / Rack Storage (`GM-44`)
+- Toggle **Enable High-Piled / Rack Storage Mode** (`CMDA`, `CMSA`, `ESFR` up to `45 ft` ceiling across `Class I-IV` & `Group A Plastics`) to evaluate NFPA 13 Ch. 20–23 ceiling-only storage demand and cleanly lift `BLOCK_STORAGE_OVER_12FT` / `BLOCK_CEILING_OVER_30FT`.
+
+### 8.3 Parallel Multi-Pump Staging, Drivers, Churn Relief & High-Rise PRVs (`GM-45`)
+- Configure `1–4` parallel duty pumps (+ N+1 standby) for large industrial/storage flows (`> 5,000 gpm`), Electric (`BHP`, `kW`, `FLA @ 460V`, `LRC kVA`) or Diesel (`BHP`, UL-142 fuel tank), NFPA 20 §4.20 churn relief sizing, and High-Rise PRV zoning (`<= 175 psi` working pressure per zone).
+
+### 8.4 BOQ, Hanger/Seismic Exports & Local-First Project Library (`GM-46`, `GM-48`)
+- Open Proof Tab **BOQ, Hangers & Seismic** to inspect itemized sprinkler/pipe/fitting/reducer/valve schedules + NFPA 13 Ch. 17–18 hanger counts and seismic lateral bracing loads (`Fpw = Cp * Wp`) and download **BOQ CSV**, **Excel XML (.xls)**, and **Hangers & Seismic JSON**.
+- Use **Project Library** (`IndexedDB` + `localStorage` fallback, `LocalOnlyCloudSyncAdapter` seam) to save, rename, duplicate, load, and delete projects locally with deterministic `v1 -> v2 -> v3 -> v4` migration.
+
+### 8.5 Strict 6-Part Permit Submittal Gate (`GM-47`)
+- **`PERMIT SUBMITTAL CALCULATION — NFPA 13 / BFP COMPLIANT`** unlocks on both TopBar and PDF Header/Footer (with warning watermark suppression) **only** when all 6 checks pass simultaneously: (1) explicit Graph, (2) zero `HEURISTIC` assumptions/steps, (3) zero `BLOCK` or spatial red-flag violations, (4) non-empty PME Name & PRC License No., (5) PME RA 9514 attestation checked, and (6) gridded convergence + peaking verified when `layout = "gridded"`.
+
+
 

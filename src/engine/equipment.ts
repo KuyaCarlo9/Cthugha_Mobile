@@ -21,7 +21,16 @@ import {
   type CisternDimensionsResult,
   type NpshEvaluationResult,
 } from "./npshAndTank";
+import {
+  type ChurnReliefResult,
+  evaluateChurnRelief,
+  evaluateHighRisePrvZones,
+  evaluateMultiPumpAndDrivers,
+  type MultiPumpResult,
+  type PrvZoneEntry,
+} from "./multiPumpAndPrv";
 import { computeCombinedStandpipeDemand, type StandpipeDemandPayload } from "./standpipe";
+import { evaluateHighPiledStorage, type StorageDemandResult } from "./storage";
 
 // ============================================================================
 // NFPA 20 (2022) §4.10.1 & Table 4.22(a) Standard Rated Capacities & Pipe Sizes
@@ -222,6 +231,11 @@ export interface SizeEquipmentResult {
   standpipeDemand?: StandpipeDemandPayload;
   npshEvaluation?: NpshEvaluationResult;
   cisternDimensions?: CisternDimensionsResult;
+  storageDemand?: StorageDemandResult;
+  multiPumpSummary?: MultiPumpResult["summary"];
+  driverSizing?: MultiPumpResult["driverSizing"];
+  churnReliefSummary?: ChurnReliefResult;
+  prvZoneSchedule?: PrvZoneEntry[];
 }
 
 function buildPipeSchedule(
@@ -387,10 +401,16 @@ export function sizeEquipmentAndCurves(
   const haz: Exclude<HazardClass, "STORAGE_OVER_12FT"> =
     input.hazardClass === "STORAGE_OVER_12FT" ? "OH1" : input.hazardClass;
 
-  // 1. Inside / Outside Hose Split & Total Water Demand Accounting (GM-08, GM-35 Residential)
+  const storageDemand = evaluateHighPiledStorage(input);
+
+  // 1. Inside / Outside Hose Split & Total Water Demand Accounting (GM-08, GM-35, GM-44)
   const isResidential = input.sprinklerCurveMode === "RESIDENTIAL";
-  const totalHoseGpm =
-    input.totalHoseAllowanceGpmOverride ?? (isResidential ? 100 : DEFAULT_TOTAL_HOSE_GPM[haz]);
+  const defaultHose = storageDemand
+    ? storageDemand.hoseAllowanceGpm
+    : isResidential
+      ? 100
+      : DEFAULT_TOTAL_HOSE_GPM[haz];
+  const totalHoseGpm = input.totalHoseAllowanceGpmOverride ?? defaultHose;
   const insideHoseGpm = Math.min(input.insideHoseAllowanceGpm, totalHoseGpm);
   const outsideHoseGpm = Math.max(0, totalHoseGpm - insideHoseGpm);
 
@@ -404,9 +424,13 @@ export function sizeEquipmentAndCurves(
   const staticElevationLossPsi = hydraulics.staticElevationLossPsi;
   const riserValveAllowancePsi = hydraulics.riserValveAllowancePsi;
 
-  // Duration (GM-06, GM-35): default upper bound (LH: 30, OH: 90, EH: 120; Residential: 30)
-  const sprinklerDurationMinutes =
-    input.durationMinutesOverride ?? (isResidential ? 30 : DEFAULT_DURATION_UPPER_BOUND_MIN[haz]);
+  // Duration (GM-06, GM-35, GM-44): default upper bound (LH: 30, OH: 90, EH: 120; Residential: 30; Storage: Ch. 21-23)
+  const defaultDuration = storageDemand
+    ? storageDemand.durationMinutes
+    : isResidential
+      ? 30
+      : DEFAULT_DURATION_UPPER_BOUND_MIN[haz];
+  const sprinklerDurationMinutes = input.durationMinutesOverride ?? defaultDuration;
 
   // 1b. NFPA 14 / RA 9514 §10.2.6.6 Combined Standpipe Demand (GM-31)
   const highestSprinklerElevFt =
@@ -490,9 +514,12 @@ export function sizeEquipmentAndCurves(
     }
   }
 
-  // 4. NFPA 20 Fire Pump Selection & Generic Curve Synthesis (GM-09, ERR-03)
+  // 4. NFPA 20 Fire Pump Selection & Parallel Multi-Pump Staging (GM-09, ERR-03, GM-45)
+  const isMultiPump = input.multiPumpConfig?.enabled === true;
+  const dutyCount = isMultiPump ? input.multiPumpConfig!.dutyPumpCount : 1;
+  const targetPerPumpFlowGpm = pumpDemandFlowGpm / dutyCount;
   const selectedPumpRow =
-    NFPA20_STANDARD_PUMPS.find((row) => row.ratedFlowGpm >= pumpDemandFlowGpm) ??
+    NFPA20_STANDARD_PUMPS.find((row) => row.ratedFlowGpm >= targetPerPumpFlowGpm) ??
     NFPA20_STANDARD_PUMPS[NFPA20_STANDARD_PUMPS.length - 1];
 
   let ratedFlowGpm = 0;
@@ -506,7 +533,7 @@ export function sizeEquipmentAndCurves(
   let recommendedSuctionNominalIn: Nfpa20NominalPipeSize = selectedPumpRow.minSuctionNominalIn;
 
   if (firePumpRequired) {
-    ratedFlowGpm = selectedPumpRow.ratedFlowGpm;
+    ratedFlowGpm = selectedPumpRow.ratedFlowGpm * dutyCount;
     const netRequiredPsi = Math.max(0, systemDemandPressurePsi + safetyMarginPsi - minSuctionPressurePsi);
     ratedNetPressurePsi = Math.max(40.0, Math.ceil(netRequiredPsi / 5.0) * 5.0);
     churnNetPressurePsi = 1.2 * ratedNetPressurePsi;
@@ -514,16 +541,38 @@ export function sizeEquipmentAndCurves(
     overload150FlowGpm = 1.5 * ratedFlowGpm;
     overload150NetPressurePsi = 0.65 * ratedNetPressurePsi;
 
+    const perPumpOverloadFlow = 1.5 * selectedPumpRow.ratedFlowGpm;
     recommendedSuctionNominalIn = resolveCompliantSuctionNominalIn(
       selectedPumpRow.minSuctionNominalIn,
-      overload150FlowGpm,
+      perPumpOverloadFlow,
     );
     const suctionNominalToUse = input.suction?.suctionNominalIn ?? recommendedSuctionNominalIn;
     const suctionActualIdIn = NFPA20_SCH40_ACTUAL_ID_IN[suctionNominalToUse];
-    suctionVelocityAt150PctFtPerSec = pipeVelocityFtPerSec(overload150FlowGpm, suctionActualIdIn);
+    suctionVelocityAt150PctFtPerSec = pipeVelocityFtPerSec(perPumpOverloadFlow, suctionActualIdIn);
   }
 
   const exceeds175PsiStandardRating = churnTotalDischargePressurePsi > 175.0;
+  const multiPumpResult = evaluateMultiPumpAndDrivers({
+    input,
+    firePumpRequired,
+    pumpDemandFlowGpm,
+    ratedNetPressurePsi,
+  });
+  const churnReliefSummary =
+    firePumpRequired &&
+    (exceeds175PsiStandardRating || isMultiPump || input.highRisePrvConfig?.enabled === true)
+      ? evaluateChurnRelief({
+          firePumpRequired,
+          churnTotalDischargePsi: churnTotalDischargePressurePsi,
+          perPumpRatedFlowGpm: multiPumpResult?.summary.perPumpRatedFlowGpm ?? ratedFlowGpm,
+        })
+      : undefined;
+  const prvZoneSchedule = evaluateHighRisePrvZones({
+    input,
+    highestElevFt: highestSprinklerElevFt,
+    churnTotalDischargePressurePsi,
+    systemDemandPressurePsi,
+  });
 
   // 5. Jockey Pump Sizing (GM-10, NFPA 20 §4.28 / Annex A.4.28 & A.14.2.6)
   const singleHeadMinFlowGpm = sprinklerDischargeFlowGpm(input.kFactor, 7.0);
@@ -664,5 +713,11 @@ export function sizeEquipmentAndCurves(
     ...(standpipeDemand ? { standpipeDemand } : {}),
     ...(npshEvaluation ? { npshEvaluation } : {}),
     ...(cisternDimensions ? { cisternDimensions } : {}),
+    ...(storageDemand ? { storageDemand } : {}),
+    ...(multiPumpResult
+      ? { multiPumpSummary: multiPumpResult.summary, driverSizing: multiPumpResult.driverSizing }
+      : {}),
+    ...(churnReliefSummary ? { churnReliefSummary } : {}),
+    ...(prvZoneSchedule ? { prvZoneSchedule } : {}),
   };
 }
