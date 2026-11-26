@@ -1,3 +1,4 @@
+import { useState } from "react";
 import pipesCatalog from "../../data/catalogs/pipes.json";
 import type { NominalPipeSize, PipeMaterialId } from "../../schema/afss.schema";
 import { useAFSSStore } from "../../store/useAFSSStore";
@@ -100,6 +101,8 @@ export function CanvasInspector() {
     ? `${formatRatedFlow(standpipeDemand.totalStandpipeFlowGpm, displayUnitSystem)} @ ${formatPressure(standpipeDemand.requiredBasePressurePsi, displayUnitSystem)}`
     : "Disabled";
 
+  const [activeTab, setActiveTab] = useState<"SELECTION" | "ROOM">("SELECTION");
+
   return (
     <aside
       data-testid="canvas-inspector"
@@ -107,7 +110,7 @@ export function CanvasInspector() {
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: "12px",
+        gap: "10px",
         backgroundColor: "#ffffff",
         border: "1px solid #cbd5e1",
         borderRadius: "10px",
@@ -115,330 +118,376 @@ export function CanvasInspector() {
         fontSize: "12px",
       }}
     >
-      {/* Selected Node Inspector */}
-      <section
-        aria-label="Selected Node Inspector"
-        style={{
-          border: "1px solid #e2e8f0",
-          borderRadius: "8px",
-          padding: "10px",
-          backgroundColor: "#f8fafc",
-          display: "flex",
-          flexDirection: "column",
-          gap: "8px",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-          <span style={{ fontWeight: 700, color: "#0f172a" }}>
-            {selectedNode ? `Node: ${selectedNode.id} (${selectedNode.kind})` : "Selected Node"}
-          </span>
-          {selectedNode ? (
-            <button
-              type="button"
-              data-testid="btn-delete-node"
-              disabled={nodes.length <= 2}
-              onClick={() => deleteCanvasNode(selectedNode.id)}
-              style={{
-                padding: "3px 8px",
-                fontSize: "11px",
-                fontWeight: 600,
-                borderRadius: "5px",
-                border: "1px solid #fca5a5",
-                backgroundColor: "#fef2f2",
-                color: "#991b1b",
-                cursor: nodes.length <= 2 ? "not-allowed" : "pointer",
-              }}
-            >
-              Delete Node
-            </button>
-          ) : null}
-        </div>
+      <div role="tablist" aria-label="Inspector Tabs" style={{ display: "flex", gap: "6px" }}>
+        <button
+          type="button"
+          role="tab"
+          data-testid="inspector-tab-selection"
+          aria-selected={activeTab === "SELECTION"}
+          onClick={() => setActiveTab("SELECTION")}
+          className="afss-inspector-tab"
+        >
+          Node &amp; Pipe
+        </button>
+        <button
+          type="button"
+          role="tab"
+          data-testid="inspector-tab-room"
+          aria-selected={activeTab === "ROOM"}
+          onClick={() => setActiveTab("ROOM")}
+          className="afss-inspector-tab"
+        >
+          Room Boundary
+        </button>
+      </div>
 
-        {selectedNode ? (
-          <div
+      {/* Selected Node & Pipe Inspectors */}
+      {activeTab === "SELECTION" ? (
+        <>
+          <section
+            aria-label="Selected Node Inspector"
             style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+              border: "1px solid #e2e8f0",
+              borderRadius: "8px",
+              padding: "10px",
+              backgroundColor: "#f8fafc",
+              display: "flex",
+              flexDirection: "column",
               gap: "8px",
             }}
           >
-            <div style={{ display: "flex", flexDirection: "column", gap: "3px", color: "#334155" }}>
-              <label htmlFor="inspector-node-x-input">X ({lengthUnit})</label>
-              <UnitNumericInput
-                id="inspector-node-x-input"
-                data-testid="inspector-node-x"
-                aria-label="Node X Coordinate"
-                valueUS={selectedNode.xFt}
-                unitCategory="LENGTH_FT"
-                displayUnitSystem={displayUnitSystem}
-                onCommitUS={(val) => {
-                  if (val !== undefined) updateCanvasNode(selectedNode.id, { xFt: val });
-                }}
-                displayDecimalsSI={2}
-                displayDecimalsUS={1}
-                className="!px-2 !py-1 !text-xs"
-              />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "3px", color: "#334155" }}>
-              <label htmlFor="inspector-node-y-input">Y ({lengthUnit})</label>
-              <UnitNumericInput
-                id="inspector-node-y-input"
-                data-testid="inspector-node-y"
-                aria-label="Node Y Coordinate"
-                valueUS={selectedNode.yFt}
-                unitCategory="LENGTH_FT"
-                displayUnitSystem={displayUnitSystem}
-                onCommitUS={(val) => {
-                  if (val !== undefined) updateCanvasNode(selectedNode.id, { yFt: val });
-                }}
-                displayDecimalsSI={2}
-                displayDecimalsUS={1}
-                className="!px-2 !py-1 !text-xs"
-              />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "3px", color: "#334155" }}>
-              <label htmlFor="inspector-node-z-input">Z Elevation ({lengthUnit})</label>
-              <UnitNumericInput
-                id="inspector-node-z-input"
-                data-testid="inspector-node-z"
-                aria-label="Node Z Elevation"
-                valueUS={selectedNode.zFt}
-                unitCategory="LENGTH_FT"
-                displayUnitSystem={displayUnitSystem}
-                onCommitUS={(val) => {
-                  if (val !== undefined) updateCanvasNode(selectedNode.id, { zFt: val });
-                }}
-                displayDecimalsSI={2}
-                displayDecimalsUS={1}
-                className="!px-2 !py-1 !text-xs"
-              />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "3px", color: "#334155" }}>
-              <label htmlFor="inspector-node-k-input">K-Factor ({isSI ? "Metric" : "US"})</label>
-              <UnitNumericInput
-                id="inspector-node-k-input"
-                data-testid="inspector-node-k"
-                aria-label="Node K-Factor"
-                valueUS={selectedNode.kFactor}
-                unitCategory="K_FACTOR_US"
-                displayUnitSystem={displayUnitSystem}
-                allowEmpty
-                minUS={0.1}
-                strictMin
-                onCommitUS={(val) => {
-                  updateCanvasNode(selectedNode.id, { kFactor: val });
-                }}
-                displayDecimalsSI={1}
-                displayDecimalsUS={1}
-                className="!px-2 !py-1 !text-xs"
-              />
-            </div>
-          </div>
-        ) : (
-          <div style={{ color: "#64748b" }}>Select a node on the canvas to edit X / Y / Z or K-factor.</div>
-        )}
-      </section>
-
-      {/* Selected Edge Inspector */}
-      <section
-        aria-label="Selected Pipe Edge Inspector"
-        style={{
-          border: "1px solid #e2e8f0",
-          borderRadius: "8px",
-          padding: "10px",
-          backgroundColor: "#f8fafc",
-          display: "flex",
-          flexDirection: "column",
-          gap: "8px",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-          <span style={{ fontWeight: 700, color: "#0f172a" }}>
-            {selectedEdge
-              ? `Pipe: ${selectedEdge.id} (${selectedEdge.fromNodeId} → ${selectedEdge.toNodeId})`
-              : "Selected Pipe Segment"}
-          </span>
-          {selectedEdge ? (
-            <button
-              type="button"
-              data-testid="btn-delete-edge"
-              disabled={edges.length <= 1}
-              onClick={() => deleteCanvasEdge(selectedEdge.id)}
-              style={{
-                padding: "3px 8px",
-                fontSize: "11px",
-                fontWeight: 600,
-                borderRadius: "5px",
-                border: "1px solid #fca5a5",
-                backgroundColor: "#fef2f2",
-                color: "#991b1b",
-                cursor: edges.length <= 1 ? "not-allowed" : "pointer",
-              }}
-            >
-              Delete Edge
-            </button>
-          ) : null}
-        </div>
-
-        {selectedEdge ? (
-          <>
             <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                gap: "8px",
-              }}
+              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}
             >
-              <label style={{ display: "flex", flexDirection: "column", gap: "3px", color: "#334155" }}>
-                <span>Nominal Size</span>
-                <select
-                  data-testid="inspector-edge-nominal"
-                  aria-label="Pipe Nominal Size"
-                  value={selectedEdge.nominalIn}
-                  onChange={(e) =>
-                    updateGraphEdge(selectedEdge.id, { nominalIn: e.target.value as NominalPipeSize })
-                  }
+              <span style={{ fontWeight: 700, color: "#0f172a" }}>
+                {selectedNode ? `Node: ${selectedNode.id} (${selectedNode.kind})` : "Selected Node"}
+              </span>
+              {selectedNode ? (
+                <button
+                  type="button"
+                  data-testid="btn-delete-node"
+                  disabled={nodes.length <= 2}
+                  onClick={() => deleteCanvasNode(selectedNode.id)}
                   style={{
-                    padding: "5px 6px",
-                    fontSize: "12px",
+                    padding: "3px 8px",
+                    fontSize: "11px",
+                    fontWeight: 600,
                     borderRadius: "5px",
-                    border: "1px solid #cbd5e1",
-                    backgroundColor: "#ffffff",
-                    color: "#0f172a",
+                    border: "1px solid #fca5a5",
+                    backgroundColor: "#fef2f2",
+                    color: "#991b1b",
+                    cursor: nodes.length <= 2 ? "not-allowed" : "pointer",
                   }}
                 >
-                  {getAvailableNominalSizes(selectedEdge.materialId).map((sz) => (
-                    <option key={sz} value={sz}>
-                      {formatEdgeNominal(sz, isSI)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label style={{ display: "flex", flexDirection: "column", gap: "3px", color: "#334155" }}>
-                <span>Pipe Material</span>
-                <select
-                  data-testid="inspector-edge-material"
-                  aria-label="Pipe Material"
-                  value={selectedEdge.materialId}
-                  onChange={(e) =>
-                    updateGraphEdge(selectedEdge.id, { materialId: e.target.value as PipeMaterialId })
-                  }
-                  style={{
-                    padding: "5px 6px",
-                    fontSize: "12px",
-                    borderRadius: "5px",
-                    border: "1px solid #cbd5e1",
-                    backgroundColor: "#ffffff",
-                    color: "#0f172a",
-                  }}
-                >
-                  {EDGE_MATERIALS.map((mat) => (
-                    <option key={mat.id} value={mat.id}>
-                      {mat.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "12px" }}>
-              <label style={{ display: "inline-flex", alignItems: "center", gap: "4px", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  data-testid="inspector-edge-autodetect"
-                  checked={selectedEdge.autoDetectFittings}
-                  onChange={(e) => updateGraphEdge(selectedEdge.id, { autoDetectFittings: e.target.checked })}
-                />
-                <span>Auto-Detect Fittings</span>
-              </label>
-
-              <label style={{ display: "inline-flex", alignItems: "center", gap: "4px", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  data-testid="inspector-edge-3d-length"
-                  checked={selectedEdge.use3DGeometryLength ?? true}
-                  onChange={(e) =>
-                    updateGraphEdge(selectedEdge.id, { use3DGeometryLength: e.target.checked })
-                  }
-                />
-                <span>3D Length ({formatLength(selectedEdge.lengthFt, displayUnitSystem)})</span>
-              </label>
-
-              <label style={{ display: "inline-flex", alignItems: "center", gap: "4px", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  data-testid="inspector-edge-lock"
-                  checked={selectedEdge.isSizeLocked}
-                  onChange={(e) => updateGraphEdge(selectedEdge.id, { isSizeLocked: e.target.checked })}
-                />
-                <span>Lock Size</span>
-              </label>
-            </div>
-
-            {/* Auto-Detected Fitting Pills */}
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "5px" }}>
-              <span style={{ fontSize: "11px", fontWeight: 600, color: "#475569" }}>Fittings:</span>
-              {detectedEdgeEntry && detectedEdgeEntry.fittings.length > 0 ? (
-                detectedEdgeEntry.fittings.map((f) => (
-                  <span
-                    key={f.type}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      padding: "2px 7px",
-                      borderRadius: "9999px",
-                      backgroundColor: "#e0f2fe",
-                      border: "1px solid #7dd3fc",
-                      color: "#0c4a6e",
-                      fontSize: "11px",
-                      fontWeight: 600,
-                    }}
-                  >
-                    {f.count}× {f.type}
-                  </span>
-                ))
-              ) : selectedEdge.fittings.length > 0 ? (
-                selectedEdge.fittings.map((f) => (
-                  <span
-                    key={f.type}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      padding: "2px 7px",
-                      borderRadius: "9999px",
-                      backgroundColor: "#f1f5f9",
-                      border: "1px solid #cbd5e1",
-                      color: "#334155",
-                      fontSize: "11px",
-                      fontWeight: 600,
-                    }}
-                  >
-                    {f.count}× {f.type}
-                  </span>
-                ))
-              ) : (
-                <span style={{ fontSize: "11px", color: "#64748b" }}>None</span>
-              )}
-              {detectedEdgeEntry?.angleDeg !== undefined ? (
-                <span style={{ fontSize: "11px", color: "#475569" }}>
-                  ({detectedEdgeEntry.angleDeg.toFixed(1)}° bend)
-                </span>
+                  Delete Node
+                </button>
               ) : null}
             </div>
-          </>
-        ) : (
-          <div style={{ color: "#64748b" }}>
-            Click a pipe segment on the canvas to edit size, material, or lock.
-          </div>
-        )}
-      </section>
+
+            {selectedNode ? (
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                  gap: "8px",
+                }}
+              >
+                <div style={{ display: "flex", flexDirection: "column", gap: "3px", color: "#334155" }}>
+                  <label htmlFor="inspector-node-x-input">X ({lengthUnit})</label>
+                  <UnitNumericInput
+                    id="inspector-node-x-input"
+                    data-testid="inspector-node-x"
+                    aria-label="Node X Coordinate"
+                    valueUS={selectedNode.xFt}
+                    unitCategory="LENGTH_FT"
+                    displayUnitSystem={displayUnitSystem}
+                    onCommitUS={(val) => {
+                      if (val !== undefined) updateCanvasNode(selectedNode.id, { xFt: val });
+                    }}
+                    displayDecimalsSI={2}
+                    displayDecimalsUS={1}
+                    className="!px-2 !py-1 !text-xs"
+                  />
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: "3px", color: "#334155" }}>
+                  <label htmlFor="inspector-node-y-input">Y ({lengthUnit})</label>
+                  <UnitNumericInput
+                    id="inspector-node-y-input"
+                    data-testid="inspector-node-y"
+                    aria-label="Node Y Coordinate"
+                    valueUS={selectedNode.yFt}
+                    unitCategory="LENGTH_FT"
+                    displayUnitSystem={displayUnitSystem}
+                    onCommitUS={(val) => {
+                      if (val !== undefined) updateCanvasNode(selectedNode.id, { yFt: val });
+                    }}
+                    displayDecimalsSI={2}
+                    displayDecimalsUS={1}
+                    className="!px-2 !py-1 !text-xs"
+                  />
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: "3px", color: "#334155" }}>
+                  <label htmlFor="inspector-node-z-input">Z Elevation ({lengthUnit})</label>
+                  <UnitNumericInput
+                    id="inspector-node-z-input"
+                    data-testid="inspector-node-z"
+                    aria-label="Node Z Elevation"
+                    valueUS={selectedNode.zFt}
+                    unitCategory="LENGTH_FT"
+                    displayUnitSystem={displayUnitSystem}
+                    onCommitUS={(val) => {
+                      if (val !== undefined) updateCanvasNode(selectedNode.id, { zFt: val });
+                    }}
+                    displayDecimalsSI={2}
+                    displayDecimalsUS={1}
+                    className="!px-2 !py-1 !text-xs"
+                  />
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: "3px", color: "#334155" }}>
+                  <label htmlFor="inspector-node-k-input">K-Factor ({isSI ? "Metric" : "US"})</label>
+                  <UnitNumericInput
+                    id="inspector-node-k-input"
+                    data-testid="inspector-node-k"
+                    aria-label="Node K-Factor"
+                    valueUS={selectedNode.kFactor}
+                    unitCategory="K_FACTOR_US"
+                    displayUnitSystem={displayUnitSystem}
+                    allowEmpty
+                    minUS={0.1}
+                    strictMin
+                    onCommitUS={(val) => {
+                      updateCanvasNode(selectedNode.id, { kFactor: val });
+                    }}
+                    displayDecimalsSI={1}
+                    displayDecimalsUS={1}
+                    className="!px-2 !py-1 !text-xs"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div style={{ color: "#64748b" }}>
+                Select a node on the canvas to edit X / Y / Z or K-factor.
+              </div>
+            )}
+          </section>
+
+          {/* Selected Edge Inspector */}
+          <section
+            aria-label="Selected Pipe Edge Inspector"
+            style={{
+              border: "1px solid #e2e8f0",
+              borderRadius: "8px",
+              padding: "10px",
+              backgroundColor: "#f8fafc",
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+            }}
+          >
+            <div
+              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}
+            >
+              <span style={{ fontWeight: 700, color: "#0f172a" }}>
+                {selectedEdge
+                  ? `Pipe: ${selectedEdge.id} (${selectedEdge.fromNodeId} → ${selectedEdge.toNodeId})`
+                  : "Selected Pipe Segment"}
+              </span>
+              {selectedEdge ? (
+                <button
+                  type="button"
+                  data-testid="btn-delete-edge"
+                  disabled={edges.length <= 1}
+                  onClick={() => deleteCanvasEdge(selectedEdge.id)}
+                  style={{
+                    padding: "3px 8px",
+                    fontSize: "11px",
+                    fontWeight: 600,
+                    borderRadius: "5px",
+                    border: "1px solid #fca5a5",
+                    backgroundColor: "#fef2f2",
+                    color: "#991b1b",
+                    cursor: edges.length <= 1 ? "not-allowed" : "pointer",
+                  }}
+                >
+                  Delete Edge
+                </button>
+              ) : null}
+            </div>
+
+            {selectedEdge ? (
+              <>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                    gap: "8px",
+                  }}
+                >
+                  <label style={{ display: "flex", flexDirection: "column", gap: "3px", color: "#334155" }}>
+                    <span>Nominal Size</span>
+                    <select
+                      name="inspectorEdgeNominal"
+                      data-testid="inspector-edge-nominal"
+                      aria-label="Pipe Nominal Size"
+                      value={selectedEdge.nominalIn}
+                      onChange={(e) =>
+                        updateGraphEdge(selectedEdge.id, { nominalIn: e.target.value as NominalPipeSize })
+                      }
+                      style={{
+                        padding: "5px 6px",
+                        fontSize: "12px",
+                        borderRadius: "5px",
+                        border: "1px solid #cbd5e1",
+                        backgroundColor: "#ffffff",
+                        color: "#0f172a",
+                      }}
+                    >
+                      {getAvailableNominalSizes(selectedEdge.materialId).map((sz) => (
+                        <option key={sz} value={sz}>
+                          {formatEdgeNominal(sz, isSI)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label style={{ display: "flex", flexDirection: "column", gap: "3px", color: "#334155" }}>
+                    <span>Pipe Material</span>
+                    <select
+                      name="inspectorEdgeMaterial"
+                      data-testid="inspector-edge-material"
+                      aria-label="Pipe Material"
+                      value={selectedEdge.materialId}
+                      onChange={(e) =>
+                        updateGraphEdge(selectedEdge.id, { materialId: e.target.value as PipeMaterialId })
+                      }
+                      style={{
+                        padding: "5px 6px",
+                        fontSize: "12px",
+                        borderRadius: "5px",
+                        border: "1px solid #cbd5e1",
+                        backgroundColor: "#ffffff",
+                        color: "#0f172a",
+                      }}
+                    >
+                      {EDGE_MATERIALS.map((mat) => (
+                        <option key={mat.id} value={mat.id}>
+                          {mat.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "12px" }}>
+                  <label
+                    style={{ display: "inline-flex", alignItems: "center", gap: "4px", cursor: "pointer" }}
+                  >
+                    <input
+                      type="checkbox"
+                      name="inspectorEdgeAutoDetect"
+                      data-testid="inspector-edge-autodetect"
+                      checked={selectedEdge.autoDetectFittings}
+                      onChange={(e) =>
+                        updateGraphEdge(selectedEdge.id, { autoDetectFittings: e.target.checked })
+                      }
+                    />
+                    <span>Auto-Detect Fittings</span>
+                  </label>
+
+                  <label
+                    style={{ display: "inline-flex", alignItems: "center", gap: "4px", cursor: "pointer" }}
+                  >
+                    <input
+                      type="checkbox"
+                      name="inspectorEdge3DLength"
+                      data-testid="inspector-edge-3d-length"
+                      checked={selectedEdge.use3DGeometryLength ?? true}
+                      onChange={(e) =>
+                        updateGraphEdge(selectedEdge.id, { use3DGeometryLength: e.target.checked })
+                      }
+                    />
+                    <span>3D Length ({formatLength(selectedEdge.lengthFt, displayUnitSystem)})</span>
+                  </label>
+
+                  <label
+                    style={{ display: "inline-flex", alignItems: "center", gap: "4px", cursor: "pointer" }}
+                  >
+                    <input
+                      type="checkbox"
+                      name="inspectorEdgeLock"
+                      data-testid="inspector-edge-lock"
+                      checked={selectedEdge.isSizeLocked}
+                      onChange={(e) => updateGraphEdge(selectedEdge.id, { isSizeLocked: e.target.checked })}
+                    />
+                    <span>Lock Size</span>
+                  </label>
+                </div>
+
+                {/* Auto-Detected Fitting Pills */}
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "5px" }}>
+                  <span style={{ fontSize: "11px", fontWeight: 600, color: "#475569" }}>Fittings:</span>
+                  {detectedEdgeEntry && detectedEdgeEntry.fittings.length > 0 ? (
+                    detectedEdgeEntry.fittings.map((f) => (
+                      <span
+                        key={f.type}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          padding: "2px 7px",
+                          borderRadius: "9999px",
+                          backgroundColor: "#e0f2fe",
+                          border: "1px solid #7dd3fc",
+                          color: "#0c4a6e",
+                          fontSize: "11px",
+                          fontWeight: 600,
+                        }}
+                      >
+                        {f.count}× {f.type}
+                      </span>
+                    ))
+                  ) : selectedEdge.fittings.length > 0 ? (
+                    selectedEdge.fittings.map((f) => (
+                      <span
+                        key={f.type}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          padding: "2px 7px",
+                          borderRadius: "9999px",
+                          backgroundColor: "#f1f5f9",
+                          border: "1px solid #cbd5e1",
+                          color: "#334155",
+                          fontSize: "11px",
+                          fontWeight: 600,
+                        }}
+                      >
+                        {f.count}× {f.type}
+                      </span>
+                    ))
+                  ) : (
+                    <span style={{ fontSize: "11px", color: "#64748b" }}>None</span>
+                  )}
+                  {detectedEdgeEntry?.angleDeg !== undefined ? (
+                    <span style={{ fontSize: "11px", color: "#475569" }}>
+                      ({detectedEdgeEntry.angleDeg.toFixed(1)}° bend)
+                    </span>
+                  ) : null}
+                </div>
+              </>
+            ) : (
+              <div style={{ color: "#64748b" }}>
+                Click a pipe segment on the canvas to edit size, material, or lock.
+              </div>
+            )}
+          </section>
+        </>
+      ) : null}
 
       {/* Room Boundary #1 Inspector */}
-      {room1 && room1Bounds ? (
+      {activeTab === "ROOM" && room1 && room1Bounds ? (
         <section
           aria-label="Room Boundary Inspector"
           style={{
@@ -524,6 +573,8 @@ export function CanvasInspector() {
             </div>
           </div>
         </section>
+      ) : activeTab === "ROOM" ? (
+        <div style={{ padding: "10px", color: "#64748b" }}>No room boundary defined.</div>
       ) : null}
 
       {/* Live Synced Dashboard Summary & Spatial Red-Flags */}

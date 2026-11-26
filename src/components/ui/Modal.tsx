@@ -13,6 +13,7 @@ export interface ModalProps {
   closeOnBackdropClick?: boolean;
   closeOnEscape?: boolean;
   closeButtonLabel?: string;
+  closeButtonTestId?: string;
   initialFocusRef?: RefObject<HTMLElement | null>;
   testId?: string;
   className?: string;
@@ -44,6 +45,7 @@ export function Modal({
   closeOnBackdropClick = true,
   closeOnEscape = true,
   closeButtonLabel = "Close dialog",
+  closeButtonTestId,
   initialFocusRef,
   testId,
   className = "",
@@ -154,7 +156,13 @@ export function Modal({
               </p>
             ) : null}
           </div>
-          <button type="button" className="afss-modal__close" aria-label={closeButtonLabel} onClick={onClose}>
+          <button
+            type="button"
+            className="afss-modal__close"
+            data-testid={closeButtonTestId}
+            aria-label={closeButtonLabel}
+            onClick={onClose}
+          >
             Close
           </button>
         </header>

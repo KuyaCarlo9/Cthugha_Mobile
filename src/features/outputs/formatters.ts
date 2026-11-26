@@ -1,4 +1,5 @@
 import {
+  convertUSToSI,
   fpsToMps,
   ftToM,
   gpmToLpm,
@@ -121,4 +122,11 @@ export function formatKFactor(kFactorUS: number, system: DisplayUnitSystem): str
     return `${kUsToKMetric(kFactorUS).toFixed(1)}`;
   }
   return `${kFactorUS.toFixed(1)}`;
+}
+
+export function formatDensity(densityGpmPerFt2: number, system: DisplayUnitSystem): string {
+  if (system === "SI") {
+    return `${convertUSToSI(densityGpmPerFt2, "DENSITY_GPM_FT2").toFixed(2)} mm/min`;
+  }
+  return `${densityGpmPerFt2.toFixed(2)} gpm/ft²`;
 }

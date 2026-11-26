@@ -1,12 +1,14 @@
-import { AlertTriangle, Info, ShieldAlert } from "lucide-react";
-import type { AFSSResult, GuardrailFlag } from "../../schema/afss.schema";
+import { AlertTriangle, ChevronDown, ChevronUp, Info, ShieldAlert } from "lucide-react";
+import { useState } from "react";
+import type { AFSSResult, GuardrailFlag, ProjectInput } from "../../schema/afss.schema";
 import { useAFSSStore } from "../../store/useAFSSStore";
-import type { InputReadiness } from "./formatters";
+import { type DisplayUnitSystem, type InputReadiness, formatDensity, formatFlow } from "./formatters";
 
 export interface GuardrailBannerProps {
   inputReadiness?: InputReadiness;
   missingFields?: string[];
   lastResult?: AFSSResult | null;
+  compact?: boolean;
 }
 
 const MISSING_FIELD_LABELS: Record<string, string> = {
@@ -23,7 +25,53 @@ function formatMissingField(field: string): string {
   return MISSING_FIELD_LABELS[field] ?? field;
 }
 
-function FlagList({ flags, accentColor }: { flags: GuardrailFlag[]; accentColor: string }) {
+function formatFlagMessage(
+  flag: GuardrailFlag,
+  projectInput: ProjectInput,
+  unitSystem: DisplayUnitSystem,
+): string {
+  if (flag.code !== "WARN_MANUAL_CODE_OVERRIDE_ACTIVE") {
+    return flag.message;
+  }
+  const parts: string[] = [];
+  if (projectInput.designDensityGpmPerFt2Override !== undefined) {
+    parts.push(`Design Density (${formatDensity(projectInput.designDensityGpmPerFt2Override, unitSystem)})`);
+  }
+  if (projectInput.baseDesignAreaFt2Override !== undefined) {
+    const areaTxt =
+      unitSystem === "SI"
+        ? `${(projectInput.baseDesignAreaFt2Override * 0.09290304).toFixed(1)} m²`
+        : `${projectInput.baseDesignAreaFt2Override.toFixed(0)} ft²`;
+    parts.push(`Base Design Area (${areaTxt})`);
+  }
+  if (projectInput.totalHoseAllowanceGpmOverride !== undefined) {
+    parts.push(
+      `Total Hose Allowance (${formatFlow(projectInput.totalHoseAllowanceGpmOverride, unitSystem)})`,
+    );
+  }
+  if (projectInput.durationMinutesOverride !== undefined) {
+    parts.push(`Water Supply Duration (${projectInput.durationMinutesOverride.toFixed(0)} min)`);
+  }
+  if (projectInput.cFactorOverride !== undefined) {
+    parts.push(`Hazen-Williams C-Factor (C=${projectInput.cFactorOverride})`);
+  }
+  if (parts.length === 0) {
+    return flag.message;
+  }
+  return `Custom user overrides applied to: ${parts.join(", ")}. Calculation deviates from standard NFPA 13 table defaults.`;
+}
+
+function FlagList({
+  flags,
+  accentColor,
+  projectInput,
+  unitSystem,
+}: {
+  flags: GuardrailFlag[];
+  accentColor: string;
+  projectInput: ProjectInput;
+  unitSystem: DisplayUnitSystem;
+}) {
   return (
     <ul
       style={{
@@ -40,7 +88,9 @@ function FlagList({ flags, accentColor }: { flags: GuardrailFlag[]; accentColor:
             {flag.title}{" "}
             <span style={{ fontWeight: 500, fontSize: "12px", opacity: 0.85 }}>({flag.code})</span>
           </div>
-          <div style={{ fontSize: "13px", marginTop: "2px" }}>{flag.message}</div>
+          <div style={{ fontSize: "13px", marginTop: "2px" }}>
+            {formatFlagMessage(flag, projectInput, unitSystem)}
+          </div>
           <div style={{ fontSize: "12px", marginTop: "3px", opacity: 0.9 }}>
             <strong>Citation:</strong> {flag.citation} · <strong>Remediation:</strong> {flag.remediation}
           </div>
@@ -51,13 +101,18 @@ function FlagList({ flags, accentColor }: { flags: GuardrailFlag[]; accentColor:
 }
 
 export function GuardrailBanner(props: GuardrailBannerProps) {
+  const [isCompactExpanded, setIsCompactExpanded] = useState(false);
+
   const storeInputReadiness = useAFSSStore((s) => s.inputReadiness);
   const storeMissingFields = useAFSSStore((s) => s.missingFields);
   const storeLastResult = useAFSSStore((s) => s.lastResult);
+  const projectInput = useAFSSStore((s) => s.projectInput);
+  const displayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
 
   const inputReadiness = props.inputReadiness ?? storeInputReadiness;
   const missingFields = props.missingFields ?? storeMissingFields;
   const lastResult = props.lastResult !== undefined ? props.lastResult : storeLastResult;
+  const compact = props.compact === true;
 
   if (inputReadiness === "AWAITING_REQUIRED_INPUT") {
     const items = missingFields.map(formatMissingField);
@@ -72,22 +127,24 @@ export function GuardrailBanner(props: GuardrailBannerProps) {
           backgroundColor: "#f0f9ff",
           color: "#0c4a6e",
           borderRadius: "8px",
-          padding: "12px 16px",
+          padding: compact ? "6px 10px" : "12px 16px",
           display: "flex",
           alignItems: "flex-start",
-          gap: "12px",
+          gap: "10px",
         }}
       >
-        <Info size={20} style={{ flexShrink: 0, marginTop: "2px", color: "#0369a1" }} aria-hidden="true" />
+        <Info size={18} style={{ flexShrink: 0, marginTop: "1px", color: "#0369a1" }} aria-hidden="true" />
         <div>
-          <div style={{ fontWeight: 700, fontSize: "14px" }}>
+          <div style={{ fontWeight: 700, fontSize: compact ? "12px" : "14px" }}>
             Awaiting Required Conditional Input — Calculations Paused
           </div>
-          <div style={{ fontSize: "13px", marginTop: "4px" }}>
-            {items.length > 0
-              ? `Enter the required highlighted field(s) to compute equipment sizing: ${items.join("; ")}.`
-              : "Enter the required conditional input field(s) to resume hydraulic calculation."}
-          </div>
+          {!compact ? (
+            <div style={{ fontSize: "13px", marginTop: "4px" }}>
+              {items.length > 0
+                ? `Enter the required highlighted field(s) to compute equipment sizing: ${items.join("; ")}.`
+                : "Enter the required conditional input field(s) to resume hydraulic calculation."}
+            </div>
+          ) : null}
         </div>
       </div>
     );
@@ -99,6 +156,65 @@ export function GuardrailBanner(props: GuardrailBannerProps) {
 
   if (lastResult.status === "BLOCK") {
     const blockFlags = lastResult.flags.filter((f) => f.severity === "BLOCK");
+    if (compact) {
+      return (
+        <div
+          data-testid="guardrail-banner-block"
+          role="alert"
+          aria-live="assertive"
+          style={{
+            border: "1px solid #b91c1c",
+            backgroundColor: "#fef2f2",
+            color: "#7f1d1d",
+            borderRadius: "6px",
+            padding: "4px 8px",
+            fontSize: "11px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+            <span
+              style={{ fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+            >
+              {blockFlags.map((f) => `${f.title} (${f.code})`).join(" · ")}
+            </span>
+            <button
+              type="button"
+              data-testid="btn-mobile-expand-notice"
+              aria-expanded={isCompactExpanded}
+              onClick={() => setIsCompactExpanded((p) => !p)}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "3px",
+                border: "1px solid #b91c1c",
+                backgroundColor: "#ffffff",
+                color: "#7f1d1d",
+                borderRadius: "4px",
+                padding: "1px 6px",
+                fontSize: "10px",
+                fontWeight: 700,
+                flexShrink: 0,
+                cursor: "pointer",
+              }}
+            >
+              <span>{isCompactExpanded ? "Hide" : "Details"}</span>
+              {isCompactExpanded ? <ChevronDown size={11} /> : <ChevronUp size={11} />}
+            </button>
+          </div>
+          {isCompactExpanded ? (
+            <div style={{ maxHeight: "16vh", overflowY: "auto", marginTop: "4px" }}>
+              <FlagList
+                flags={blockFlags}
+                accentColor="#7f1d1d"
+                projectInput={projectInput}
+                unitSystem={displayUnitSystem}
+              />
+            </div>
+          ) : null}
+        </div>
+      );
+    }
+
     return (
       <div
         data-testid="guardrail-banner-block"
@@ -125,13 +241,78 @@ export function GuardrailBanner(props: GuardrailBannerProps) {
             HARD BOUNDARY BLOCK — Tier 1 Calculation Halted ({blockFlags.length}{" "}
             {blockFlags.length === 1 ? "issue" : "issues"})
           </div>
-          <FlagList flags={blockFlags} accentColor="#7f1d1d" />
+          <FlagList
+            flags={blockFlags}
+            accentColor="#7f1d1d"
+            projectInput={projectInput}
+            unitSystem={displayUnitSystem}
+          />
         </div>
       </div>
     );
   }
 
   const warnFlags = lastResult.flags.filter((f) => f.severity === "WARN");
+  if (compact) {
+    return (
+      <div
+        data-testid="guardrail-banner-warn"
+        // biome-ignore lint/a11y/useSemanticElements: Spec requires <div data-testid="guardrail-banner-warn" role="status">
+        role="status"
+        aria-live="polite"
+        style={{
+          border: "1px solid #d97706",
+          backgroundColor: "#fffbeb",
+          color: "#78350f",
+          borderRadius: "6px",
+          padding: "4px 8px",
+          fontSize: "11px",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+          <span
+            style={{ fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+          >
+            {warnFlags.map((f) => `${f.title} (${f.code})`).join(" · ")}
+          </span>
+          <button
+            type="button"
+            data-testid="btn-mobile-expand-notice"
+            aria-expanded={isCompactExpanded}
+            onClick={() => setIsCompactExpanded((p) => !p)}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "3px",
+              border: "1px solid #d97706",
+              backgroundColor: "#ffffff",
+              color: "#78350f",
+              borderRadius: "4px",
+              padding: "1px 6px",
+              fontSize: "10px",
+              fontWeight: 700,
+              flexShrink: 0,
+              cursor: "pointer",
+            }}
+          >
+            <span>{isCompactExpanded ? "Hide" : "Details"}</span>
+            {isCompactExpanded ? <ChevronDown size={11} /> : <ChevronUp size={11} />}
+          </button>
+        </div>
+        {isCompactExpanded ? (
+          <div style={{ maxHeight: "16vh", overflowY: "auto", marginTop: "4px" }}>
+            <FlagList
+              flags={warnFlags}
+              accentColor="#78350f"
+              projectInput={projectInput}
+              unitSystem={displayUnitSystem}
+            />
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <div
       data-testid="guardrail-banner-warn"
@@ -158,7 +339,12 @@ export function GuardrailBanner(props: GuardrailBannerProps) {
         <div style={{ fontWeight: 700, fontSize: "14px" }}>
           Engineering Advisory Warning ({warnFlags.length} {warnFlags.length === 1 ? "flag" : "flags"})
         </div>
-        <FlagList flags={warnFlags} accentColor="#78350f" />
+        <FlagList
+          flags={warnFlags}
+          accentColor="#78350f"
+          projectInput={projectInput}
+          unitSystem={displayUnitSystem}
+        />
       </div>
     </div>
   );

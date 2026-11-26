@@ -510,7 +510,7 @@ export function sizeEquipmentAndCurves(
       firePumpRequired = true;
       isBoosterOnMunicipal = true;
       minSuctionPressurePsi = Math.max(0, availablePressureAtDemandPsi);
-      staticSuctionPressureForJockeyPsi = minSuctionPressurePsi;
+      staticSuctionPressureForJockeyPsi = Math.max(...municipalTests.map((t) => t.staticPressurePsi));
     }
   }
 
@@ -537,7 +537,10 @@ export function sizeEquipmentAndCurves(
     const netRequiredPsi = Math.max(0, systemDemandPressurePsi + safetyMarginPsi - minSuctionPressurePsi);
     ratedNetPressurePsi = Math.max(40.0, Math.ceil(netRequiredPsi / 5.0) * 5.0);
     churnNetPressurePsi = 1.2 * ratedNetPressurePsi;
-    churnTotalDischargePressurePsi = churnNetPressurePsi + minSuctionPressurePsi;
+    const boosterStaticSuctionPsi = isBoosterOnMunicipal
+      ? Math.max(...municipalTests.map((t) => t.staticPressurePsi))
+      : minSuctionPressurePsi;
+    churnTotalDischargePressurePsi = churnNetPressurePsi + boosterStaticSuctionPsi;
     overload150FlowGpm = 1.5 * ratedFlowGpm;
     overload150NetPressurePsi = 0.65 * ratedNetPressurePsi;
 
@@ -591,7 +594,7 @@ export function sizeEquipmentAndCurves(
     firePumpRequired && input.suction !== undefined
       ? evaluatePumpSuctionNpsh({
           input,
-          ratedFlowGpm,
+          ratedFlowGpm: selectedPumpRow.ratedFlowGpm,
           minSuctionNominalIn: recommendedSuctionNominalIn,
           cFactor: hydraulics.cFactorUsed,
         })

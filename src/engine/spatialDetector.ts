@@ -137,74 +137,115 @@ export function detectGraphFittingsAndReducers(
   for (const node of nodes) {
     const inEdges = inEdgesByNode.get(node.id) ?? [];
     const outEdges = outEdgesByNode.get(node.id) ?? [];
-    if (outEdges.length !== 1 || inEdges.length === 0) {
+    if (outEdges.length === 0) {
       continue;
     }
 
-    const outEdge = outEdges[0];
-    const outTarget = nodeById.get(outEdge.toNodeId);
-    if (!outTarget) {
-      continue;
-    }
-    const vOut = edgeVector(node, outTarget);
+    if (outEdges.length === 1 && inEdges.length >= 1) {
+      const outEdge = outEdges[0];
+      const outTarget = nodeById.get(outEdge.toNodeId);
+      if (!outTarget) {
+        continue;
+      }
+      const vOut = edgeVector(node, outTarget);
 
-    if (inEdges.length === 1) {
-      const inEdge = inEdges[0];
-      const inSource = nodeById.get(inEdge.fromNodeId);
-      if (inSource) {
-        const theta = computeDeflectionAngleDeg(edgeVector(inSource, node), vOut);
-        angleByEdge.set(outEdge.id, theta);
-        if (outEdge.autoDetectFittings) {
-          if (theta > 67.5) {
-            incCount(outEdge.id, "ELBOW_90", 1);
-          } else if (theta >= 22.5) {
-            incCount(outEdge.id, "ELBOW_45", 1);
+      if (inEdges.length === 1) {
+        const inEdge = inEdges[0];
+        const inSource = nodeById.get(inEdge.fromNodeId);
+        if (inSource) {
+          const theta = computeDeflectionAngleDeg(edgeVector(inSource, node), vOut);
+          angleByEdge.set(outEdge.id, theta);
+          if (outEdge.autoDetectFittings) {
+            if (theta > 67.5) {
+              incCount(outEdge.id, "ELBOW_90", 1);
+            } else if (theta >= 22.5) {
+              incCount(outEdge.id, "ELBOW_45", 1);
+            }
+          }
+        }
+      } else {
+        // Tee / multi-inlet junction: at most 1 collinear TEE_THROUGH (<45 deg), rest TEE_BRANCH
+        const candidates = inEdges
+          .map((inEdge) => {
+            const inSource = nodeById.get(inEdge.fromNodeId);
+            const theta = inSource ? computeDeflectionAngleDeg(edgeVector(inSource, node), vOut) : 90;
+            return { inEdge, theta };
+          })
+          .sort((a, b) => a.theta - b.theta);
+
+        let throughAssigned = false;
+        for (const item of candidates) {
+          if (!outEdge.autoDetectFittings) {
+            continue;
+          }
+          if (!throughAssigned && item.theta < 45.0) {
+            incCount(outEdge.id, "TEE_THROUGH", 1);
+            throughAssigned = true;
+          } else {
+            incCount(outEdge.id, "TEE_BRANCH", 1);
+          }
+        }
+        if (candidates.length > 0) {
+          angleByEdge.set(outEdge.id, candidates[candidates.length - 1].theta);
+        }
+      }
+
+      // Diameter-change reducer detection across incoming -> single outgoing pair
+      for (const inEdge of inEdges) {
+        if (inEdge.nominalIn !== outEdge.nominalIn) {
+          const inSource = nodeById.get(inEdge.fromNodeId) ?? node;
+          const kind = classifyReducerKind(inSource, node, outTarget, inEdge, outEdge);
+          reducerCallouts.push({
+            nodeId: node.id,
+            fromEdgeId: inEdge.id,
+            toEdgeId: outEdge.id,
+            fromNominalIn: inEdge.nominalIn,
+            toNominalIn: outEdge.nominalIn,
+            kind,
+            label: formatReducerLabel(inEdge.nominalIn, outEdge.nominalIn, kind),
+          });
+          if (outEdge.autoDetectFittings) {
+            incCount(outEdge.id, "REDUCER", 1);
           }
         }
       }
-    } else {
-      // Tee / multi-inlet junction: at most 1 collinear TEE_THROUGH (<45 deg), rest TEE_BRANCH
-      const candidates = inEdges
-        .map((inEdge) => {
-          const inSource = nodeById.get(inEdge.fromNodeId);
+    } else if (outEdges.length >= 2) {
+      // Split junction or source manifold (e.g., gridded cross-main / riser manifold split)
+      for (const outEdge of outEdges) {
+        const outTarget = nodeById.get(outEdge.toNodeId);
+        if (!outTarget) continue;
+        const vOut = edgeVector(node, outTarget);
+
+        if (inEdges.length >= 1) {
+          const primaryIn = inEdges[0];
+          const inSource = nodeById.get(primaryIn.fromNodeId);
           const theta = inSource ? computeDeflectionAngleDeg(edgeVector(inSource, node), vOut) : 90;
-          return { inEdge, theta };
-        })
-        .sort((a, b) => a.theta - b.theta);
-
-      let throughAssigned = false;
-      for (const item of candidates) {
-        if (!outEdge.autoDetectFittings) {
-          continue;
-        }
-        if (!throughAssigned && item.theta < 45.0) {
-          incCount(outEdge.id, "TEE_THROUGH", 1);
-          throughAssigned = true;
-        } else {
-          incCount(outEdge.id, "TEE_BRANCH", 1);
-        }
-      }
-      if (candidates.length > 0) {
-        angleByEdge.set(outEdge.id, candidates[candidates.length - 1].theta);
-      }
-    }
-
-    // Diameter-change reducer detection across every incoming -> outgoing pair
-    for (const inEdge of inEdges) {
-      if (inEdge.nominalIn !== outEdge.nominalIn) {
-        const inSource = nodeById.get(inEdge.fromNodeId) ?? node;
-        const kind = classifyReducerKind(inSource, node, outTarget, inEdge, outEdge);
-        reducerCallouts.push({
-          nodeId: node.id,
-          fromEdgeId: inEdge.id,
-          toEdgeId: outEdge.id,
-          fromNominalIn: inEdge.nominalIn,
-          toNominalIn: outEdge.nominalIn,
-          kind,
-          label: formatReducerLabel(inEdge.nominalIn, outEdge.nominalIn, kind),
-        });
-        if (outEdge.autoDetectFittings) {
-          incCount(outEdge.id, "REDUCER", 1);
+          angleByEdge.set(outEdge.id, theta);
+          if (outEdge.autoDetectFittings) {
+            incCount(outEdge.id, theta < 45.0 ? "TEE_THROUGH" : "TEE_BRANCH", 1);
+          }
+          for (const inEdge of inEdges) {
+            if (inEdge.nominalIn !== outEdge.nominalIn) {
+              const srcNode = nodeById.get(inEdge.fromNodeId) ?? node;
+              const kind = classifyReducerKind(srcNode, node, outTarget, inEdge, outEdge);
+              reducerCallouts.push({
+                nodeId: node.id,
+                fromEdgeId: inEdge.id,
+                toEdgeId: outEdge.id,
+                fromNominalIn: inEdge.nominalIn,
+                toNominalIn: outEdge.nominalIn,
+                kind,
+                label: formatReducerLabel(inEdge.nominalIn, outEdge.nominalIn, kind),
+              });
+              if (outEdge.autoDetectFittings) {
+                incCount(outEdge.id, "REDUCER", 1);
+              }
+            }
+          }
+        } else if (outEdge.autoDetectFittings) {
+          // Source manifold with >= 2 outgoing branches (assign TEE_THROUGH to first, TEE_BRANCH to rest)
+          const idx = outEdges.indexOf(outEdge);
+          incCount(outEdge.id, idx === 0 ? "TEE_THROUGH" : "TEE_BRANCH", 1);
         }
       }
     }
@@ -243,10 +284,22 @@ export function detectGraphFittingsAndReducers(
       }
     }
 
-    const preservedManualValves = edge.fittings.filter(
-      (f) => !GEOMETRY_FITTING_TYPES.has(f.type) && f.count > 0,
-    );
-    const mergedFittings = [...autoList, ...preservedManualValves];
+    const mergedCountByType = new Map<FittingCount["type"], number>();
+    for (const item of autoList) {
+      mergedCountByType.set(item.type, item.count);
+    }
+    for (const manual of edge.fittings) {
+      if (manual.count <= 0) continue;
+      if (GEOMETRY_FITTING_TYPES.has(manual.type)) {
+        mergedCountByType.set(manual.type, Math.max(mergedCountByType.get(manual.type) ?? 0, manual.count));
+      } else {
+        mergedCountByType.set(manual.type, (mergedCountByType.get(manual.type) ?? 0) + manual.count);
+      }
+    }
+    const mergedFittings: FittingCount[] = Array.from(mergedCountByType.entries()).map(([type, count]) => ({
+      type,
+      count,
+    }));
 
     const angleDeg = angleByEdge.get(edge.id);
     detectedFittings.push({

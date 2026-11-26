@@ -13,6 +13,7 @@ import type {
 import { AUTO_SIZER_VELOCITY_CAPS_FPS } from "./autoSizer";
 import { resolvePipeCostPerFt } from "./boqAndHangers";
 import type { RemoteAreaGeometry } from "./geometry";
+import { evaluateHighPiledStorage } from "./storage";
 import {
   computeAdjustedFittingsEquivLengthFt,
   resolveEdgeCFactor,
@@ -69,7 +70,8 @@ function resolveEffectiveFluidProps(fluid?: FluidSpec): {
   if (!fluid) {
     return { densityLbPerFt3: 62.4, dynamicViscosityCp: 1.0, specificGravity: 1.0 };
   }
-  const preset = fluid.presetId ? FLUID_PRESETS[fluid.presetId] : undefined;
+  const usePreset = fluid.presetId && fluid.presetId !== "CUSTOM" && fluid.fluidType !== "CUSTOM";
+  const preset = usePreset ? FLUID_PRESETS[fluid.presetId!] : undefined;
   const densityLbPerFt3 = preset ? preset.densityLbPerFt3 : fluid.densityLbPerFt3;
   const dynamicViscosityCp = preset ? preset.dynamicViscosityCp : fluid.dynamicViscosityCp;
   return {
@@ -303,9 +305,9 @@ function edgeLossMagnitudePsi(
           absQ,
           prep.totalLengthFt,
           prep.actualIdIn,
-          prep.roughnessIn,
           fluidProps.densityLbPerFt3,
           fluidProps.dynamicViscosityCp,
+          prep.roughnessIn,
         )
       : prep.hwResistance * absQ ** 1.85;
 
@@ -484,17 +486,29 @@ function solveNodalPressuresForFixedRoot(params: {
     for (let i = 0; i < nVars; i++) {
       const node = activeNodes[i];
       if (node.kind === "SPRINKLER" && activeSprinklerIds.has(node.id)) {
-        const k = node.kFactor ?? input.kFactor;
-        const pTotal = pTrial[i];
-        let pvLocal = 0;
-        if (input.includeVelocityPressure) {
-          const estFlow = Math.max(0, (nodeBranchFlow.get(node.id) ?? 0) * 0.5);
-          const idIn = incidentMaxIdIn.get(node.id) ?? 1.61;
-          pvLocal = velocityPressurePsi(estFlow, idIn);
+        if ((node.fixedFlowGpm ?? 0) > 0) {
+          res[i] += node.fixedFlowGpm!;
+        } else {
+          const k = node.kFactor ?? input.kFactor;
+          const pTotal = pTrial[i];
+          let pvLocal = 0;
+          if (input.includeVelocityPressure) {
+            const estFlow = Math.max(0, (nodeBranchFlow.get(node.id) ?? 0) * 0.5);
+            const idIn = incidentMaxIdIn.get(node.id) ?? 1.61;
+            pvLocal = velocityPressurePsi(estFlow, idIn);
+          }
+          const pNormal = Math.max(0.05, pTotal - pvLocal);
+          const qOut = k * Math.sqrt(pNormal);
+          const dqOut = pTotal - pvLocal > 0.05 ? (0.5 * k) / Math.sqrt(pNormal) : 1e-4;
+          res[i] += qOut;
+          jac[i][i] += dqOut;
         }
-        const pNormal = Math.max(0.05, pTotal - pvLocal);
+      } else if ((node.kind === "STANDPIPE_OUTLET" || node.kind === "HYDRANT") && (node.kFactor ?? 0) > 0) {
+        const k = node.kFactor!;
+        const pTotal = pTrial[i];
+        const pNormal = Math.max(0.05, pTotal);
         const qOut = k * Math.sqrt(pNormal);
-        const dqOut = pTotal - pvLocal > 0.05 ? (0.5 * k) / Math.sqrt(pNormal) : 1e-4;
+        const dqOut = pTotal > 0.05 ? (0.5 * k) / Math.sqrt(pNormal) : 1e-4;
         res[i] += qOut;
         jac[i][i] += dqOut;
       } else if ((node.fixedFlowGpm ?? 0) > 0) {
@@ -867,7 +881,17 @@ export function solveGriddedNodalMatrix(input: ProjectInput, geom: RemoteAreaGeo
           fluidProps,
           edgeFittingsMap,
         });
-        if (candidateRun.solveInstance.converged) {
+        const postResizeVelOk =
+          candidateRun.solveInstance.converged &&
+          candidateEdges.every((ce) => {
+            const postFlow = Math.abs(candidateRun.solveInstance.edgeFlowsGpm.get(ce.id) ?? 0);
+            const postId = resolveMaterialActualIdIn(ce.materialId, ce.nominalIn);
+            const postVel = pipeVelocityFtPerSec(postFlow, postId);
+            const cap = Math.min(cautionV, AUTO_SIZER_VELOCITY_CAPS_FPS[ce.group] ?? cautionV);
+            return postVel <= cap;
+          });
+        const pressureDeltaOk = candidateRun.rootPressurePsi <= curRun.rootPressurePsi + 5.0;
+        if (postResizeVelOk && pressureDeltaOk) {
           workingEdges = candidateEdges;
           improved = true;
         }
@@ -932,9 +956,11 @@ export function solveGriddedNodalMatrix(input: ProjectInput, geom: RemoteAreaGeo
   // Riser valves & edge valve curves
   const riserEdge = workingEdges.find((e) => e.group === "RISER") ?? workingEdges[workingEdges.length - 1];
   const riserNominalInUsed = riserEdge?.nominalIn ?? "4";
+  const storageDemand = evaluateHighPiledStorage(input);
   const safeHaz = input.hazardClass === "STORAGE_OVER_12FT" ? "OH1" : input.hazardClass;
-  const defaultTotalHose =
-    input.sprinklerCurveMode === "RESIDENTIAL"
+  const defaultTotalHose = storageDemand
+    ? storageDemand.hoseAllowanceGpm
+    : input.sprinklerCurveMode === "RESIDENTIAL"
       ? 100
       : safeHaz === "LH"
         ? 100
@@ -976,22 +1002,25 @@ export function solveGriddedNodalMatrix(input: ProjectInput, geom: RemoteAreaGeo
     const toNode = nodeMap.get(prep.edge.toNodeId)!;
     const velocityFtPerSec = pipeVelocityFtPerSec(absQ, prep.actualIdIn);
     const velPressurePsi = velocityPressurePsi(absQ, prep.actualIdIn);
-    const upTotal = Math.max(pFrom, pTo);
+
+    const fromIsLower = pFrom <= pTo;
+    const stepFromId = fromIsLower ? prep.edge.fromNodeId : prep.edge.toNodeId;
+    const stepToId = fromIsLower ? prep.edge.toNodeId : prep.edge.fromNodeId;
+    const stepElevFromFt = fromIsLower ? fromNode.zFt : toNode.zFt;
+    const stepElevToFt = fromIsLower ? toNode.zFt : fromNode.zFt;
+    const stepElevLossPsi = fromIsLower ? prep.elevDiffPsi : -prep.elevDiffPsi;
+
     const dnTotal = Math.min(pFrom, pTo);
+    const upTotal = Math.max(pFrom, pTo);
     const upNormal = input.includeVelocityPressure ? Math.max(0.01, upTotal - velPressurePsi) : upTotal;
 
-    if (prep.edge.valveCurveId && valveLossPsi > 0) {
+    if (valveLossPsi > 0) {
       edgeValveLossSumPsi += valveLossPsi;
-      valveItems.push(
-        createValveLossItem(
-          prep.edge.id,
-          prep.edge.valveCurveId,
-          getValveLabel(prep.edge.valveCurveId),
-          prep.nominalIn,
-          absQ,
-          valveLossPsi,
-        ),
-      );
+      const vId = prep.edge.valveCurveId ?? "CUSTOM_VALVE_LOSS";
+      const vLabel = prep.edge.valveCurveId
+        ? getValveLabel(prep.edge.valveCurveId)
+        : "Custom Edge Valve Loss";
+      valveItems.push(createValveLossItem(prep.edge.id, vId, vLabel, prep.nominalIn, absQ, valveLossPsi));
     }
 
     estimatedPipeCostIndex +=
@@ -1001,10 +1030,10 @@ export function solveGriddedNodalMatrix(input: ProjectInput, geom: RemoteAreaGeo
       stepIndex: stepCounter++,
       edgeId: prep.edge.id,
       group: prep.edge.group,
-      fromNodeId: rawQ >= 0 ? prep.edge.fromNodeId : prep.edge.toNodeId,
-      toNodeId: rawQ >= 0 ? prep.edge.toNodeId : prep.edge.fromNodeId,
-      elevFromFt: rawQ >= 0 ? fromNode.zFt : toNode.zFt,
-      elevToFt: rawQ >= 0 ? toNode.zFt : fromNode.zFt,
+      fromNodeId: stepFromId,
+      toNodeId: stepToId,
+      elevFromFt: stepElevFromFt,
+      elevToFt: stepElevToFt,
       headOrBranchKFactor: fromNode.kFactor ?? toNode.kFactor ?? null,
       flowAddedGpm: 0,
       cumulativeFlowGpm: absQ,
@@ -1020,7 +1049,7 @@ export function solveGriddedNodalMatrix(input: ProjectInput, geom: RemoteAreaGeo
       ...(valveLossPsi > 0
         ? { valveLossPsi, ...(prep.edge.valveCurveId ? { valveCurveId: prep.edge.valveCurveId } : {}) }
         : {}),
-      elevationLossPsi: rawQ >= 0 ? prep.elevDiffPsi : -prep.elevDiffPsi,
+      elevationLossPsi: stepElevLossPsi,
       velocityFtPerSec,
       velocityPressurePsi: velPressurePsi,
       velocityStatus: getVelocityStatus(velocityFtPerSec, cautionV, criticalV),
@@ -1085,7 +1114,8 @@ export function solveGriddedNodalMatrix(input: ProjectInput, geom: RemoteAreaGeo
       remoteHeadPressurePsi: Math.max(7.0, finalRun.solveInstance.minOperatingSprinklerNormalPsi),
     },
     valveLosses: {
-      source: riserValveEval.source === "VALVE_CURVE" ? "VALVE_CURVE" : "HEURISTIC",
+      source:
+        riserValveEval.source === "VALVE_CURVE" || edgeValveLossSumPsi > 0 ? "VALVE_CURVE" : "HEURISTIC",
       totalValveLossPsi: riserValveAllowancePsi + edgeValveLossSumPsi,
       items: valveItems,
     },

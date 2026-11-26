@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { defaultProjectLibrary } from "../../../storage/projectLibrary";
+import { defaultProjectLibrary, type SavedProjectRecord } from "../../../storage/projectLibrary";
 import { useAFSSStore } from "../../../store/useAFSSStore";
 
 export function ProjectLibraryPanel() {
   const projectInput = useAFSSStore((s) => s.projectInput);
+  const inputReadiness = useAFSSStore((s) => s.inputReadiness);
   const savedProjects = useAFSSStore((s) => s.savedProjects);
   const activeSavedProjectId = useAFSSStore((s) => s.activeSavedProjectId);
   const refreshSavedProjects = useAFSSStore((s) => s.refreshSavedProjects);
@@ -17,6 +18,7 @@ export function ProjectLibraryPanel() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [deletedUndoRecord, setDeletedUndoRecord] = useState<SavedProjectRecord | null>(null);
 
   useEffect(() => {
     void refreshSavedProjects();
@@ -27,8 +29,44 @@ export function ProjectLibraryPanel() {
   }, [projectInput.projectMeta.title]);
 
   const handleSave = async () => {
-    const rec = await saveCurrentToLibrary(saveTitle);
-    setStatusMessage(`Saved "${rec.title}" (v${rec.schemaVersion})`);
+    if (inputReadiness === "AWAITING_REQUIRED_INPUT") {
+      setStatusMessage("Complete required conditional fields before saving to Project Library.");
+      return;
+    }
+    try {
+      const rec = await saveCurrentToLibrary(saveTitle);
+      setDeletedUndoRecord(null);
+      setStatusMessage(`Saved "${rec.title}" (v${rec.schemaVersion})`);
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : "Failed to save project.");
+    }
+  };
+
+  const handleDeleteWithUndo = async (rec: SavedProjectRecord) => {
+    try {
+      const ok = await deleteSavedProject(rec.id);
+      if (ok) {
+        setDeletedUndoRecord(rec);
+        setStatusMessage(`Deleted "${rec.title}".`);
+      }
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : "Failed to delete project.");
+    }
+  };
+
+  const handleUndoDelete = async () => {
+    if (!deletedUndoRecord) return;
+    try {
+      await defaultProjectLibrary.saveProject(deletedUndoRecord.payload, {
+        id: deletedUndoRecord.id,
+        title: deletedUndoRecord.title,
+      });
+      await refreshSavedProjects();
+      setStatusMessage(`Restored "${deletedUndoRecord.title}".`);
+      setDeletedUndoRecord(null);
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : "Failed to restore deleted project.");
+    }
   };
 
   return (
@@ -47,8 +85,45 @@ export function ProjectLibraryPanel() {
         ) : null}
       </div>
 
+      {deletedUndoRecord ? (
+        <output
+          data-testid="library-undo-toast"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+            borderRadius: "6px",
+            border: "1px solid #d97706",
+            backgroundColor: "#fffbeb",
+            color: "#78350f",
+            padding: "6px 10px",
+          }}
+        >
+          <span>Deleted &ldquo;{deletedUndoRecord.title}&rdquo;.</span>
+          <button
+            type="button"
+            data-testid="btn-library-undo-delete"
+            onClick={() => void handleUndoDelete()}
+            style={{
+              borderRadius: "4px",
+              border: "1px solid #b45309",
+              backgroundColor: "#ffffff",
+              color: "#78350f",
+              padding: "2px 8px",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            Undo Delete
+          </button>
+        </output>
+      ) : null}
+
       <div className="flex flex-wrap gap-2">
         <input
+          id="t4-library-save-title"
+          name="t4LibrarySaveTitle"
           type="text"
           data-testid="input-library-save-title"
           aria-label="Library Save Title"
@@ -59,6 +134,7 @@ export function ProjectLibraryPanel() {
         <button
           type="button"
           data-testid="btn-library-save"
+          disabled={inputReadiness === "AWAITING_REQUIRED_INPUT"}
           onClick={() => void handleSave()}
           style={{
             borderRadius: "6px",
@@ -67,7 +143,8 @@ export function ProjectLibraryPanel() {
             color: "#ffffff",
             padding: "6px 12px",
             fontWeight: 600,
-            cursor: "pointer",
+            opacity: inputReadiness === "AWAITING_REQUIRED_INPUT" ? 0.55 : 1,
+            cursor: inputReadiness === "AWAITING_REQUIRED_INPUT" ? "not-allowed" : "pointer",
           }}
         >
           Save Current Project
@@ -93,7 +170,10 @@ export function ProjectLibraryPanel() {
                 {renamingId === rec.id ? (
                   <div className="flex flex-1 items-center gap-1.5">
                     <input
+                      id={`library-rename-${rec.id}`}
+                      name={`libraryRename_${rec.id}`}
                       type="text"
+                      aria-label={`Rename ${rec.title}`}
                       data-testid={`input-library-rename-${rec.id}`}
                       value={renameDraft}
                       onChange={(e) => setRenameDraft(e.target.value)}
@@ -103,10 +183,16 @@ export function ProjectLibraryPanel() {
                       type="button"
                       data-testid={`btn-library-confirm-rename-${rec.id}`}
                       onClick={() => {
-                        void renameSavedProject(rec.id, renameDraft).then(() => {
-                          setRenamingId(null);
-                          setStatusMessage(`Renamed to "${renameDraft.trim() || rec.title}"`);
-                        });
+                        void renameSavedProject(rec.id, renameDraft)
+                          .then(() => {
+                            setRenamingId(null);
+                            setStatusMessage(`Renamed to "${renameDraft.trim() || rec.title}"`);
+                          })
+                          .catch((err) => {
+                            setStatusMessage(
+                              err instanceof Error ? err.message : "Failed to rename project.",
+                            );
+                          });
                       }}
                       style={{
                         borderRadius: "4px",
@@ -135,9 +221,13 @@ export function ProjectLibraryPanel() {
                     type="button"
                     data-testid={`library-load-${rec.id}`}
                     onClick={() =>
-                      void loadSavedProject(rec.id).then((ok) => {
-                        if (ok) setStatusMessage(`Loaded "${rec.title}"`);
-                      })
+                      void loadSavedProject(rec.id)
+                        .then((ok) => {
+                          if (ok) setStatusMessage(`Loaded "${rec.title}"`);
+                        })
+                        .catch((err) => {
+                          setStatusMessage(err instanceof Error ? err.message : "Failed to load project.");
+                        })
                     }
                     className="rounded border border-slate-300 bg-white px-2 py-1 font-medium text-slate-800 hover:bg-slate-100"
                   >
@@ -158,9 +248,15 @@ export function ProjectLibraryPanel() {
                     type="button"
                     data-testid={`library-duplicate-${rec.id}`}
                     onClick={() =>
-                      void duplicateSavedProject(rec.id).then((copy) => {
-                        if (copy) setStatusMessage(`Duplicated as "${copy.title}"`);
-                      })
+                      void duplicateSavedProject(rec.id)
+                        .then((copy) => {
+                          if (copy) setStatusMessage(`Duplicated as "${copy.title}"`);
+                        })
+                        .catch((err) => {
+                          setStatusMessage(
+                            err instanceof Error ? err.message : "Failed to duplicate project.",
+                          );
+                        })
                     }
                     className="rounded border border-slate-300 bg-white px-2 py-1 font-medium text-slate-800 hover:bg-slate-100"
                   >
@@ -169,11 +265,7 @@ export function ProjectLibraryPanel() {
                   <button
                     type="button"
                     data-testid={`library-delete-${rec.id}`}
-                    onClick={() =>
-                      void deleteSavedProject(rec.id).then(() => {
-                        setStatusMessage(`Deleted "${rec.title}"`);
-                      })
-                    }
+                    onClick={() => void handleDeleteWithUndo(rec)}
                     className="rounded border border-rose-300 bg-white px-2 py-1 font-medium text-rose-800 hover:bg-rose-50"
                   >
                     Delete

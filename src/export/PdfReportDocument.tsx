@@ -285,7 +285,10 @@ function buildReportLines(input: ProjectInput, result: AFSSResult, unitSystem: U
         { font: "F2", fontSize: 8.5, lineHeight: 13 },
       );
     } else {
-      const staticPsi = input.supply.mode === "MUNICIPAL" ? input.supply.staticPressurePsi : 0;
+      const staticPsi =
+        input.supply.mode === "MUNICIPAL" && Number.isFinite(input.supply.staticPressurePsi)
+          ? input.supply.staticPressurePsi
+          : 0;
       push(
         `Jockey Pump: NO FIRE / JOCKEY PUMP REQUIRED (Static Municipal ${formatDualPressure(staticPsi, unitSystem)})`,
         { font: "F2", fontSize: 8.5, lineHeight: 13 },

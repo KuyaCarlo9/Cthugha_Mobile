@@ -96,6 +96,26 @@ describe("Output Layer Components (src/features/outputs/)", () => {
       expect(banner.textContent).toContain(res.flags[0].remediation);
     });
 
+    it("renders compact expandable mobile notice preserving status testids", () => {
+      const blockedRes = solve(buildGld01Input({ hazardClass: "STORAGE_OVER_12FT" }));
+      render(
+        React.createElement(GuardrailBanner, {
+          inputReadiness: "READY",
+          lastResult: blockedRes,
+          compact: true,
+        }),
+      );
+
+      expect(screen.getByTestId("guardrail-banner-block")).toBeInTheDocument();
+      const toggle = screen.getByTestId("btn-mobile-expand-notice");
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByTestId("guardrail-banner-block").textContent).toContain(
+        blockedRes.flags[0].remediation,
+      );
+    });
+
     it("renders WARN banner when status is WARN and nothing when OK", () => {
       const warnRes = solve(
         buildGld01Input({

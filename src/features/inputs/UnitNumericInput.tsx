@@ -56,6 +56,8 @@ export function UnitNumericInput({
   unitBadge,
   className = "",
   readOnly,
+  id,
+  name,
   onFocus,
   onBlur,
   ...rest
@@ -125,6 +127,8 @@ export function UnitNumericInput({
     <div className="relative flex items-center w-full">
       <input
         {...rest}
+        id={id}
+        name={name ?? id}
         type="text"
         inputMode="decimal"
         readOnly={readOnly}

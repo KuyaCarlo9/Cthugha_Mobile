@@ -455,4 +455,92 @@ describe("Tier 4 Golden Benchmarks (GLD-23 .. GLD-30 — L0-LOCKED)", () => {
       expect(r4.schemaVersion).toBe(4);
     });
   });
+
+  describe("GLD-31: Audi-Thor Post-Release L0 Physics Regression Benchmarks (GM-49)", () => {
+    it("uses corrected Darcy-Weisbach argument order and honors CUSTOM fluid properties in gridded matrix", () => {
+      const customFluidGrid = buildClosed2x3GriddedInput({
+        frictionModel: "darcy-weisbach",
+        fluid: {
+          presetId: "CUSTOM",
+          fluidType: "CUSTOM",
+          densityLbPerFt3: 68.0,
+          dynamicViscosityCp: 6.5,
+          antifreezeVolumeGal: 80,
+        },
+      });
+      const res = solve(customFluidGrid);
+      expect(res.status).not.toBe("BLOCK");
+      expect(res.payload?.griddedSolverSummary?.converged).toBe(true);
+      // 68.0 lb/ft³ * 15 ft / 144 = 7.083 psi static elevation head (verifying custom density used)
+      expect(res.payload?.demand.staticElevationLossPsi).toBeCloseTo((68.0 / 144.0) * 15, 2);
+      // With corrected parameter order, segment friction loss is realistic (<< 500 psi)
+      const maxSegLoss = Math.max(...res.payload!.hydraulicSteps.map((s) => s.segmentFrictionLossPsi));
+      expect(maxSegLoss).toBeGreaterThan(0);
+      expect(maxSegLoss).toBeLessThan(100);
+    });
+
+    it("blocks storageHeightFt >= ceilingHeightFt and emits Chapter 20-23 storage assumptions", () => {
+      const invalidStorage = ProjectInputSchema.parse({
+        schemaVersion: 4,
+        hazardClass: "STORAGE_OVER_12FT",
+        systemType: "wet",
+        network: { kind: "idealized-tree", highestSprinklerElevFt: 25, mainRunFt: 120 },
+        supply: { mode: "PUMP_AND_TANK", minSuctionPressurePsi: 0, allowableLeakageGalPer10Min: 10 },
+        storageConfig: {
+          enabled: true,
+          protectionMode: "ESFR",
+          commodityClass: "GROUP_A_PLASTIC",
+          arrangement: "SINGLE_DOUBLE_ROW_RACK",
+          storageHeightFt: 30,
+          ceilingHeightFt: 25,
+        },
+      });
+      const blocked = solve(invalidStorage);
+      expect(blocked.status).toBe("BLOCK");
+      expect(blocked.flags.some((f) => f.code === "BLOCK_STORAGE_EXCEEDS_CEILING")).toBe(true);
+
+      const validStorage = solve({
+        ...invalidStorage,
+        storageConfig: { ...invalidStorage.storageConfig!, storageHeightFt: 22, ceilingHeightFt: 28 },
+      });
+      const areaAssump = validStorage.assumptions.find((a) => a.id === "BASE_DESIGN_AREA");
+      expect(areaAssump?.citationOrReason).toContain("Chapter 23");
+      expect(areaAssump?.citationOrReason).not.toContain("OH1");
+    });
+
+    it("evaluates multi-pump suction NPSHa using per-pump flow rather than aggregate manifold flow", () => {
+      const multiNpsh = solve(
+        ProjectInputSchema.parse({
+          schemaVersion: 4,
+          hazardClass: "STORAGE_OVER_12FT",
+          systemType: "wet",
+          network: { kind: "idealized-tree", highestSprinklerElevFt: 35, mainRunFt: 150 },
+          supply: { mode: "PUMP_AND_TANK", minSuctionPressurePsi: 0, allowableLeakageGalPer10Min: 10 },
+          storageConfig: {
+            enabled: true,
+            protectionMode: "CMSA",
+            commodityClass: "GROUP_A_PLASTIC",
+            arrangement: "SINGLE_DOUBLE_ROW_RACK",
+            storageHeightFt: 25,
+            ceilingHeightFt: 30,
+          },
+          multiPumpConfig: {
+            enabled: true,
+            dutyPumpCount: 3,
+            includeStandbyPump: true,
+            driverType: "ELECTRIC",
+          },
+          suction: {
+            suctionPipeLengthFt: 25,
+            staticLiftFt: 4,
+            vaporPressurePsi: 0.5,
+            barometricPressurePsi: 14.7,
+            tankFreeboardPct: 10,
+          },
+        }),
+      );
+      expect(multiNpsh.payload?.npshEvaluation?.npshAvailableFt).toBeGreaterThan(25);
+      expect(multiNpsh.payload?.npshEvaluation?.cavitationRisk).toBe(false);
+    });
+  });
 });

@@ -7,6 +7,7 @@ import { useAFSSStore } from "../../store/useAFSSStore";
 export function TopBar() {
   const projectInput = useAFSSStore((s) => s.projectInput);
   const displayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
+  const inputReadiness = useAFSSStore((s) => s.inputReadiness);
   const lastResult = useAFSSStore((s) => s.lastResult);
   const workspaceMode = useAFSSStore((s) => s.workspaceMode);
   const setDisplayUnitSystem = useAFSSStore((s) => s.setDisplayUnitSystem);
@@ -71,8 +72,16 @@ export function TopBar() {
   };
 
   const handleExportJson = () => {
+    if (inputReadiness === "AWAITING_REQUIRED_INPUT") {
+      setImportError("Complete all required conditional fields before exporting .afss.json.");
+      return;
+    }
     setImportError(null);
-    downloadProjectJsonFile(projectInput);
+    try {
+      downloadProjectJsonFile(projectInput);
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : "Failed to export .afss.json file.");
+    }
   };
 
   const handleImportJsonChange = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -90,9 +99,16 @@ export function TopBar() {
   };
 
   const handleExportPdf = async () => {
+    if (inputReadiness === "AWAITING_REQUIRED_INPUT") {
+      setImportError("Complete all required conditional fields before exporting PDF report.");
+      return;
+    }
+    setImportError(null);
     setIsExportingPdf(true);
     try {
       await generateAndDownloadPdfReport(projectInput, lastResult, displayUnitSystem);
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : "Failed to generate PDF report.");
     } finally {
       setIsExportingPdf(false);
     }
@@ -394,10 +410,11 @@ export function TopBar() {
                 fontSize: "12px",
                 fontWeight: 700,
                 borderRadius: "6px",
-                border: "none",
+                border:
+                  workspaceMode === "FORM_AND_VERDICT" ? "1.5px solid #38bdf8" : "1.5px solid transparent",
                 cursor: "pointer",
-                backgroundColor: workspaceMode === "FORM_AND_VERDICT" ? "#0369a1" : "transparent",
-                color: "#ffffff",
+                backgroundColor: workspaceMode === "FORM_AND_VERDICT" ? "#0f172a" : "transparent",
+                color: workspaceMode === "FORM_AND_VERDICT" ? "#e0f2fe" : "#cbd5e1",
               }}
             >
               Form &amp; Verdict
@@ -414,10 +431,10 @@ export function TopBar() {
                 fontSize: "12px",
                 fontWeight: 700,
                 borderRadius: "6px",
-                border: "none",
+                border: workspaceMode === "CANVAS_25D" ? "1.5px solid #38bdf8" : "1.5px solid transparent",
                 cursor: "pointer",
-                backgroundColor: workspaceMode === "CANVAS_25D" ? "#0369a1" : "transparent",
-                color: "#ffffff",
+                backgroundColor: workspaceMode === "CANVAS_25D" ? "#0f172a" : "transparent",
+                color: workspaceMode === "CANVAS_25D" ? "#e0f2fe" : "#cbd5e1",
               }}
             >
               2.5D Layout Canvas
@@ -450,10 +467,10 @@ export function TopBar() {
                 fontSize: "12px",
                 fontWeight: 700,
                 borderRadius: "6px",
-                border: "none",
+                border: displayUnitSystem === "SI" ? "1.5px solid #38bdf8" : "1.5px solid transparent",
                 cursor: "pointer",
-                backgroundColor: displayUnitSystem === "SI" ? "#0369a1" : "transparent",
-                color: "#ffffff",
+                backgroundColor: displayUnitSystem === "SI" ? "#0f172a" : "transparent",
+                color: displayUnitSystem === "SI" ? "#e0f2fe" : "#cbd5e1",
               }}
             >
               SI (Metric)
@@ -470,10 +487,10 @@ export function TopBar() {
                 fontSize: "12px",
                 fontWeight: 700,
                 borderRadius: "6px",
-                border: "none",
+                border: displayUnitSystem === "US" ? "1.5px solid #38bdf8" : "1.5px solid transparent",
                 cursor: "pointer",
-                backgroundColor: displayUnitSystem === "US" ? "#0369a1" : "transparent",
-                color: "#ffffff",
+                backgroundColor: displayUnitSystem === "US" ? "#0f172a" : "transparent",
+                color: displayUnitSystem === "US" ? "#e0f2fe" : "#cbd5e1",
               }}
             >
               Imperial (US)
@@ -484,6 +501,7 @@ export function TopBar() {
           <button
             type="button"
             data-testid="btn-export-json"
+            disabled={inputReadiness === "AWAITING_REQUIRED_INPUT"}
             onClick={handleExportJson}
             style={{
               display: "inline-flex",
@@ -496,7 +514,8 @@ export function TopBar() {
               padding: "5px 10px",
               fontSize: "12px",
               fontWeight: 600,
-              cursor: "pointer",
+              opacity: inputReadiness === "AWAITING_REQUIRED_INPUT" ? 0.55 : 1,
+              cursor: inputReadiness === "AWAITING_REQUIRED_INPUT" ? "not-allowed" : "pointer",
             }}
           >
             <FolderDown size={14} aria-hidden="true" />
@@ -547,7 +566,7 @@ export function TopBar() {
           <button
             type="button"
             data-testid="btn-export-pdf"
-            disabled={isExportingPdf}
+            disabled={isExportingPdf || inputReadiness === "AWAITING_REQUIRED_INPUT"}
             onClick={handleExportPdf}
             style={{
               display: "inline-flex",
@@ -560,7 +579,9 @@ export function TopBar() {
               padding: "5px 12px",
               fontSize: "12px",
               fontWeight: 700,
-              cursor: "pointer",
+              opacity: isExportingPdf || inputReadiness === "AWAITING_REQUIRED_INPUT" ? 0.55 : 1,
+              cursor:
+                isExportingPdf || inputReadiness === "AWAITING_REQUIRED_INPUT" ? "not-allowed" : "pointer",
             }}
           >
             <FileDown size={14} aria-hidden="true" />

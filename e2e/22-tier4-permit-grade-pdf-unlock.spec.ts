@@ -24,11 +24,20 @@ test.describe("E2E-22: Tier 4 Strict Permit-Grade PDF Unlock & WCAG Accessibilit
     expect(prelimPdfText).toContain("PRELIMINARY DESIGN & FEASIBILITY");
     expect(prelimPdfText).not.toContain("PERMIT SUBMITTAL CALCULATION");
 
-    // 2. Open Tier 4 -> Permit Submittal Tab and unlock Permit-Ready Benchmark
+    // 2. Open Tier 4 -> Permit Submittal Tab, seed gridded benchmark, then enter PME + RA 9514 attestation
     await page.getByTestId("input-level-2-drawer").click();
     await page.getByTestId("toggle-tier4-drawer").click();
     await page.getByTestId("tier4-tab-permit").click();
     await page.getByTestId("btn-apply-permit-preset").click();
+
+    // Benchmark alone keeps permit locked until genuine PME/PRC + attestation
+    await expect(page.getByTestId("positioning-badge")).toHaveText(
+      "PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL",
+    );
+
+    await page.getByTestId("input-permit-pme-name").fill("Engr. Clara Reyes, PME");
+    await page.getByTestId("input-permit-prc-no").fill("0044556");
+    await page.getByTestId("checkbox-ra9514-verified").check();
 
     await expect(page.getByTestId("positioning-badge")).toHaveText(
       "PERMIT SUBMITTAL CALCULATION — NFPA 13 / BFP COMPLIANT",

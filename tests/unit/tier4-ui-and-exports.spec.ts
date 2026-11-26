@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildBoqCsv, buildBoqSpreadsheetXml, buildHangerSeismicJson } from "../../src/export/boqExporter";
 import { buildPdfReportBytes } from "../../src/export/PdfReportDocument";
+import { ProjectLibraryPanel } from "../../src/features/inputs/tier4/ProjectLibraryPanel";
 import { Tier4ModulesDrawer } from "../../src/features/inputs/Tier4ModulesDrawer";
 import { EngineeringProofTabsL3 } from "../../src/features/outputs/EngineeringProofTabsL3";
 import { RemoteAreaAndAssumptionsL2 } from "../../src/features/outputs/RemoteAreaAndAssumptionsL2";
@@ -74,6 +75,13 @@ describe("Tier 4 UI Components, BOQ Exporters & Permit PDF Verification", () => 
 
     act(() => {
       useAFSSStore.getState().applyPermitReadyPreset();
+      useAFSSStore.getState().setProjectMeta({
+        preparedByPme: "Engr. Clara Reyes, PME",
+        prcLicenseNo: "0044556",
+      });
+      useAFSSStore.getState().setPermitSubmittal({
+        ra9514ClausesVerifiedByPme: true,
+      });
     });
 
     expect(screen.getByTestId("positioning-badge")).toHaveTextContent(
@@ -94,6 +102,13 @@ describe("Tier 4 UI Components, BOQ Exporters & Permit PDF Verification", () => 
   it("exports non-empty BOQ CSV, Excel SpreadsheetML XML, and Hangers JSON + renders BOQ proof tab", () => {
     act(() => {
       useAFSSStore.getState().applyPermitReadyPreset();
+      useAFSSStore.getState().setProjectMeta({
+        preparedByPme: "Engr. Clara Reyes, PME",
+        prcLicenseNo: "0044556",
+      });
+      useAFSSStore.getState().setPermitSubmittal({
+        ra9514ClausesVerifiedByPme: true,
+      });
     });
 
     const state = useAFSSStore.getState();
@@ -114,5 +129,33 @@ describe("Tier 4 UI Components, BOQ Exporters & Permit PDF Verification", () => 
     expect(screen.getByTestId("btn-export-boq-csv")).toBeInTheDocument();
     expect(screen.getByTestId("btn-export-boq-xls")).toBeInTheDocument();
     expect(screen.getByTestId("btn-export-hangers-json")).toBeInTheDocument();
+  });
+
+  it("shows Undo Delete toast in ProjectLibraryPanel and restores deleted record cleanly", async () => {
+    render(React.createElement(ProjectLibraryPanel));
+
+    fireEvent.change(screen.getByTestId("input-library-save-title"), {
+      target: { value: "Warehouse Annex B" },
+    });
+    fireEvent.click(screen.getByTestId("btn-library-save"));
+
+    await waitFor(() => {
+      expect(useAFSSStore.getState().savedProjects).toHaveLength(1);
+    });
+
+    const savedId = useAFSSStore.getState().savedProjects[0].id;
+    expect(screen.getByTestId(`library-item-${savedId}`)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId(`library-delete-${savedId}`));
+    await waitFor(() => {
+      expect(useAFSSStore.getState().savedProjects).toHaveLength(0);
+    });
+    expect(screen.getByTestId("library-undo-toast")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("btn-library-undo-delete"));
+    await waitFor(() => {
+      expect(useAFSSStore.getState().savedProjects).toHaveLength(1);
+    });
+    expect(useAFSSStore.getState().savedProjects[0].title).toBe("Warehouse Annex B");
   });
 });

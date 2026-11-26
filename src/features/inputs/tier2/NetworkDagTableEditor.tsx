@@ -1,3 +1,4 @@
+import { useState } from "react";
 import pipesCatalog from "../../../data/catalogs/pipes.json";
 import valvesCatalog from "../../../data/catalogs/valves.json";
 import type { NominalPipeSize, PipeMaterialId, ValveAssemblyId } from "../../../schema/afss.schema";
@@ -56,6 +57,8 @@ export function NetworkDagTableEditor() {
   const isGraphMode = projectInput.network.kind === "graph";
   const riserValves = projectInput.riserValveIds ?? [];
 
+  const [confirmResetTree, setConfirmResetTree] = useState(false);
+
   return (
     <div className="space-y-4">
       {/* Mode Conversion Actions */}
@@ -69,15 +72,39 @@ export function NetworkDagTableEditor() {
         >
           Seed Graph from Idealized Tree
         </button>
-        <button
-          type="button"
-          data-testid="btn-reset-idealized"
-          disabled={!isGraphMode}
-          onClick={resetNetworkToIdealizedTree}
-          className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Return to Idealized Tree
-        </button>
+        {confirmResetTree && isGraphMode ? (
+          <div className="inline-flex items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="btn-confirm-reset-idealized"
+              onClick={() => {
+                resetNetworkToIdealizedTree();
+                setConfirmResetTree(false);
+              }}
+              className="rounded-md border border-red-600 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-900 hover:bg-red-100"
+            >
+              Confirm Return to Tree
+            </button>
+            <button
+              type="button"
+              data-testid="btn-cancel-reset-idealized"
+              onClick={() => setConfirmResetTree(false)}
+              className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            data-testid="btn-reset-idealized"
+            disabled={!isGraphMode}
+            onClick={() => setConfirmResetTree(true)}
+            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Return to Idealized Tree
+          </button>
+        )}
         <button
           type="button"
           data-testid="btn-open-25d-canvas"
@@ -133,16 +160,16 @@ export function NetworkDagTableEditor() {
         </div>
       </fieldset>
 
-      {/* Editable Graph Segment Table (only when network.kind === "graph") */}
+      {/* Editable Graph Segment Editor (desktop table, stacks to mobile cards <640px via CSS) */}
       {projectInput.network.kind === "graph" ? (
         <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-600">
+          <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-slate-600">
             <span className="font-semibold text-slate-800">
               Graph Pipe Segments ({projectInput.network.edges.length} edges)
             </span>
             <span>Exact NFPA 13 Table 28.2.3.1.1 fittings &amp; valve curves</span>
           </div>
-          <div className="max-h-80 overflow-x-auto overflow-y-auto rounded-md border border-slate-200">
+          <div className="max-h-96 overflow-x-auto overflow-y-auto rounded-md border border-slate-200">
             <table data-testid="graph-edge-table" className="min-w-full border-collapse text-xs">
               <thead className="sticky top-0 bg-slate-100 text-left text-slate-700">
                 <tr>
@@ -165,14 +192,18 @@ export function NetworkDagTableEditor() {
 
                   return (
                     <tr key={edge.id} className="align-middle">
-                      <td className="whitespace-nowrap px-2 py-1.5 font-medium text-slate-800">
+                      <td
+                        data-label="Segment"
+                        className="whitespace-nowrap px-2 py-1.5 font-medium text-slate-800"
+                      >
                         <div>{edge.id}</div>
                         <div className="text-[10px] text-slate-500">
                           {edge.group} ({edge.fromNodeId} → {edge.toNodeId})
                         </div>
                       </td>
-                      <td className="px-2 py-1.5">
+                      <td data-label="Size" className="px-2 py-1.5">
                         <select
+                          name={`edgeNominal-${edge.id}`}
                           aria-label={`Nominal size for ${edge.id}`}
                           data-testid={`select-edge-nominal-${edge.id}`}
                           value={edge.nominalIn}
@@ -188,8 +219,9 @@ export function NetworkDagTableEditor() {
                           ))}
                         </select>
                       </td>
-                      <td className="px-2 py-1.5">
+                      <td data-label="Material" className="px-2 py-1.5">
                         <select
+                          name={`edgeMaterial-${edge.id}`}
                           aria-label={`Material for ${edge.id}`}
                           data-testid={`select-edge-material-${edge.id}`}
                           value={edge.materialId}
@@ -205,8 +237,10 @@ export function NetworkDagTableEditor() {
                           ))}
                         </select>
                       </td>
-                      <td className="min-w-[96px] px-2 py-1.5">
+                      <td data-label={`Length (${lengthUnit})`} className="min-w-[96px] px-2 py-1.5">
                         <UnitNumericInput
+                          id={`edge-length-${edge.id}`}
+                          name={`edgeLength-${edge.id}`}
                           aria-label={`Length for ${edge.id}`}
                           data-testid={`input-edge-length-${edge.id}`}
                           valueUS={edge.lengthFt}
@@ -225,9 +259,10 @@ export function NetworkDagTableEditor() {
                           className="!px-2 !py-1 !text-xs"
                         />
                       </td>
-                      <td className="px-2 py-1.5 text-center">
+                      <td data-label="Lock" className="px-2 py-1.5 text-center">
                         <input
                           type="checkbox"
+                          name={`edgeLock-${edge.id}`}
                           aria-label={`Lock size for ${edge.id}`}
                           data-testid={`checkbox-edge-lock-${edge.id}`}
                           checked={edge.isSizeLocked}
@@ -235,7 +270,7 @@ export function NetworkDagTableEditor() {
                           className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                         />
                       </td>
-                      <td className="whitespace-nowrap px-2 py-1.5">
+                      <td data-label="Fittings" className="whitespace-nowrap px-2 py-1.5">
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
@@ -258,8 +293,9 @@ export function NetworkDagTableEditor() {
                           ) : null}
                         </div>
                       </td>
-                      <td className="px-2 py-1.5">
+                      <td data-label="Valve Curve" className="px-2 py-1.5">
                         <select
+                          name={`edgeValve-${edge.id}`}
                           aria-label={`Valve curve for ${edge.id}`}
                           data-testid={`select-edge-valve-${edge.id}`}
                           value={edge.valveCurveId ?? ""}

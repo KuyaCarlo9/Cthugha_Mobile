@@ -1,8 +1,11 @@
 import { SplitWorkspace } from "./features/workspace/SplitWorkspace";
 import { TopBar } from "./features/workspace/TopBar";
+import { useAFSSStore } from "./store/useAFSSStore";
 import "./styles/app.css";
 
 export function App() {
+  const positioningBanner = useAFSSStore((s) => s.lastResult.positioningBanner);
+
   return (
     <div
       style={{
@@ -34,8 +37,8 @@ export function App() {
           textAlign: "center",
         }}
       >
-        PRELIMINARY DESIGN &amp; FEASIBILITY — NOT FOR PERMIT SUBMITTAL · CTHUGHA AFSS Calculator Tier 1 ·
-        NFPA 13 (2022) / NFPA 20 (2022) / NFPA 22 (2023) / RA 9514 RIRR (2019)
+        {positioningBanner} · CTHUGHA AFSS Calculator v4.0 · NFPA 13 (2022) / NFPA 20 (2022) / NFPA 22 (2023)
+        / RA 9514 RIRR (2019)
       </footer>
     </div>
   );

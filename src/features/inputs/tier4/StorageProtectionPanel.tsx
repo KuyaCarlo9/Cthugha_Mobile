@@ -1,7 +1,7 @@
-import { ftToM, mToFt } from "../../../engine/units";
 import type { StorageProtectionConfig } from "../../../schema/afss.schema";
 import { useAFSSStore } from "../../../store/useAFSSStore";
 import { formatFlow, formatKFactor, formatPressure } from "../../outputs/formatters";
+import { UnitNumericInput } from "../UnitNumericInput";
 
 export function StorageProtectionPanel() {
   const projectInput = useAFSSStore((s) => s.projectInput);
@@ -10,6 +10,7 @@ export function StorageProtectionPanel() {
   const setStorageConfig = useAFSSStore((s) => s.setStorageConfig);
 
   const isSI = displayUnitSystem === "SI";
+  const lengthUnit = isSI ? "m" : "ft";
   const cfg: StorageProtectionConfig = projectInput.storageConfig ?? {
     enabled: false,
     protectionMode: "CMDA",
@@ -20,9 +21,6 @@ export function StorageProtectionPanel() {
   };
 
   const storageDemand = lastResult.payload?.storageDemand;
-
-  const toDispLen = (ft: number) => Number((isSI ? ftToM(ft) : ft).toFixed(2));
-  const fromDispLen = (val: number) => (isSI ? mToFt(val) : val);
 
   return (
     <div data-testid="tier4-panel-storage" className="space-y-3 text-xs text-slate-700">
@@ -111,53 +109,51 @@ export function StorageProtectionPanel() {
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         <div className="space-y-1">
           <label htmlFor="t4-storage-height" className="block font-medium text-slate-700">
-            Max Storage Height ({isSI ? "m" : "ft"}, max 40 ft / 12.2 m)
+            Max Storage Height ({lengthUnit}, max 40 ft / 12.2 m)
           </label>
-          <input
+          <UnitNumericInput
             id="t4-storage-height"
             data-testid="input-storage-height-ft"
-            type="number"
-            step="0.5"
-            min={isSI ? 3.7 : 12}
-            max={isSI ? 12.2 : 40}
+            valueUS={cfg.storageHeightFt}
+            unitCategory="LENGTH_FT"
+            displayUnitSystem={displayUnitSystem}
             disabled={!cfg.enabled}
-            value={toDispLen(cfg.storageHeightFt)}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              if (Number.isFinite(v) && v > 0) {
+            minUS={1}
+            maxUS={40}
+            unitBadge={lengthUnit}
+            onCommitUS={(val) => {
+              if (val !== undefined && val > 0) {
                 setStorageConfig({
                   ...cfg,
-                  storageHeightFt: Math.min(40, Math.max(1, fromDispLen(v))),
+                  storageHeightFt: Math.min(40, Math.max(1, val)),
                 });
               }
             }}
-            className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs disabled:bg-slate-100"
           />
         </div>
 
         <div className="space-y-1">
           <label htmlFor="t4-storage-ceiling" className="block font-medium text-slate-700">
-            Roof / Ceiling Height ({isSI ? "m" : "ft"}, max 45 ft / 13.7 m)
+            Roof / Ceiling Height ({lengthUnit}, max 45 ft / 13.7 m)
           </label>
-          <input
+          <UnitNumericInput
             id="t4-storage-ceiling"
             data-testid="input-storage-ceiling-ft"
-            type="number"
-            step="0.5"
-            min={isSI ? 4.0 : 13}
-            max={isSI ? 13.7 : 45}
+            valueUS={cfg.ceilingHeightFt}
+            unitCategory="LENGTH_FT"
+            displayUnitSystem={displayUnitSystem}
             disabled={!cfg.enabled}
-            value={toDispLen(cfg.ceilingHeightFt)}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              if (Number.isFinite(v) && v > 0) {
+            minUS={1}
+            maxUS={45}
+            unitBadge={lengthUnit}
+            onCommitUS={(val) => {
+              if (val !== undefined && val > 0) {
                 setStorageConfig({
                   ...cfg,
-                  ceilingHeightFt: Math.min(45, Math.max(1, fromDispLen(v))),
+                  ceilingHeightFt: Math.min(45, Math.max(1, val)),
                 });
               }
             }}
-            className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs disabled:bg-slate-100"
           />
         </div>
       </div>

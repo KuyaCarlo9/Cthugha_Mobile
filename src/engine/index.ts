@@ -251,6 +251,7 @@ function buildAssumptions(
   safetyMarginPsi: number,
   valveLosses?: TreeHydraulicsResult["valveLosses"],
   hydraulicSteps?: TreeHydraulicsResult["hydraulicSteps"],
+  storageDemand?: ReturnType<typeof evaluateHighPiledStorage>,
 ): AssumptionRecord[] {
   const hazSpec = getSafeHazardSpec(input.hazardClass);
   const assumptions: AssumptionRecord[] = [];
@@ -261,7 +262,10 @@ function buildAssumptions(
 
   // 1. Design Density
   const isDensityOverridden = input.designDensityGpmPerFt2Override !== undefined;
-  const densityVal = input.designDensityGpmPerFt2Override ?? hazSpec.designDensityGpmPerFt2;
+  const densityVal =
+    input.designDensityGpmPerFt2Override ??
+    storageDemand?.designDensityGpmPerFt2 ??
+    hazSpec.designDensityGpmPerFt2;
   assumptions.push({
     id: "DESIGN_DENSITY",
     kind: isDensityOverridden ? "USER_OVERRIDE" : "CODE_DEFAULT",
@@ -270,12 +274,15 @@ function buildAssumptions(
     unitCategory: "DENSITY_GPM_FT2",
     citationOrReason: isDensityOverridden
       ? `User override (${densityVal.toFixed(2)} gpm/ft² vs. NFPA 13 default ${hazSpec.designDensityGpmPerFt2.toFixed(2)} gpm/ft²)`
-      : `NFPA 13 (2022) ${hazSpec.citations.densityArea} (${hazSpec.label})`,
+      : storageDemand
+        ? `${storageDemand.citation} (${storageDemand.protectionMode})`
+        : `NFPA 13 (2022) ${hazSpec.citations.densityArea} (${hazSpec.label})`,
   });
 
   // 2. Base Design Area
   const isBaseAreaOverridden = input.baseDesignAreaFt2Override !== undefined;
-  const baseAreaVal = input.baseDesignAreaFt2Override ?? hazSpec.baseDesignAreaFt2;
+  const baseAreaVal =
+    input.baseDesignAreaFt2Override ?? storageDemand?.designAreaFt2 ?? hazSpec.baseDesignAreaFt2;
   assumptions.push({
     id: "BASE_DESIGN_AREA",
     kind: isBaseAreaOverridden ? "USER_OVERRIDE" : "CODE_DEFAULT",
@@ -284,7 +291,9 @@ function buildAssumptions(
     unitCategory: "AREA_FT2",
     citationOrReason: isBaseAreaOverridden
       ? `User override (${baseAreaVal} ft² vs. NFPA 13 default ${hazSpec.baseDesignAreaFt2} ft²)`
-      : `NFPA 13 (2022) ${hazSpec.citations.densityArea} (${hazSpec.label})`,
+      : storageDemand
+        ? `${storageDemand.citation} (${storageDemand.operatingHeadsN} heads)`
+        : `NFPA 13 (2022) ${hazSpec.citations.densityArea} (${hazSpec.label})`,
   });
 
   // 3. Sprinkler K-Factor
@@ -329,7 +338,11 @@ function buildAssumptions(
   const isHoseOverridden = input.totalHoseAllowanceGpmOverride !== undefined;
   const totalHoseVal =
     input.totalHoseAllowanceGpmOverride ??
-    (input.sprinklerCurveMode === "RESIDENTIAL" ? 100 : hazSpec.totalHoseAllowanceGpm);
+    (storageDemand
+      ? storageDemand.hoseAllowanceGpm
+      : input.sprinklerCurveMode === "RESIDENTIAL"
+        ? 100
+        : hazSpec.totalHoseAllowanceGpm);
   assumptions.push({
     id: "TOTAL_HOSE_ALLOWANCE",
     kind: isHoseOverridden ? "USER_OVERRIDE" : "CODE_DEFAULT",
@@ -338,14 +351,20 @@ function buildAssumptions(
     unitCategory: "FLOW_GPM",
     citationOrReason: isHoseOverridden
       ? `User override (${totalHoseVal} gpm vs. NFPA 13 default ${hazSpec.totalHoseAllowanceGpm} gpm)`
-      : `NFPA 13 (2022) ${hazSpec.citations.hoseAndDuration}`,
+      : storageDemand
+        ? storageDemand.citation
+        : `NFPA 13 (2022) ${hazSpec.citations.hoseAndDuration}`,
   });
 
   // 6. Water Supply Duration
   const isDurationOverridden = input.durationMinutesOverride !== undefined;
   const durationVal =
     input.durationMinutesOverride ??
-    (input.sprinklerCurveMode === "RESIDENTIAL" ? 30 : hazSpec.defaultDurationMinutes);
+    (storageDemand
+      ? storageDemand.durationMinutes
+      : input.sprinklerCurveMode === "RESIDENTIAL"
+        ? 30
+        : hazSpec.defaultDurationMinutes);
   assumptions.push({
     id: "WATER_SUPPLY_DURATION",
     kind: isDurationOverridden ? "USER_OVERRIDE" : "CODE_DEFAULT",
@@ -354,7 +373,9 @@ function buildAssumptions(
     unitCategory: "DURATION_MIN",
     citationOrReason: isDurationOverridden
       ? `User override (${durationVal} min vs. default upper bound ${hazSpec.defaultDurationMinutes} min)`
-      : `NFPA 13 (2022) ${hazSpec.citations.hoseAndDuration} & RA 9514 RIRR`,
+      : storageDemand
+        ? storageDemand.citation
+        : `NFPA 13 (2022) ${hazSpec.citations.hoseAndDuration} & RA 9514 RIRR`,
   });
 
   // 7. Fitting Equivalent-Length Multiplier (Heuristic / Override / Exact Table 28.2.3.1.1)
@@ -756,12 +777,14 @@ export function solve(rawInput: ProjectInput): AFSSResult {
   const hasWarn = allFlags.some((f) => f.severity === "WARN");
   const status: AFSSResult["status"] = hasBlock ? "BLOCK" : hasWarn ? "WARN" : "OK";
 
+  const storageDemand = evaluateHighPiledStorage(input);
   const assumptions = buildAssumptions(
     input,
     cFactorUsed,
     equipAndCurves.demand.safetyMarginPsi,
     hydraulics.valveLosses,
     hydraulics.hydraulicSteps,
+    storageDemand,
   );
   const citationsUsed = buildCitationsUsed(input, {
     hasCisternDimensions: equipAndCurves.cisternDimensions !== undefined,

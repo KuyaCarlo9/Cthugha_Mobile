@@ -212,6 +212,7 @@ describe("Tier 3 2.5D Canvas Components", () => {
   it("wires CanvasToolbar toggles, snap selector, underlay popover, reset graph, and back button", () => {
     render(React.createElement(CanvasToolbar));
 
+    fireEvent.click(screen.getByTestId("btn-canvas-view-options"));
     fireEvent.change(screen.getByTestId("select-canvas-snap"), { target: { value: "FINE" } });
     expect(useAFSSStore.getState().canvasSnapMode).toBe("FINE");
 
@@ -242,6 +243,7 @@ describe("Tier 3 2.5D Canvas Components", () => {
     expect(useAFSSStore.getState().canvasUnderlay).toBeNull();
 
     fireEvent.click(screen.getByTestId("btn-canvas-reset-graph"));
+    fireEvent.click(screen.getByTestId("btn-confirm-reset-graph"));
     expect(useAFSSStore.getState().workspaceMode).toBe("CANVAS_25D");
 
     fireEvent.click(screen.getByTestId("btn-back-to-form"));
@@ -294,6 +296,7 @@ describe("Tier 3 2.5D Canvas Components", () => {
     expect(edgeAfter.isSizeLocked).toBe(true);
 
     // Edit Room Boundary #1 ceiling height to 10 m (> 9.14 m CMDA limit) and verify live red-flag list updates
+    fireEvent.click(screen.getByTestId("inspector-tab-room"));
     const ceilingInput = screen.getByTestId("inspector-boundary-ceiling");
     fireEvent.focus(ceilingInput);
     fireEvent.change(ceilingInput, { target: { value: "10" } });
@@ -303,5 +306,52 @@ describe("Tier 3 2.5D Canvas Components", () => {
     expect(screen.getByTestId("canvas-red-flag-list")).toHaveTextContent(
       "SPATIAL_CEILING_HEIGHT_EXCEEDS_CMDA",
     );
+  });
+
+  it("pushes Undo snapshot on Delete Node / Delete Edge and restores via Undo button or Ctrl+Z", () => {
+    render(
+      React.createElement(
+        "div",
+        null,
+        React.createElement(LayoutCanvas25D),
+        React.createElement(CanvasInspector),
+      ),
+    );
+
+    const netBefore = useAFSSStore.getState().projectInput.network;
+    if (netBefore.kind !== "graph") throw new Error("Expected graph");
+    const edgeCountBefore = netBefore.edges.length;
+    const nodeCountBefore = netBefore.nodes.length;
+
+    const sprinkler = netBefore.nodes.find((n) => n.kind === "SPRINKLER")!;
+    act(() => {
+      useAFSSStore.getState().setSelectedCanvasNodeId(sprinkler.id);
+    });
+    fireEvent.click(screen.getByTestId("btn-delete-node"));
+    const afterNodeDelete = useAFSSStore.getState().projectInput.network;
+    if (afterNodeDelete.kind !== "graph") throw new Error("Expected graph");
+    expect(afterNodeDelete.nodes.length).toBeLessThan(nodeCountBefore);
+    expect(screen.getByTestId("canvas-undo-toast")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("btn-canvas-undo"));
+    const restoredAfterClick = useAFSSStore.getState().projectInput.network;
+    if (restoredAfterClick.kind !== "graph") throw new Error("Expected graph");
+    expect(restoredAfterClick.nodes.length).toBe(nodeCountBefore);
+    expect(restoredAfterClick.edges.length).toBe(edgeCountBefore);
+
+    // Delete edge and restore via Ctrl+Z
+    const firstEdge = restoredAfterClick.edges[0];
+    act(() => {
+      useAFSSStore.getState().setSelectedCanvasEdgeId(firstEdge.id);
+    });
+    fireEvent.click(screen.getByTestId("btn-delete-edge"));
+    const afterEdgeDelete = useAFSSStore.getState().projectInput.network;
+    if (afterEdgeDelete.kind !== "graph") throw new Error("Expected graph");
+    expect(afterEdgeDelete.edges.length).toBe(edgeCountBefore - 1);
+
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    const restoredAfterCtrlZ = useAFSSStore.getState().projectInput.network;
+    if (restoredAfterCtrlZ.kind !== "graph") throw new Error("Expected graph");
+    expect(restoredAfterCtrlZ.edges.length).toBe(edgeCountBefore);
   });
 });

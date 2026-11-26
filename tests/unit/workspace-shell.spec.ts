@@ -62,6 +62,14 @@ describe("Workspace Shell Components (TopBar, SplitWorkspace, App)", () => {
     expect(screen.getByTestId("btn-export-json")).toBeInTheDocument();
     expect(screen.getByTestId("input-import-json")).toBeInTheDocument();
     expect(screen.getByTestId("btn-export-pdf")).toBeInTheDocument();
+
+    // Switching to municipal mode without required test pressures disables exports cleanly
+    act(() => {
+      useAFSSStore.getState().setSupplyMode("MUNICIPAL");
+    });
+    expect(useAFSSStore.getState().inputReadiness).toBe("AWAITING_REQUIRED_INPUT");
+    expect(screen.getByTestId("btn-export-json")).toBeDisabled();
+    expect(screen.getByTestId("btn-export-pdf")).toBeDisabled();
   });
 
   it("renders desktop 38%/62% SplitWorkspace when viewport width >= 900px and mobile two-tab + sticky bar when < 900px", () => {

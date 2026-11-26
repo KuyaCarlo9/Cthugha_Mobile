@@ -177,12 +177,14 @@ export function LayoutCanvas25D() {
   const canvasShowPipeLabels = useAFSSStore((s) => s.canvasShowPipeLabels);
   const canvasShowSpatialFlags = useAFSSStore((s) => s.canvasShowSpatialFlags);
   const canvasUnderlay = useAFSSStore((s) => s.canvasUnderlay);
+  const graphUndoStack = useAFSSStore((s) => s.graphUndoStack);
 
   const moveCanvasNode = useAFSSStore((s) => s.moveCanvasNode);
   const addCanvasNode = useAFSSStore((s) => s.addCanvasNode);
   const addCanvasEdge = useAFSSStore((s) => s.addCanvasEdge);
   const setSelectedCanvasNodeId = useAFSSStore((s) => s.setSelectedCanvasNodeId);
   const setSelectedCanvasEdgeId = useAFSSStore((s) => s.setSelectedCanvasEdgeId);
+  const undoCanvasGraphChange = useAFSSStore((s) => s.undoCanvasGraphChange);
 
   const graphNetwork = projectInput.network.kind === "graph" ? projectInput.network : null;
   const isGraph = graphNetwork !== null;
@@ -210,20 +212,10 @@ export function LayoutCanvas25D() {
     heightPx: number;
   } | null>(null);
 
-  useEffect(() => {
-    if (!hasUserCamera) {
-      setViewBox(sceneBounds);
-    }
-  }, [sceneBounds, hasUserCamera]);
+  const activePendingPipeFromId = canvasTool === "DRAW_PIPE" ? pendingPipeFromId : null;
 
   useEffect(() => {
-    if (canvasTool !== "DRAW_PIPE") {
-      setPendingPipeFromId(null);
-    }
-  }, [canvasTool]);
-
-  useEffect(() => {
-    if (!pendingPipeFromId) return;
+    if (!activePendingPipeFromId) return;
     const handleEsc = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") {
         setPendingPipeFromId(null);
@@ -231,7 +223,24 @@ export function LayoutCanvas25D() {
     };
     window.addEventListener("keydown", handleEsc);
     return () => window.removeEventListener("keydown", handleEsc);
-  }, [pendingPipeFromId]);
+  }, [activePendingPipeFromId]);
+
+  useEffect(() => {
+    const handleUndoKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== "z") return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+      if (useAFSSStore.getState().graphUndoStack.length > 0) {
+        e.preventDefault();
+        undoCanvasGraphChange();
+      }
+    };
+    window.addEventListener("keydown", handleUndoKeyDown);
+    return () => window.removeEventListener("keydown", handleUndoKeyDown);
+  }, [undoCanvasGraphChange]);
 
   const activeViewBox = hasUserCamera ? viewBox : sceneBounds;
   const snapStepFt = getSnapStepFt(displayUnitSystem, canvasSnapMode);
@@ -376,6 +385,7 @@ export function LayoutCanvas25D() {
     if (canvasTool === "SELECT") {
       setSelectedCanvasNodeId(null);
       setSelectedCanvasEdgeId(null);
+      e.currentTarget.setPointerCapture?.(e.pointerId);
       setDragState({
         mode: "PAN",
         panStartClient: { x: e.clientX, y: e.clientY },
@@ -391,6 +401,10 @@ export function LayoutCanvas25D() {
     setPointerWorld(world);
 
     if (!dragState) return;
+    if ((e.buttons & 1) === 0) {
+      setDragState(null);
+      return;
+    }
 
     if (dragState.mode === "NODE" && dragState.nodeId) {
       const nextX = snapCoordFt(world.xFt, snapStepFt);
@@ -430,11 +444,11 @@ export function LayoutCanvas25D() {
   const handleNodePointerDown = (e: ReactPointerEvent<SVGGElement>, node: GraphNode) => {
     e.stopPropagation();
     if (canvasTool === "DRAW_PIPE") {
-      if (!pendingPipeFromId) {
+      if (!activePendingPipeFromId) {
         setPendingPipeFromId(node.id);
         setSelectedCanvasNodeId(node.id);
-      } else if (pendingPipeFromId !== node.id) {
-        addCanvasEdge(pendingPipeFromId, node.id);
+      } else if (activePendingPipeFromId !== node.id) {
+        addCanvasEdge(activePendingPipeFromId, node.id);
         setPendingPipeFromId(null);
       } else {
         setPendingPipeFromId(null);
@@ -445,6 +459,7 @@ export function LayoutCanvas25D() {
     if (canvasTool === "SELECT") {
       setSelectedCanvasNodeId(node.id);
       setSelectedCanvasEdgeId(null);
+      e.currentTarget.setPointerCapture?.(e.pointerId);
       setDragState({ mode: "NODE", nodeId: node.id });
     }
   };
@@ -462,11 +477,11 @@ export function LayoutCanvas25D() {
       e.preventDefault();
       e.stopPropagation();
       if (canvasTool === "DRAW_PIPE") {
-        if (!pendingPipeFromId) {
+        if (!activePendingPipeFromId) {
           setPendingPipeFromId(node.id);
           setSelectedCanvasNodeId(node.id);
-        } else if (pendingPipeFromId !== node.id) {
-          addCanvasEdge(pendingPipeFromId, node.id);
+        } else if (activePendingPipeFromId !== node.id) {
+          addCanvasEdge(activePendingPipeFromId, node.id);
           setPendingPipeFromId(null);
         } else {
           setPendingPipeFromId(null);
@@ -529,7 +544,7 @@ export function LayoutCanvas25D() {
     );
   }
 
-  const pendingFromNode = pendingPipeFromId ? nodeMap.get(pendingPipeFromId) : undefined;
+  const pendingFromNode = activePendingPipeFromId ? nodeMap.get(activePendingPipeFromId) : undefined;
   const underlayWidthPx =
     canvasUnderlay && underlayNaturalSize?.dataUrl === canvasUnderlay.dataUrl
       ? underlayNaturalSize.widthPx
@@ -625,6 +640,48 @@ export function LayoutCanvas25D() {
           Fit View
         </button>
       </div>
+
+      {/* Floating Canvas Undo Toast (Top-left when deletions can be undone) */}
+      {graphUndoStack.length > 0 ? (
+        <output
+          data-testid="canvas-undo-toast"
+          style={{
+            position: "absolute",
+            top: "10px",
+            left: "10px",
+            zIndex: 15,
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            backgroundColor: "#0f172a",
+            color: "#f8fafc",
+            border: "1px solid #334155",
+            borderRadius: "8px",
+            padding: "6px 10px",
+            fontSize: "12px",
+            boxShadow: "0 4px 12px rgba(15, 23, 42, 0.2)",
+          }}
+        >
+          <span>Deleted graph item</span>
+          <button
+            type="button"
+            data-testid="btn-canvas-undo"
+            onClick={undoCanvasGraphChange}
+            style={{
+              padding: "3px 8px",
+              borderRadius: "5px",
+              border: "1px solid #38bdf8",
+              backgroundColor: "#e0f2fe",
+              color: "#0c4a6e",
+              fontWeight: 700,
+              fontSize: "11px",
+              cursor: "pointer",
+            }}
+          >
+            Undo (Ctrl+Z)
+          </button>
+        </output>
+      ) : null}
 
       {/* Bottom-left coordinate & pipe-draw helper pill */}
       <div
@@ -838,71 +895,87 @@ export function LayoutCanvas25D() {
             : "";
 
           return (
-            <g
-              key={edge.id}
-              data-testid={`canvas-edge-${edge.id}`}
-              onClick={(e) => handleEdgeClick(e, edge)}
-              style={{ cursor: "pointer" }}
-            >
-              {/* Selection halo */}
-              {isSelected ? (
+            <g key={edge.id}>
+              <g
+                data-testid={`canvas-edge-${edge.id}`}
+                tabIndex={0}
+                // biome-ignore lint/a11y/useSemanticElements: Interactive SVG <g> pipe segment requires role="button" + tabIndex for keyboard selection
+                role="button"
+                aria-label={`Pipe ${edge.id}: ${edge.fromNodeId} to ${edge.toNodeId}, ${edge.nominalIn} in`}
+                aria-pressed={isSelected}
+                onClick={(e) => handleEdgeClick(e, edge)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setSelectedCanvasEdgeId(edge.id);
+                    setSelectedCanvasNodeId(null);
+                  }
+                }}
+                style={{ cursor: "pointer", outline: "none" }}
+              >
+                {/* Selection halo */}
+                {isSelected ? (
+                  <line
+                    x1={from.xFt}
+                    y1={from.yFt}
+                    x2={to.xFt}
+                    y2={to.yFt}
+                    stroke="#f59e0b"
+                    strokeWidth={0.62 * scaleUnit}
+                    strokeLinecap="round"
+                    opacity={0.75}
+                  />
+                ) : null}
+
+                {/* Color-coded pipe stroke */}
                 <line
                   x1={from.xFt}
                   y1={from.yFt}
                   x2={to.xFt}
                   y2={to.yFt}
-                  stroke="#f59e0b"
-                  strokeWidth={0.62 * scaleUnit}
+                  stroke={strokeColor}
+                  strokeWidth={
+                    (edge.group === "RISER" || edge.group === "FEED_MAIN" ? 0.34 : 0.24) * scaleUnit
+                  }
                   strokeLinecap="round"
-                  opacity={0.75}
                 />
-              ) : null}
 
-              {/* Color-coded pipe stroke */}
-              <line
-                x1={from.xFt}
-                y1={from.yFt}
-                x2={to.xFt}
-                y2={to.yFt}
-                stroke={strokeColor}
-                strokeWidth={(edge.group === "RISER" || edge.group === "FEED_MAIN" ? 0.34 : 0.24) * scaleUnit}
-                strokeLinecap="round"
-              />
+                {/* Generous transparent hit target */}
+                <line
+                  x1={from.xFt}
+                  y1={from.yFt}
+                  x2={to.xFt}
+                  y2={to.yFt}
+                  stroke="transparent"
+                  strokeWidth={1.8}
+                  strokeLinecap="round"
+                />
 
-              {/* Generous transparent hit target */}
-              <line
-                x1={from.xFt}
-                y1={from.yFt}
-                x2={to.xFt}
-                y2={to.yFt}
-                stroke="transparent"
-                strokeWidth={1.8}
-                strokeLinecap="round"
-              />
-
-              {/* Directional Flow Arrow pointing downstream */}
-              {canvasShowFlowArrows && len2D > 0.2 ? (
-                <>
-                  <line
-                    x1={from.xFt + dx * 0.44}
-                    y1={from.yFt + dy * 0.44}
-                    x2={from.xFt + dx * 0.56}
-                    y2={from.yFt + dy * 0.56}
-                    stroke="#0369a1"
-                    strokeWidth={0.12 * scaleUnit}
-                    markerEnd="url(#afss-flow-arrow-head)"
-                    style={{ pointerEvents: "none" }}
-                  />
-                  <polygon
-                    data-testid={`canvas-flow-arrow-${edge.id}`}
-                    points={`${arrowTipX},${arrowTipY} ${arrowBaseX + perpX},${arrowBaseY + perpY} ${arrowBaseX - perpX},${arrowBaseY - perpY}`}
-                    fill={strokeColor}
-                    stroke="#ffffff"
-                    strokeWidth={0.05 * scaleUnit}
-                    style={{ pointerEvents: "none" }}
-                  />
-                </>
-              ) : null}
+                {/* Directional Flow Arrow pointing downstream */}
+                {canvasShowFlowArrows && len2D > 0.2 ? (
+                  <>
+                    <line
+                      x1={from.xFt + dx * 0.44}
+                      y1={from.yFt + dy * 0.44}
+                      x2={from.xFt + dx * 0.56}
+                      y2={from.yFt + dy * 0.56}
+                      stroke="#0369a1"
+                      strokeWidth={0.12 * scaleUnit}
+                      markerEnd="url(#afss-flow-arrow-head)"
+                      style={{ pointerEvents: "none" }}
+                    />
+                    <polygon
+                      data-testid={`canvas-flow-arrow-${edge.id}`}
+                      points={`${arrowTipX},${arrowTipY} ${arrowBaseX + perpX},${arrowBaseY + perpY} ${arrowBaseX - perpX},${arrowBaseY - perpY}`}
+                      fill={strokeColor}
+                      stroke="#ffffff"
+                      strokeWidth={0.05 * scaleUnit}
+                      style={{ pointerEvents: "none" }}
+                    />
+                  </>
+                ) : null}
+              </g>
 
               {/* Live on-canvas Pipe Diameter Label */}
               {canvasShowPipeLabels ? (
@@ -1001,7 +1074,7 @@ export function LayoutCanvas25D() {
 
         {/* Graph Nodes */}
         {nodes.map((node) => {
-          const isSelected = selectedCanvasNodeId === node.id || pendingPipeFromId === node.id;
+          const isSelected = selectedCanvasNodeId === node.id || activePendingPipeFromId === node.id;
           const stroke = isSelected ? "#f59e0b" : "#0f172a";
           const r = 0.68 * scaleUnit;
           const pumpLabel =

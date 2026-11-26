@@ -102,6 +102,7 @@ export interface AFSSStoreState {
   activeTier4Tab: Tier4Tab;
   savedProjects: SavedProjectRecord[];
   activeSavedProjectId: string | null;
+  graphUndoStack: Array<{ nodes: GraphNode[]; edges: GraphEdge[]; boundaries?: RoomPolygon[] }>;
   lastIdealizedExtent: IdealizedExtent;
   isRirrModalOpen: boolean;
   overrideCount: number;
@@ -239,6 +240,7 @@ export interface AFSSStoreState {
   setPermitSubmittal: (patch: Partial<PermitSubmittalConfig> | undefined) => void;
   seedGriddedNetwork: () => void;
   applyPermitReadyPreset: () => void;
+  undoCanvasGraphChange: () => boolean;
   refreshSavedProjects: () => Promise<SavedProjectRecord[]>;
   saveCurrentToLibrary: (title?: string, overwriteId?: string) => Promise<SavedProjectRecord>;
   loadSavedProject: (id: string) => Promise<boolean>;
@@ -673,7 +675,12 @@ function buildDerivedUpdate(
   const { inputReadiness, missingFields } = computeReadiness(nextInput, nextMunicipalDraft);
   const parsed = ProjectInputSchema.safeParse(nextInput);
 
-  let nextResult = prevState.lastResult;
+  let nextResult: AFSSResult = {
+    ...prevState.lastResult,
+    status: "BLOCK",
+    positioningBanner: "PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL",
+    payload: null,
+  };
   if (parsed.success) {
     nextResult = solve(parsed.data);
   }
@@ -883,6 +890,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           activeTier2Tab: "NETWORK",
           isTier4DrawerOpen: false,
           activeTier4Tab: "GRIDDED",
+          graphUndoStack: [],
           lastIdealizedExtent: extractIdealizedExtent(defaultInput),
           isRirrModalOpen: false,
           workspaceMode: "FORM_AND_VERDICT",
@@ -931,6 +939,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
     activeTier4Tab: "GRIDDED",
     savedProjects: [],
     activeSavedProjectId: null,
+    graphUndoStack: [],
     lastIdealizedExtent: initial.lastIdealizedExtent,
     isRirrModalOpen: false,
     overrideCount: initial.overrideCount,
@@ -2190,6 +2199,13 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         if (remainingNodes.length < 2 || remainingEdges.length < 1) {
           return { projectInput: state.projectInput };
         }
+        const undoSnapshot = {
+          nodes: structuredClone(state.projectInput.network.nodes),
+          edges: structuredClone(state.projectInput.network.edges),
+          ...(state.projectInput.network.boundaries
+            ? { boundaries: structuredClone(state.projectInput.network.boundaries) }
+            : {}),
+        };
         return {
           projectInput: {
             ...state.projectInput,
@@ -2202,6 +2218,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           },
           extra: {
             selectedCanvasNodeId: state.selectedCanvasNodeId === nodeId ? null : state.selectedCanvasNodeId,
+            graphUndoStack: [...state.graphUndoStack.slice(-14), undoSnapshot],
           },
         };
       }),
@@ -2264,6 +2281,13 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         if (state.projectInput.network.edges.length <= 1) {
           return { projectInput: state.projectInput };
         }
+        const undoSnapshot = {
+          nodes: structuredClone(state.projectInput.network.nodes),
+          edges: structuredClone(state.projectInput.network.edges),
+          ...(state.projectInput.network.boundaries
+            ? { boundaries: structuredClone(state.projectInput.network.boundaries) }
+            : {}),
+        };
         return {
           projectInput: {
             ...state.projectInput,
@@ -2275,6 +2299,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           },
           extra: {
             selectedCanvasEdgeId: state.selectedCanvasEdgeId === edgeId ? null : state.selectedCanvasEdgeId,
+            graphUndoStack: [...state.graphUndoStack.slice(-14), undoSnapshot],
           },
         };
       }),
@@ -2554,37 +2579,113 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         };
       }),
     applyPermitReadyPreset: () => {
-      get().seedGriddedNetwork();
+      applyInputUpdate((state) => {
+        const kFac = state.projectInput.kFactor;
+        const mat = state.projectInput.pipeMaterialId;
+        const nodes: GraphNode[] = [
+          { id: "M_A1", kind: "SPRINKLER", xFt: 0, yFt: 0, zFt: 15, kFactor: kFac },
+          { id: "H_1_1", kind: "SPRINKLER", xFt: 12, yFt: 0, zFt: 15, kFactor: kFac },
+          { id: "H_1_2", kind: "SPRINKLER", xFt: 24, yFt: 0, zFt: 15, kFactor: kFac },
+          { id: "M_B1", kind: "SPRINKLER", xFt: 36, yFt: 0, zFt: 15, kFactor: kFac },
+          { id: "M_A2", kind: "SPRINKLER", xFt: 0, yFt: 12, zFt: 15, kFactor: kFac },
+          { id: "H_2_1", kind: "SPRINKLER", xFt: 12, yFt: 12, zFt: 15, kFactor: kFac },
+          { id: "H_2_2", kind: "SPRINKLER", xFt: 24, yFt: 12, zFt: 15, kFactor: kFac },
+          { id: "M_B2", kind: "SPRINKLER", xFt: 36, yFt: 12, zFt: 15, kFactor: kFac },
+          { id: "R_TOP", kind: "RISER_TOP", xFt: -20, yFt: 0, zFt: 15 },
+          { id: "R_BASE", kind: "RISER_BASE", xFt: -20, yFt: 0, zFt: 0 },
+        ];
+        const mkEdge = (
+          id: string,
+          group: GraphEdge["group"],
+          fromNodeId: string,
+          toNodeId: string,
+          lengthFt: number,
+          nominalIn: NominalPipeSize,
+        ): GraphEdge => ({
+          id,
+          group,
+          fromNodeId,
+          toNodeId,
+          lengthFt,
+          nominalIn,
+          materialId: mat,
+          isSizeLocked: false,
+          autoDetectFittings: true,
+          use3DGeometryLength: true,
+          fittings: [],
+        });
+        const edges: GraphEdge[] = [
+          mkEdge("E_B1_1", "BRANCH", "M_A1", "H_1_1", 12, "1-1/2"),
+          mkEdge("E_B1_2", "BRANCH", "H_1_1", "H_1_2", 12, "1-1/2"),
+          mkEdge("E_B1_3", "BRANCH", "H_1_2", "M_B1", 12, "1-1/2"),
+          mkEdge("E_B2_1", "BRANCH", "M_A2", "H_2_1", 12, "1-1/2"),
+          mkEdge("E_B2_2", "BRANCH", "H_2_1", "H_2_2", 12, "1-1/2"),
+          mkEdge("E_B2_3", "BRANCH", "H_2_2", "M_B2", 12, "1-1/2"),
+          mkEdge("E_CMA_1", "CROSS_MAIN", "M_A1", "M_A2", 12, "3"),
+          mkEdge("E_CMB_1", "CROSS_MAIN", "M_B1", "M_B2", 12, "2-1/2"),
+          mkEdge("E_FM_1", "FEED_MAIN", "R_TOP", "M_A1", 20, "4"),
+          mkEdge("E_LOOP_TIE", "CROSS_MAIN", "R_TOP", "M_A2", 23.3238, "3"),
+          mkEdge("E_RISER_1", "RISER", "R_TOP", "R_BASE", 15, "4"),
+        ];
+        const boundaries: RoomPolygon[] = [
+          {
+            id: "ROOM_GRID",
+            label: "Gridded Warehouse Bay",
+            ceilingHeightFt: 15,
+            verticesFt: [
+              { xFt: -5, yFt: -5 },
+              { xFt: 41, yFt: -5 },
+              { xFt: 41, yFt: 17 },
+              { xFt: -5, yFt: 17 },
+            ],
+          },
+        ];
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            hazardClass: "OH1",
+            systemType: "wet",
+            isQuickResponse: false,
+            isSlopedCeilingOver2In12: false,
+            layout: "gridded",
+            frictionModel: "hazen-williams",
+            network: { kind: "graph", nodes, edges, boundaries },
+            riserValveIds:
+              state.projectInput.riserValveIds && state.projectInput.riserValveIds.length > 0
+                ? state.projectInput.riserValveIds
+                : ["WET_ALARM_CHECK", "OSY_GATE_CV"],
+            supply: {
+              mode: "PUMP_AND_TANK",
+              minSuctionPressurePsi: 0,
+              allowableLeakageGalPer10Min: 10,
+            },
+          },
+        };
+      });
+    },
+    undoCanvasGraphChange: () => {
+      const stack = get().graphUndoStack;
+      if (stack.length === 0) {
+        return false;
+      }
+      const snapshot = stack[stack.length - 1];
       applyInputUpdate((state) => ({
         projectInput: {
           ...state.projectInput,
           schemaVersion: CURRENT_SCHEMA_VERSION,
-          hazardClass: "OH1",
-          systemType: "wet",
-          isQuickResponse: false,
-          isSlopedCeilingOver2In12: false,
-          layout: "gridded",
-          frictionModel: "hazen-williams",
-          riserValveIds:
-            state.projectInput.riserValveIds && state.projectInput.riserValveIds.length > 0
-              ? state.projectInput.riserValveIds
-              : ["WET_ALARM_CHECK", "OSY_GATE_CV"],
-          supply: {
-            mode: "PUMP_AND_TANK",
-            minSuctionPressurePsi: 0,
-            allowableLeakageGalPer10Min: 10,
-          },
-          projectMeta: {
-            ...state.projectInput.projectMeta,
-            preparedByPme: state.projectInput.projectMeta.preparedByPme.trim() || "Engr. Clara Reyes, PME",
-            prcLicenseNo: state.projectInput.projectMeta.prcLicenseNo.trim() || "0044556",
-          },
-          permitSubmittal: {
-            ra9514ClausesVerifiedByPme: true,
-            pmeAttestationDateIso: new Date().toISOString().slice(0, 10),
+          network: {
+            kind: "graph",
+            nodes: snapshot.nodes,
+            edges: snapshot.edges,
+            ...(snapshot.boundaries ? { boundaries: snapshot.boundaries } : {}),
           },
         },
+        extra: {
+          graphUndoStack: state.graphUndoStack.slice(0, -1),
+        },
       }));
+      return true;
     },
     refreshSavedProjects: async () => {
       const list = await defaultProjectLibrary.listProjects();

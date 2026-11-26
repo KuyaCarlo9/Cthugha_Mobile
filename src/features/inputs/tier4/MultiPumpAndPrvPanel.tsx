@@ -74,7 +74,9 @@ export function MultiPumpAndPrvPanel() {
             </label>
             <select
               id="t4-driver-type"
+              name="t4DriverType"
               data-testid="select-driver-type"
+              disabled={!mp.enabled}
               value={mp.driverType}
               onChange={(e) =>
                 setMultiPumpConfig({
@@ -82,7 +84,7 @@ export function MultiPumpAndPrvPanel() {
                   driverType: e.target.value as "ELECTRIC" | "DIESEL",
                 })
               }
-              className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-xs"
+              className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-xs disabled:bg-slate-100"
             >
               <option value="ELECTRIC">Electric Motor (460V, NEC Art. 695)</option>
               <option value="DIESEL">Diesel Engine + UL-142 Fuel Tank</option>

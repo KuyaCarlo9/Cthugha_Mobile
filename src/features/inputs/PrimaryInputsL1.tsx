@@ -46,6 +46,7 @@ export function PrimaryInputsL1() {
     projectInput.isQuickResponse &&
     isQrEligibleCombination(projectInput.systemType, projectInput.hazardClass);
 
+  const isGraphMode = projectInput.network.kind === "graph";
   const elevFt =
     projectInput.network.kind === "idealized-tree" ? projectInput.network.highestSprinklerElevFt : 0;
   const mainRunFt = projectInput.network.kind === "idealized-tree" ? projectInput.network.mainRunFt : 180;
@@ -230,15 +231,21 @@ export function PrimaryInputsL1() {
 
         {/* Control 5: Highest Sprinkler Elevation */}
         <div data-testid="l1-control-5" className="space-y-1.5">
-          <label htmlFor="l1-elevation" className="block text-sm font-medium text-slate-800">
-            Highest Sprinkler Elevation ({lengthUnit})
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="l1-elevation" className="block text-sm font-medium text-slate-800">
+              Highest Sprinkler Elevation ({lengthUnit})
+            </label>
+            {isGraphMode ? (
+              <span className="text-[11px] font-medium text-slate-500">Managed by Graph / 2.5D Z</span>
+            ) : null}
+          </div>
           <UnitNumericInput
             id="l1-elevation"
             data-testid="input-elevation"
             valueUS={elevFt}
             unitCategory="LENGTH_FT"
             displayUnitSystem={displayUnitSystem}
+            disabled={isGraphMode}
             onCommitUS={(val) => {
               if (val !== undefined) setHighestSprinklerElevFt(val);
             }}
@@ -250,15 +257,21 @@ export function PrimaryInputsL1() {
 
         {/* Control 6: Riser-to-Remote-Area Main Run */}
         <div data-testid="l1-control-6" className="space-y-1.5">
-          <label htmlFor="l1-main-run" className="block text-sm font-medium text-slate-800">
-            Riser-to-Remote-Area Main Run ({lengthUnit})
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="l1-main-run" className="block text-sm font-medium text-slate-800">
+              Riser-to-Remote-Area Main Run ({lengthUnit})
+            </label>
+            {isGraphMode ? (
+              <span className="text-[11px] font-medium text-slate-500">Managed by Graph Edges</span>
+            ) : null}
+          </div>
           <UnitNumericInput
             id="l1-main-run"
             data-testid="input-main-run"
             valueUS={mainRunFt}
             unitCategory="LENGTH_FT"
             displayUnitSystem={displayUnitSystem}
+            disabled={isGraphMode}
             onCommitUS={(val) => {
               if (val !== undefined) setMainRunFt(val);
             }}

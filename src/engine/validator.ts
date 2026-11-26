@@ -106,6 +106,17 @@ export function validatePreSolve(input: ProjectInput): GuardrailFlag[] {
   );
   if (storageEnabled) {
     const maxStorageCeil = nfpa13Data.storageRules.maxStorageCeilingHeightFt;
+    if (input.storageConfig && input.storageConfig.storageHeightFt >= input.storageConfig.ceilingHeightFt) {
+      flags.push({
+        code: "BLOCK_STORAGE_EXCEEDS_CEILING",
+        severity: "BLOCK",
+        title: "Storage Height Must Be Strictly Less Than Ceiling Height",
+        message: `Entered storage height (${input.storageConfig.storageHeightFt.toFixed(1)} ft) meets or exceeds ceiling height (${input.storageConfig.ceilingHeightFt.toFixed(1)} ft).`,
+        citation: "NFPA 13 (2022) Chapters 20–23 (Deflector Clearance)",
+        remediation:
+          "Increase roof/ceiling height above the top of storage or reduce high-piled storage height.",
+      });
+    }
     if (effectiveCeilingFt > maxStorageCeil) {
       flags.push({
         code: "BLOCK_STORAGE_CEILING_OVER_45FT",
@@ -707,16 +718,16 @@ export function validatePostSolve(
   // 11. Manual Code Overrides (Density, Base Area, Total Hose, Duration, C-Factor)
   const overriddenFields: string[] = [];
   if (input.designDensityGpmPerFt2Override !== undefined) {
-    overriddenFields.push(`Design Density (${input.designDensityGpmPerFt2Override} gpm/ft²)`);
+    overriddenFields.push(`Design Density (${input.designDensityGpmPerFt2Override.toFixed(2)} gpm/ft²)`);
   }
   if (input.baseDesignAreaFt2Override !== undefined) {
-    overriddenFields.push(`Base Design Area (${input.baseDesignAreaFt2Override} ft²)`);
+    overriddenFields.push(`Base Design Area (${input.baseDesignAreaFt2Override.toFixed(0)} ft²)`);
   }
   if (input.totalHoseAllowanceGpmOverride !== undefined) {
-    overriddenFields.push(`Total Hose Allowance (${input.totalHoseAllowanceGpmOverride} gpm)`);
+    overriddenFields.push(`Total Hose Allowance (${input.totalHoseAllowanceGpmOverride.toFixed(0)} gpm)`);
   }
   if (input.durationMinutesOverride !== undefined) {
-    overriddenFields.push(`Water Supply Duration (${input.durationMinutesOverride} min)`);
+    overriddenFields.push(`Water Supply Duration (${input.durationMinutesOverride.toFixed(0)} min)`);
   }
   if (input.cFactorOverride !== undefined) {
     overriddenFields.push(`Hazen-Williams C-Factor (C=${input.cFactorOverride})`);

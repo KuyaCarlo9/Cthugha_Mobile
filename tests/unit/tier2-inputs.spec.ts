@@ -114,6 +114,7 @@ describe("Tier 1 L2 Fixes & Tier 2 Modules Drawer UI (GM-30 .. GM-36)", () => {
     expect(step?.fittingLengthSource).toBe("EXACT_TABLE");
 
     fireEvent.click(screen.getByTestId("btn-reset-idealized"));
+    fireEvent.click(screen.getByTestId("btn-confirm-reset-idealized"));
     expect(useAFSSStore.getState().projectInput.network.kind).toBe("idealized-tree");
   });
 

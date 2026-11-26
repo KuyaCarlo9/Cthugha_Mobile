@@ -5,9 +5,9 @@
 
 ---
 
-## 0. Decision Ledger (`GM-01` .. `GM-48`), Source Transcript Errata (`ERR-01` .. `ERR-06`) & Audit Log
+## 0. Decision Ledger (`GM-01` .. `GM-49`), Source Transcript Errata (`ERR-01` .. `ERR-06`) & Audit Log
 
-### 0.1 Decision Ledger (`GM-01` .. `GM-48`)
+### 0.1 Decision Ledger (`GM-01` .. `GM-49`)
 
 | ID | Topic | Locked Decision |
 | :--- | :--- | :--- |
@@ -59,6 +59,7 @@
 | **GM-46** | Manufacturer $C_v$ Catalog, Cost-Optimized Grid, BOQ & Hangers | Expand `valves.json` with $C_v$ assemblies (`PRV_PRESSURE_REDUCING`, `DELUGE_VALVE`, `SWING_CHECK_CV`, `OSY_GATE_CV`: $\Delta P = (Q/C_v)^2 \cdot \text{SG}$); add cost-weight loop/grid auto-sizer using `pipes.json` `relativeCostPerFt`; export BOQ via zero-dependency RFC-4180 `.csv`, Excel-compatible SpreadsheetML `.xml`, PDF Appendix, and JSON Hanger/Seismic Schedule (NFPA 13 Ch. 17–18, $F_{pw} = C_p W_p$). |
 | **GM-47** | Strict 6-Part Permit-Grade Submittal Unlock Gate | Unlocks `"PERMIT SUBMITTAL CALCULATION — NFPA 13 / BFP COMPLIANT"` **only** when all 6 checks pass simultaneously: (1) `network.kind === 'graph'`, (2) zero `HEURISTIC` assumptions (exact Table 28.2.3.1.1 fittings + explicit valve curves/$C_v$), (3) zero `BLOCK` flags & zero `spatialViolations`, (4) non-empty `preparedByPme` & `prcLicenseNo`, (5) user-signed `permitSubmittal.ra9514ClausesVerifiedByPme === true` attestation (keeping static `ra9514-rirr-2019.json` `verified: false` intact), and (6) if `gridded`, Newton-Raphson solver converged with peaking verified. |
 | **GM-48** | Local-First Multi-Project Workspace & Schema v4 | Local-first multi-project library (`IndexedDB` with `localStorage` fallback: save/load/rename/duplicate/delete + `.afss.json` round-trip) paired with a typed `CloudSyncAdapter` (`LocalOnlyCloudSyncAdapter` default, zero secret blockers); bump `SchemaVersionSchema` to `1 \| 2 \| 3 \| 4` with deterministic `v1 -> v2 -> v3 -> v4` migration (`v3-to-v4.ts`). |
+| **GM-49** | Audi-Thor `v4.0.1` Targeted Post-Release L0 Remediation | Authorize post-release `v4.0.1` targeted L0 fixes for Audi-Thor findings strictly scoped to `src/engine/{griddedSolver.ts,spatialDetector.ts,equipment.ts,index.ts,validator.ts,hydraulics.ts,graphSolver.ts}` and `tests/golden/tier4-golden.spec.ts` (Darcy argument order & custom fluid properties, gridded `costOptimizeGrid` post-resize checks & step pressure orientation, fixed/standpipe node flows & edge valve items, preserving manual fittings + detecting split junctions in `spatialDetector.ts`, multi-pump per-pump NPSH & municipal static churn, Chapter 20–23 `storageDemand` assumptions & hose clamping, `storageHeightFt >= ceilingHeightFt` guard, and rounded override flag values). |
 
 ---
 

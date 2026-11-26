@@ -20,6 +20,7 @@ import type {
 import { autoSizeGraphTree } from "./autoSizer";
 import { isLegacyTier1PartialGraph, solveGeneralTreeDag } from "./graphSolver";
 import { type GriddedSolverSummaryResult, solveGriddedNodalMatrix } from "./griddedSolver";
+import { evaluateHighPiledStorage } from "./storage";
 import { evaluateRiserValves } from "./valves";
 
 // NFPA 13 (2022) Table 28.2.3.1.1 Equivalent Schedule 40 Steel Pipe Lengths (ft) at C=120
@@ -1463,9 +1464,14 @@ export function solveTreeHydraulics(
   }
 
   // Step 6: Evaluate Riser Valve/Backflow Assembly Curves (GM-30) or Tier 1 Flat Heuristic
+  const storageDemand = evaluateHighPiledStorage(input);
   const safeHaz: Exclude<HazardClass, "STORAGE_OVER_12FT"> =
     input.hazardClass === "STORAGE_OVER_12FT" ? "OH1" : input.hazardClass;
-  const defaultTotalHose = input.sprinklerCurveMode === "RESIDENTIAL" ? 100 : DEFAULT_TOTAL_HOSE_GPM[safeHaz];
+  const defaultTotalHose = storageDemand
+    ? storageDemand.hoseAllowanceGpm
+    : input.sprinklerCurveMode === "RESIDENTIAL"
+      ? 100
+      : DEFAULT_TOTAL_HOSE_GPM[safeHaz];
   const totalHoseForRiser = input.totalHoseAllowanceGpmOverride ?? defaultTotalHose;
   const insideHoseForRiser = Math.min(input.insideHoseAllowanceGpm, totalHoseForRiser);
   const riserBaseFlowGpm = sprinklerFlowGpm + insideHoseForRiser;

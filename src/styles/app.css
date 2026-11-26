@@ -142,7 +142,6 @@ summary:focus-visible,
 /* Ensure active primary buttons meet >= 4.5:1 contrast with white text */
 [data-testid="btn-export-pdf"],
 [data-testid="btn-close-pme-meta"],
-[data-testid="toggle-unit-system"] [aria-checked="true"],
 [data-testid="mobile-tab-inputs"][aria-current="page"],
 [data-testid="mobile-tab-verdict"][aria-current="page"] {
   background-color: var(--afss-accent-primary) !important;
@@ -1340,5 +1339,105 @@ svg [data-testid^="canvas-edge-"]:focus-visible {
   [data-testid="tier4-modules-drawer"] [role="tab"] {
     flex: 1 1 auto;
     text-align: center;
+  }
+}
+
+/* Audi-Thor v4.0.1: Sub-accordions, Inspector Tabs & Mobile Popover Containment */
+.afss-l2-accordion {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background-color: #f8fafc;
+  padding: 8px 10px;
+}
+
+.afss-l2-accordion__summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: 0.01em;
+}
+
+.afss-inspector-tab {
+  flex: 1 1 0%;
+  padding: 6px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background-color: #f8fafc;
+  color: #334155;
+  cursor: pointer;
+  text-align: center;
+}
+
+.afss-inspector-tab[aria-selected="true"] {
+  border: 1.5px solid #0369a1;
+  background-color: #e0f2fe;
+  color: #0c4a6e;
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  [data-testid="canvas-underlay-popover"],
+  [data-testid="canvas-view-options-popover"] {
+    position: fixed !important;
+    left: 12px !important;
+    right: 12px !important;
+    top: 76px !important;
+    width: auto !important;
+    max-height: 75vh;
+    overflow-y: auto;
+    z-index: 60 !important;
+  }
+
+  [data-testid="graph-edge-table"] thead {
+    display: none;
+  }
+
+  [data-testid="graph-edge-table"],
+  [data-testid="graph-edge-table"] tbody,
+  [data-testid="graph-edge-table"] tr,
+  [data-testid="graph-edge-table"] td {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+  }
+
+  [data-testid="graph-edge-table"] tbody {
+    background-color: transparent;
+  }
+
+  [data-testid="graph-edge-table"] tr {
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    background-color: #ffffff;
+  }
+
+  [data-testid="graph-edge-table"] td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 0 !important;
+    border: none !important;
+    text-align: right;
+  }
+
+  [data-testid="graph-edge-table"] td::before {
+    content: attr(data-label);
+    font-weight: 600;
+    font-size: 11px;
+    color: #475569;
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  [data-testid="graph-edge-table"] td select,
+  [data-testid="graph-edge-table"] td .relative {
+    min-width: 0 !important;
+    max-width: 62%;
   }
 }

@@ -1,4 +1,4 @@
-import { type ChangeEvent, useState } from "react";
+import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { type CanvasSnapMode, type CanvasTool, useAFSSStore } from "../../store/useAFSSStore";
 
 const TOOL_ITEMS: Array<{ tool: CanvasTool; testId: string; label: string }> = [
@@ -29,6 +29,40 @@ export function CanvasToolbar() {
   const setWorkspaceMode = useAFSSStore((s) => s.setWorkspaceMode);
 
   const [isUnderlayOpen, setIsUnderlayOpen] = useState(false);
+  const [isViewOptionsOpen, setIsViewOptionsOpen] = useState(false);
+  const [confirmResetGraph, setConfirmResetGraph] = useState(false);
+
+  const viewOptionsContainerRef = useRef<HTMLDivElement>(null);
+  const underlayContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isUnderlayOpen && !isViewOptionsOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsUnderlayOpen(false);
+        setIsViewOptionsOpen(false);
+      }
+    };
+
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (isViewOptionsOpen && !viewOptionsContainerRef.current?.contains(target)) {
+        setIsViewOptionsOpen(false);
+      }
+      if (isUnderlayOpen && !underlayContainerRef.current?.contains(target)) {
+        setIsUnderlayOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("mousedown", handlePointerDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("mousedown", handlePointerDown);
+    };
+  }, [isUnderlayOpen, isViewOptionsOpen]);
 
   const handleUnderlayUpload = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -53,6 +87,7 @@ export function CanvasToolbar() {
   const handleResetGraph = () => {
     resetNetworkToIdealizedTree();
     openIn25DCanvas();
+    setConfirmResetGraph(false);
   };
 
   const isSI = displayUnitSystem === "SI";
@@ -91,9 +126,9 @@ export function CanvasToolbar() {
                 fontSize: "12px",
                 fontWeight: active ? 700 : 600,
                 borderRadius: "6px",
-                border: active ? "1px solid #0369a1" : "1px solid #cbd5e1",
-                backgroundColor: active ? "#0369a1" : "#f8fafc",
-                color: active ? "#ffffff" : "#0f172a",
+                border: active ? "1.5px solid #0369a1" : "1px solid #cbd5e1",
+                backgroundColor: active ? "#e0f2fe" : "#f8fafc",
+                color: active ? "#0c4a6e" : "#0f172a",
                 cursor: "pointer",
               }}
             >
@@ -103,106 +138,186 @@ export function CanvasToolbar() {
         })}
       </div>
 
-      {/* Snap Grid, Overlays, Underlay, Reset & Back */}
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
-        <label
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "6px",
-            fontSize: "12px",
-            fontWeight: 600,
-            color: "#334155",
-          }}
-        >
-          <span>Snap Grid</span>
-          <select
-            data-testid="select-canvas-snap"
-            aria-label="Snap Grid"
-            value={canvasSnapMode}
-            onChange={(e) => setCanvasSnapMode(e.target.value as CanvasSnapMode)}
+      {/* View Options Popover, Underlay Popover, Reset & Back */}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+        <div ref={viewOptionsContainerRef} style={{ position: "relative" }}>
+          <button
+            type="button"
+            data-testid="btn-canvas-view-options"
+            aria-expanded={isViewOptionsOpen}
+            onClick={() => {
+              setIsViewOptionsOpen((prev) => !prev);
+              setIsUnderlayOpen(false);
+            }}
             style={{
-              padding: "4px 8px",
+              padding: "6px 10px",
               fontSize: "12px",
+              fontWeight: 600,
               borderRadius: "6px",
-              border: "1px solid #cbd5e1",
-              backgroundColor: "#ffffff",
-              color: "#0f172a",
-            }}
-          >
-            <option value="STANDARD">{isSI ? "Standard (0.50 m)" : "Standard (1.0 ft)"}</option>
-            <option value="FINE">{isSI ? "Fine (0.25 m)" : "Fine (0.5 ft)"}</option>
-            <option value="FREE">Free (No Snap)</option>
-          </select>
-        </label>
-
-        {/* Overlay Checkboxes */}
-        <div style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
-          <label
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "4px",
-              fontSize: "12px",
-              color: "#0f172a",
+              border: isViewOptionsOpen ? "1.5px solid #0369a1" : "1px solid #cbd5e1",
+              backgroundColor: isViewOptionsOpen ? "#e0f2fe" : "#ffffff",
+              color: isViewOptionsOpen ? "#0c4a6e" : "#0f172a",
               cursor: "pointer",
             }}
           >
-            <input
-              type="checkbox"
-              data-testid="checkbox-canvas-flow-arrows"
-              checked={canvasShowFlowArrows}
-              onChange={(e) => setCanvasOverlayToggles({ canvasShowFlowArrows: e.target.checked })}
-            />
-            <span>Flow Arrows</span>
-          </label>
+            View Options
+          </button>
 
-          <label
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "4px",
-              fontSize: "12px",
-              color: "#0f172a",
-              cursor: "pointer",
-            }}
-          >
-            <input
-              type="checkbox"
-              data-testid="checkbox-canvas-pipe-labels"
-              checked={canvasShowPipeLabels}
-              onChange={(e) => setCanvasOverlayToggles({ canvasShowPipeLabels: e.target.checked })}
-            />
-            <span>Pipe Labels</span>
-          </label>
+          {isViewOptionsOpen ? (
+            <dialog
+              open
+              data-testid="canvas-view-options-popover"
+              aria-label="Canvas View Options"
+              style={{
+                position: "absolute",
+                top: "calc(100% + 6px)",
+                right: 0,
+                left: "auto",
+                margin: 0,
+                zIndex: 35,
+                width: "240px",
+                backgroundColor: "#ffffff",
+                border: "1px solid #cbd5e1",
+                borderRadius: "8px",
+                padding: "12px",
+                boxShadow: "0 10px 25px rgba(15, 23, 42, 0.2)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "10px",
+                fontSize: "12px",
+              }}
+            >
+              <div
+                style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}
+              >
+                <span style={{ fontWeight: 700, color: "#0f172a" }}>View &amp; Snap Options</span>
+                <button
+                  type="button"
+                  data-testid="btn-close-view-options"
+                  aria-label="Close View Options"
+                  onClick={() => setIsViewOptionsOpen(false)}
+                  style={{
+                    border: "none",
+                    background: "transparent",
+                    color: "#475569",
+                    fontWeight: 700,
+                    fontSize: "14px",
+                    cursor: "pointer",
+                    lineHeight: 1,
+                    padding: "2px 4px",
+                  }}
+                >
+                  ×
+                </button>
+              </div>
 
-          <label
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "4px",
-              fontSize: "12px",
-              color: "#0f172a",
-              cursor: "pointer",
-            }}
-          >
-            <input
-              type="checkbox"
-              data-testid="checkbox-canvas-spatial-flags"
-              checked={canvasShowSpatialFlags}
-              onChange={(e) => setCanvasOverlayToggles({ canvasShowSpatialFlags: e.target.checked })}
-            />
-            <span>Spatial Flags</span>
-          </label>
+              <label
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "4px",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  color: "#334155",
+                }}
+              >
+                <span>Snap Grid</span>
+                <select
+                  name="canvasSnapMode"
+                  data-testid="select-canvas-snap"
+                  aria-label="Snap Grid"
+                  value={canvasSnapMode}
+                  onChange={(e) => setCanvasSnapMode(e.target.value as CanvasSnapMode)}
+                  style={{
+                    padding: "5px 8px",
+                    fontSize: "12px",
+                    borderRadius: "6px",
+                    border: "1px solid #cbd5e1",
+                    backgroundColor: "#ffffff",
+                    color: "#0f172a",
+                  }}
+                >
+                  <option value="STANDARD">{isSI ? "Standard (0.50 m)" : "Standard (1.0 ft)"}</option>
+                  <option value="FINE">{isSI ? "Fine (0.25 m)" : "Fine (0.5 ft)"}</option>
+                  <option value="FREE">Free (No Snap)</option>
+                </select>
+              </label>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    fontSize: "12px",
+                    color: "#0f172a",
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    name="canvasShowFlowArrows"
+                    data-testid="checkbox-canvas-flow-arrows"
+                    checked={canvasShowFlowArrows}
+                    onChange={(e) => setCanvasOverlayToggles({ canvasShowFlowArrows: e.target.checked })}
+                  />
+                  <span>Flow Arrows</span>
+                </label>
+
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    fontSize: "12px",
+                    color: "#0f172a",
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    name="canvasShowPipeLabels"
+                    data-testid="checkbox-canvas-pipe-labels"
+                    checked={canvasShowPipeLabels}
+                    onChange={(e) => setCanvasOverlayToggles({ canvasShowPipeLabels: e.target.checked })}
+                  />
+                  <span>Pipe Labels</span>
+                </label>
+
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    fontSize: "12px",
+                    color: "#0f172a",
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    name="canvasShowSpatialFlags"
+                    data-testid="checkbox-canvas-spatial-flags"
+                    checked={canvasShowSpatialFlags}
+                    onChange={(e) => setCanvasOverlayToggles({ canvasShowSpatialFlags: e.target.checked })}
+                  />
+                  <span>Spatial Flags</span>
+                </label>
+              </div>
+            </dialog>
+          ) : null}
         </div>
 
         {/* Floorplan Underlay Button + Popover */}
-        <div style={{ position: "relative" }}>
+        <div ref={underlayContainerRef} style={{ position: "relative" }}>
           <button
             type="button"
             data-testid="btn-canvas-underlay"
             aria-expanded={isUnderlayOpen}
-            onClick={() => setIsUnderlayOpen((prev) => !prev)}
+            onClick={() => {
+              setIsUnderlayOpen((prev) => !prev);
+              setIsViewOptionsOpen(false);
+            }}
             style={{
               padding: "6px 10px",
               fontSize: "12px",
@@ -228,7 +343,7 @@ export function CanvasToolbar() {
                 right: 0,
                 left: "auto",
                 margin: 0,
-                zIndex: 30,
+                zIndex: 40,
                 width: "280px",
                 backgroundColor: "#ffffff",
                 border: "1px solid #cbd5e1",
@@ -241,7 +356,29 @@ export function CanvasToolbar() {
                 fontSize: "12px",
               }}
             >
-              <div style={{ fontWeight: 700, color: "#0f172a" }}>Client-Side Floorplan Underlay</div>
+              <div
+                style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}
+              >
+                <span style={{ fontWeight: 700, color: "#0f172a" }}>Client-Side Floorplan Underlay</span>
+                <button
+                  type="button"
+                  data-testid="btn-close-underlay"
+                  aria-label="Close Floorplan Underlay"
+                  onClick={() => setIsUnderlayOpen(false)}
+                  style={{
+                    border: "none",
+                    background: "transparent",
+                    color: "#475569",
+                    fontWeight: 700,
+                    fontSize: "14px",
+                    cursor: "pointer",
+                    lineHeight: 1,
+                    padding: "2px 4px",
+                  }}
+                >
+                  ×
+                </button>
+              </div>
               <label style={{ display: "flex", flexDirection: "column", gap: "4px", color: "#334155" }}>
                 <span>Upload PNG / JPG / SVG</span>
                 <input
@@ -320,23 +457,62 @@ export function CanvasToolbar() {
           ) : null}
         </div>
 
-        <button
-          type="button"
-          data-testid="btn-canvas-reset-graph"
-          onClick={handleResetGraph}
-          style={{
-            padding: "6px 10px",
-            fontSize: "12px",
-            fontWeight: 600,
-            borderRadius: "6px",
-            border: "1px solid #cbd5e1",
-            backgroundColor: "#ffffff",
-            color: "#334155",
-            cursor: "pointer",
-          }}
-        >
-          Reset Graph
-        </button>
+        {confirmResetGraph ? (
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+            <button
+              type="button"
+              data-testid="btn-confirm-reset-graph"
+              onClick={handleResetGraph}
+              style={{
+                padding: "6px 10px",
+                fontSize: "12px",
+                fontWeight: 700,
+                borderRadius: "6px",
+                border: "1px solid #dc2626",
+                backgroundColor: "#fef2f2",
+                color: "#991b1b",
+                cursor: "pointer",
+              }}
+            >
+              Confirm Reset
+            </button>
+            <button
+              type="button"
+              data-testid="btn-cancel-reset-graph"
+              onClick={() => setConfirmResetGraph(false)}
+              style={{
+                padding: "6px 8px",
+                fontSize: "12px",
+                fontWeight: 600,
+                borderRadius: "6px",
+                border: "1px solid #cbd5e1",
+                backgroundColor: "#ffffff",
+                color: "#334155",
+                cursor: "pointer",
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            data-testid="btn-canvas-reset-graph"
+            onClick={() => setConfirmResetGraph(true)}
+            style={{
+              padding: "6px 10px",
+              fontSize: "12px",
+              fontWeight: 600,
+              borderRadius: "6px",
+              border: "1px solid #cbd5e1",
+              backgroundColor: "#ffffff",
+              color: "#334155",
+              cursor: "pointer",
+            }}
+          >
+            Reset Graph
+          </button>
+        )}
 
         <button
           type="button"

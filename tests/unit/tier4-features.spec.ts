@@ -74,10 +74,23 @@ describe("Tier 4 Store Actions & Local-First Project Library (GM-43..GM-48)", ()
       expect(payload.prvZoneSchedule?.length).toBeGreaterThanOrEqual(2);
     });
 
-    it("applyPermitReadyPreset unlocks PERMIT SUBMITTAL CALCULATION — NFPA 13 / BFP COMPLIANT cleanly", () => {
+    it("applyPermitReadyPreset seeds hydraulic benchmark and keeps PERMIT locked until PME attestation", () => {
       useAFSSStore.getState().applyPermitReadyPreset();
-      const s = useAFSSStore.getState();
+      let s = useAFSSStore.getState();
       expect(s.lastResult.status).toBe("OK");
+      expect(s.lastResult.positioningBanner).toBe(
+        "PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL",
+      );
+      expect(s.lastResult.payload?.permitSubmittalStatus?.eligible).toBe(false);
+
+      useAFSSStore.getState().setProjectMeta({
+        preparedByPme: "Engr. Juan Dela Cruz, PME",
+        prcLicenseNo: "PME-123456",
+      });
+      useAFSSStore.getState().setPermitSubmittal({
+        ra9514ClausesVerifiedByPme: true,
+      });
+      s = useAFSSStore.getState();
       expect(s.lastResult.positioningBanner).toBe("PERMIT SUBMITTAL CALCULATION — NFPA 13 / BFP COMPLIANT");
       expect(s.lastResult.payload?.permitSubmittalStatus?.eligible).toBe(true);
     });

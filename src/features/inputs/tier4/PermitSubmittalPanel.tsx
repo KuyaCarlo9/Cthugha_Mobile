@@ -1,3 +1,4 @@
+import { Badge } from "../../../components/ui/Badge";
 import { useAFSSStore } from "../../../store/useAFSSStore";
 
 export function PermitSubmittalPanel() {
@@ -15,7 +16,8 @@ export function PermitSubmittalPanel() {
     <div data-testid="tier4-panel-permit" className="space-y-3 text-xs text-slate-700">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-slate-700">
-          Unlocking BFP / NFPA 13 Permit Submittal requires passing all 6 runtime checks (GM-47).
+          Unlocking BFP / NFPA 13 Permit Submittal requires passing all 6 runtime checks (GM-47). Load the
+          gridded benchmark below, then enter your PME / PRC credentials and verify RA 9514 clauses.
         </div>
         <button
           type="button"
@@ -31,7 +33,7 @@ export function PermitSubmittalPanel() {
             cursor: "pointer",
           }}
         >
-          Load Permit-Ready Gridded Benchmark
+          Load Gridded Hydraulic Benchmark
         </button>
       </div>
 
@@ -112,12 +114,19 @@ export function PermitSubmittalPanel() {
           borderRadius: "6px",
           padding: "8px 12px",
           fontWeight: 700,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "8px",
           backgroundColor: isUnlocked ? "#ecfdf5" : "#fef2f2",
           color: isUnlocked ? "#065f46" : "#7f1d1d",
           border: isUnlocked ? "1px solid #047857" : "1px solid #ef4444",
         }}
       >
-        {lastResult.positioningBanner}
+        <span>{lastResult.positioningBanner}</span>
+        <Badge variant={isUnlocked ? "success" : "block"} size="sm">
+          {isUnlocked ? "PERMIT READY" : "PRELIMINARY"}
+        </Badge>
       </div>
 
       {permitStatus ? (

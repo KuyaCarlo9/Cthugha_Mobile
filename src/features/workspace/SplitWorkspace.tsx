@@ -139,42 +139,39 @@ export function SplitWorkspace() {
           <div
             style={{
               display: "flex",
-              flexWrap: "wrap",
+              flexWrap: "nowrap",
               alignItems: "center",
               justifyContent: "space-between",
               gap: "8px",
               minWidth: 0,
-              overflowWrap: "anywhere",
             }}
           >
             <span
               style={{
                 display: "inline-flex",
-                flexWrap: "wrap",
                 alignItems: "center",
-                gap: "6px",
+                gap: "5px",
                 fontWeight: 700,
                 minWidth: 0,
-                overflowWrap: "anywhere",
+                flex: "1 1 auto",
+                overflow: "hidden",
               }}
             >
-              <ShieldAlert size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
-              <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+              <ShieldAlert size={15} aria-hidden="true" style={{ flexShrink: 0 }} />
+              <span
+                style={{
+                  minWidth: 0,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
                 BLOCK: {firstBlock ? firstBlock.title : "Engineering Boundary Exceeded"}
               </span>
             </span>
-            <span style={{ fontWeight: 700, minWidth: 0, overflowWrap: "anywhere" }}>KPIs: —</span>
+            <span style={{ fontWeight: 700, flexShrink: 0 }}>KPIs: —</span>
           </div>
-          {activeMobileTab === "INPUTS" ? (
-            <section
-              aria-label="Active engineering notice"
-              // biome-ignore lint/a11y/noNoninteractiveTabindex: Required for Safari/WebKit scrollable-region-focusable WCAG 2.1 AA compliance
-              tabIndex={0}
-              style={{ maxHeight: "24vh", overflowY: "auto" }}
-            >
-              <GuardrailBanner />
-            </section>
-          ) : null}
+          {activeMobileTab === "INPUTS" ? <GuardrailBanner compact /> : null}
         </div>
       );
     }
@@ -193,11 +190,11 @@ export function SplitWorkspace() {
           backgroundColor: isWarn ? "#fffbeb" : "#f0fdf4",
           borderTop: isWarn ? "2px solid #d97706" : "2px solid #16a34a",
           color: isWarn ? "#78350f" : "#14532d",
-          padding: "8px 12px",
+          padding: "6px 10px",
           fontSize: "12px",
           display: "flex",
           flexDirection: "column",
-          gap: "6px",
+          gap: "4px",
           minWidth: 0,
           overflowWrap: "anywhere",
         }}
@@ -208,7 +205,7 @@ export function SplitWorkspace() {
             flexWrap: "wrap",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: "8px",
+            gap: "6px",
             minWidth: 0,
             overflowWrap: "anywhere",
           }}
@@ -237,16 +234,7 @@ export function SplitWorkspace() {
             Pump: {pumpSummary} · Tank: {tankSummary}
           </span>
         </div>
-        {isWarn && activeMobileTab === "INPUTS" ? (
-          <section
-            aria-label="Active engineering notice"
-            // biome-ignore lint/a11y/noNoninteractiveTabindex: Required for Safari/WebKit scrollable-region-focusable WCAG 2.1 AA compliance
-            tabIndex={0}
-            style={{ maxHeight: "24vh", overflowY: "auto" }}
-          >
-            <GuardrailBanner />
-          </section>
-        ) : null}
+        {isWarn && activeMobileTab === "INPUTS" ? <GuardrailBanner compact /> : null}
       </div>
     );
   };

@@ -40,6 +40,7 @@ export function ExpertOverridesL3() {
   const isCpvc = projectInput.pipeMaterialId === "CPVC_SDR13_5";
   const isNitrogenEligible = projectInput.systemType === "dry" && !isCpvc;
 
+  const isGraphMode = projectInput.network.kind === "graph";
   const pipeOverrides =
     projectInput.network.kind === "idealized-tree" ? projectInput.network.pipeGroupOverrides : {};
 
@@ -66,6 +67,12 @@ export function ExpertOverridesL3() {
 
       {isL3Open ? (
         <div className="space-y-3 border-t border-slate-200 p-3">
+          {isGraphMode ? (
+            <div className="rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-600">
+              Pipe group overrides apply only to Idealized Tree mode; edit segment sizes in the Graph DAG
+              table or 2.5D Canvas Inspector.
+            </div>
+          ) : null}
           {/* Branch Line Nominal Size Override */}
           <div className="space-y-1">
             <div className="flex items-center justify-between">
@@ -74,8 +81,9 @@ export function ExpertOverridesL3() {
               </label>
               <button
                 type="button"
+                aria-label="Reset Branch Line Nominal Size Override"
                 data-testid="reset-override-branch"
-                disabled={pipeOverrides.branchNominalIn === undefined}
+                disabled={isGraphMode || pipeOverrides.branchNominalIn === undefined}
                 onClick={() => setPipeGroupOverride("branchNominalIn", undefined)}
                 className="text-xs font-medium text-blue-600 hover:underline disabled:text-slate-400 disabled:no-underline"
               >
@@ -84,7 +92,9 @@ export function ExpertOverridesL3() {
             </div>
             <select
               id="l3-override-branch"
+              name="l3OverrideBranch"
               data-testid="select-override-branch"
+              disabled={isGraphMode}
               value={pipeOverrides.branchNominalIn ?? ""}
               onChange={(e) =>
                 setPipeGroupOverride(
@@ -111,8 +121,9 @@ export function ExpertOverridesL3() {
               </label>
               <button
                 type="button"
+                aria-label="Reset Cross Main Nominal Size Override"
                 data-testid="reset-override-cross-main"
-                disabled={pipeOverrides.crossMainNominalIn === undefined}
+                disabled={isGraphMode || pipeOverrides.crossMainNominalIn === undefined}
                 onClick={() => setPipeGroupOverride("crossMainNominalIn", undefined)}
                 className="text-xs font-medium text-blue-600 hover:underline disabled:text-slate-400 disabled:no-underline"
               >
@@ -121,7 +132,9 @@ export function ExpertOverridesL3() {
             </div>
             <select
               id="l3-override-cross-main"
+              name="l3OverrideCrossMain"
               data-testid="select-override-cross-main"
+              disabled={isGraphMode}
               value={pipeOverrides.crossMainNominalIn ?? ""}
               onChange={(e) =>
                 setPipeGroupOverride(
@@ -149,8 +162,9 @@ export function ExpertOverridesL3() {
               </label>
               <button
                 type="button"
+                aria-label="Reset Feed Main Nominal Size Override"
                 data-testid="reset-override-feed-main"
-                disabled={pipeOverrides.feedMainNominalIn === undefined}
+                disabled={isGraphMode || pipeOverrides.feedMainNominalIn === undefined}
                 onClick={() => setPipeGroupOverride("feedMainNominalIn", undefined)}
                 className="text-xs font-medium text-blue-600 hover:underline disabled:text-slate-400 disabled:no-underline"
               >
@@ -159,7 +173,9 @@ export function ExpertOverridesL3() {
             </div>
             <select
               id="l3-override-feed-main"
+              name="l3OverrideFeedMain"
               data-testid="select-override-feed-main"
+              disabled={isGraphMode}
               value={pipeOverrides.feedMainNominalIn ?? ""}
               onChange={(e) =>
                 setPipeGroupOverride(
@@ -187,8 +203,9 @@ export function ExpertOverridesL3() {
               </label>
               <button
                 type="button"
+                aria-label="Reset System Riser Nominal Size Override"
                 data-testid="reset-override-riser"
-                disabled={pipeOverrides.riserNominalIn === undefined}
+                disabled={isGraphMode || pipeOverrides.riserNominalIn === undefined}
                 onClick={() => setPipeGroupOverride("riserNominalIn", undefined)}
                 className="text-xs font-medium text-blue-600 hover:underline disabled:text-slate-400 disabled:no-underline"
               >
@@ -197,7 +214,9 @@ export function ExpertOverridesL3() {
             </div>
             <select
               id="l3-override-riser"
+              name="l3OverrideRiser"
               data-testid="select-override-riser"
+              disabled={isGraphMode}
               value={pipeOverrides.riserNominalIn ?? ""}
               onChange={(e) =>
                 setPipeGroupOverride(
@@ -225,6 +244,7 @@ export function ExpertOverridesL3() {
               </label>
               <button
                 type="button"
+                aria-label="Reset Hazen-Williams C-Factor Override"
                 data-testid="reset-c-factor"
                 disabled={projectInput.cFactorOverride === undefined}
                 onClick={() => setCFactorOverride(undefined)}
@@ -260,6 +280,7 @@ export function ExpertOverridesL3() {
             <div className="flex items-start gap-2">
               <input
                 id="l3-nitrogen-98"
+                name="l3Nitrogen98"
                 type="checkbox"
                 data-testid="checkbox-nitrogen-98"
                 checked={projectInput.hasListedNitrogenGenerator98Pct}
@@ -276,6 +297,7 @@ export function ExpertOverridesL3() {
             </div>
             <button
               type="button"
+              aria-label="Reset Listed 98% Nitrogen Generator"
               data-testid="reset-nitrogen-98"
               disabled={!projectInput.hasListedNitrogenGenerator98Pct}
               onClick={() => setListedNitrogenGenerator98Pct(false)}
@@ -294,6 +316,7 @@ export function ExpertOverridesL3() {
                 </label>
                 <button
                   type="button"
+                  aria-label="Reset Velocity Caution"
                   data-testid="reset-velocity-caution"
                   disabled={!isCautionOverridden}
                   onClick={() => setVelocityCautionFtPerSec(20.0)}
@@ -325,6 +348,7 @@ export function ExpertOverridesL3() {
                 </label>
                 <button
                   type="button"
+                  aria-label="Reset Velocity Critical"
                   data-testid="reset-velocity-critical"
                   disabled={!isCriticalOverridden}
                   onClick={() => setVelocityCriticalFtPerSec(32.0)}

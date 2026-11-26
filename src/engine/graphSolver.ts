@@ -28,6 +28,7 @@ import {
 } from "./hydraulics";
 import { materializeNetwork } from "./network";
 import { compute3DSegmentLengthFt, detectGraphFittingsAndReducers } from "./spatialDetector";
+import { evaluateHighPiledStorage } from "./storage";
 import { createValveLossItem, evaluateRiserValves, getValveLabel, lookupValveLossPsi } from "./valves";
 
 const NOMINAL_SIZE_ORDER = pipesCatalog.nominalSizeOrder as NominalPipeSize[];
@@ -1261,9 +1262,12 @@ export function solveGeneralTreeDag(
   const actualRiserNominalIn = lastRiserEdge?.nominalIn ?? recommendedRiserNominalIn;
 
   // Evaluate riser valves at root using riserBaseFlowGpm (sprinkler + inside hose per GM-08)
+  const storageDemand = evaluateHighPiledStorage(input);
   const safeHaz: Exclude<HazardClass, "STORAGE_OVER_12FT"> =
     input.hazardClass === "STORAGE_OVER_12FT" ? "OH1" : input.hazardClass;
-  const totalHoseGpm = input.totalHoseAllowanceGpmOverride ?? DEFAULT_TOTAL_HOSE_GPM[safeHaz];
+  const totalHoseGpm =
+    input.totalHoseAllowanceGpmOverride ??
+    (storageDemand ? storageDemand.hoseAllowanceGpm : DEFAULT_TOTAL_HOSE_GPM[safeHaz]);
   const insideHoseGpm = Math.min(input.insideHoseAllowanceGpm, totalHoseGpm);
   const riserBaseFlowGpm = sprinklerFlowGpm + insideHoseGpm;
 
