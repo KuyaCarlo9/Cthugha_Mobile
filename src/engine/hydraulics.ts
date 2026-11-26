@@ -1,5 +1,8 @@
+import fluidsCatalog from "../data/catalogs/fluids.json";
 import pipesCatalog from "../data/catalogs/pipes.json";
+import nfpa13Data from "../data/standards/nfpa13-2022.json";
 import type {
+  AutoSizerResizedEdge,
   FittingCount,
   GraphEdge,
   GraphNode,
@@ -8,7 +11,12 @@ import type {
   NominalPipeSize,
   PipeMaterialId,
   ProjectInput,
+  SprinklerCurveMode,
+  ValveLossBreakdownItem,
 } from "../schema/afss.schema";
+import { autoSizeGraphTree } from "./autoSizer";
+import { isLegacyTier1PartialGraph, solveGeneralTreeDag } from "./graphSolver";
+import { evaluateRiserValves } from "./valves";
 
 // NFPA 13 (2022) Table 28.2.3.1.1 Equivalent Schedule 40 Steel Pipe Lengths (ft) at C=120
 const NFPA13_FITTING_EQUIV_LENGTH_FT_C120: Record<
@@ -244,16 +252,176 @@ export function sprinklerDischargeFlowGpm(kFactor: number, pressurePsi: number):
 // Helpers for Catalog Lookups, C-Factor, and Pipe Schedule Seeding
 // ============================================================================
 
+const DEFAULT_TOTAL_HOSE_GPM: Record<Exclude<HazardClass, "STORAGE_OVER_12FT">, number> = {
+  LH: 100,
+  OH1: 250,
+  OH2: 250,
+  EH1: 500,
+  EH2: 500,
+};
+
+interface FluidPresetEntry {
+  densityLbPerFt3: number;
+  dynamicViscosityCp: number;
+}
+
+const FLUID_PRESETS = fluidsCatalog.presets as Record<string, FluidPresetEntry | undefined>;
+
+function getMaterialAvailableNominalSizes(materialId: PipeMaterialId): NominalPipeSize[] {
+  const mat = pipesCatalog.materials[materialId];
+  const ids = mat.internalDiametersIn as Record<string, number | undefined>;
+  return NOMINAL_SIZE_ORDER.filter((sz) => typeof ids[sz] === "number");
+}
+
+function clampNominalToMaterialRange(
+  materialId: PipeMaterialId,
+  nominalIn: NominalPipeSize,
+): NominalPipeSize {
+  const available = getMaterialAvailableNominalSizes(materialId);
+  if (available.length === 0) {
+    return nominalIn;
+  }
+  const targetIdx = NOMINAL_SIZE_ORDER.indexOf(nominalIn);
+  const firstIdx = NOMINAL_SIZE_ORDER.indexOf(available[0]);
+  const lastIdx = NOMINAL_SIZE_ORDER.indexOf(available[available.length - 1]);
+  if (targetIdx >= 0 && targetIdx < firstIdx) {
+    return available[0];
+  }
+  if (targetIdx > lastIdx) {
+    return available[available.length - 1];
+  }
+  if (available.includes(nominalIn)) {
+    return nominalIn;
+  }
+  return (
+    available.find((sz) => NOMINAL_SIZE_ORDER.indexOf(sz) >= targetIdx) ?? available[available.length - 1]
+  );
+}
+
+function resolvePipeRoughnessIn(materialId: PipeMaterialId): number {
+  const mat = pipesCatalog.materials[materialId];
+  return typeof mat?.roughnessIn === "number" ? mat.roughnessIn : 0.0018;
+}
+
+function resolveFluidProps(input: ProjectInput): FluidPresetEntry {
+  const defaultWater = fluidsCatalog.presets.WATER_68F;
+  if (!input.fluid) {
+    return {
+      densityLbPerFt3: defaultWater.densityLbPerFt3,
+      dynamicViscosityCp: defaultWater.dynamicViscosityCp,
+    };
+  }
+  const preset = input.fluid.presetId ? FLUID_PRESETS[input.fluid.presetId] : undefined;
+  return {
+    densityLbPerFt3: input.fluid.densityLbPerFt3 ?? preset?.densityLbPerFt3 ?? 62.4,
+    dynamicViscosityCp: input.fluid.dynamicViscosityCp ?? preset?.dynamicViscosityCp ?? 1.0,
+  };
+}
+
+function computeSegmentFrictionLoss(
+  flowGpm: number,
+  totalLengthFt: number,
+  actualIdIn: number,
+  cFactor: number,
+  roughnessIn: number,
+  frictionModel: "hazen-williams" | "darcy-weisbach",
+  fluidDensityLbPerFt3: number,
+  fluidViscosityCp: number,
+): { frictionLossPerFtPsi: number; segmentFrictionLossPsi: number } {
+  if (flowGpm <= 0 || totalLengthFt <= 0) {
+    return { frictionLossPerFtPsi: 0, segmentFrictionLossPsi: 0 };
+  }
+  if (frictionModel === "darcy-weisbach") {
+    const segmentFrictionLossPsi = darcyWeisbachLossPsi(
+      flowGpm,
+      totalLengthFt,
+      actualIdIn,
+      fluidDensityLbPerFt3,
+      fluidViscosityCp,
+      roughnessIn,
+    );
+    return {
+      frictionLossPerFtPsi: segmentFrictionLossPsi / totalLengthFt,
+      segmentFrictionLossPsi,
+    };
+  }
+  const frictionLossPerFtPsi = hazenWilliamsLossPerFt(flowGpm, cFactor, actualIdIn);
+  return {
+    frictionLossPerFtPsi,
+    segmentFrictionLossPsi: frictionLossPerFtPsi * totalLengthFt,
+  };
+}
+
+function computeSegmentElevLossPsi(
+  elevDiffFt: number,
+  frictionModel: "hazen-williams" | "darcy-weisbach",
+  fluidDensityLbPerFt3: number,
+): number {
+  if (frictionModel === "darcy-weisbach") {
+    return (fluidDensityLbPerFt3 / 144.0) * elevDiffFt;
+  }
+  return elevationLossPsi(elevDiffFt);
+}
+
+/**
+ * Solves q = K * sqrt(max(0.01, P_t - Pv(Q_prev + q, d))) to < 1e-11 gpm/psi
+ * via monotonic bracketed bisection (NFPA 13 §28.2.3).
+ */
+function solveOrificeWithVelocityPressure(
+  kCoeff: number,
+  pTotalPsi: number,
+  qPrevGpm: number,
+  pipeActualIdIn: number,
+): { flowAddedGpm: number; normalPressurePsi: number } {
+  if (kCoeff <= 0) {
+    const pv = velocityPressurePsi(qPrevGpm, pipeActualIdIn);
+    return {
+      flowAddedGpm: 0,
+      normalPressurePsi: Math.max(0.01, pTotalPsi - pv),
+    };
+  }
+
+  const pSafe = Math.max(0.01, pTotalPsi);
+  const evalPn = (qAdd: number): number => {
+    const pv = velocityPressurePsi(qPrevGpm + qAdd, pipeActualIdIn);
+    return Math.max(0.01, pSafe - pv);
+  };
+
+  let lo = 0;
+  let hi = kCoeff * Math.sqrt(pSafe);
+
+  for (let iter = 0; iter < 64; iter++) {
+    const mid = 0.5 * (lo + hi);
+    const pnMid = evalPn(mid);
+    const diff = mid - kCoeff * Math.sqrt(pnMid);
+    if (Math.abs(diff) <= 1e-11) {
+      return { flowAddedGpm: mid, normalPressurePsi: pnMid };
+    }
+    if (diff < 0) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+
+  const qFinal = 0.5 * (lo + hi);
+  return {
+    flowAddedGpm: qFinal,
+    normalPressurePsi: evalPn(qFinal),
+  };
+}
+
 export function resolveActualIdIn(materialId: PipeMaterialId, nominalIn: NominalPipeSize): number {
   const mat = pipesCatalog.materials[materialId];
   const ids = mat.internalDiametersIn as Record<string, number | undefined>;
-  const id = ids[nominalIn];
-  if (typeof id === "number") {
-    return id;
+  const direct = ids[nominalIn];
+  if (typeof direct === "number") {
+    return direct;
   }
-  // Fallback for CPVC if nominal exceeds 3" (capped at 3")
-  if (materialId === "CPVC_SDR13_5") {
-    return ids["3"] ?? 2.95;
+  const clamped = clampNominalToMaterialRange(materialId, nominalIn);
+  const clampedId = ids[clamped];
+  if (typeof clampedId === "number") {
+    return clampedId;
   }
   const sch40 = pipesCatalog.materials.BLACK_STEEL_SCH40.internalDiametersIn as Record<string, number>;
   return sch40[nominalIn] ?? 4.026;
@@ -268,8 +436,15 @@ export function resolveHazenWilliamsCFactor(input: {
   if (typeof input.cFactorOverride === "number") {
     return input.cFactorOverride;
   }
-  if (input.pipeMaterialId === "CPVC_SDR13_5") {
-    return 150;
+  const cSpec = nfpa13Data.cFactors[input.pipeMaterialId];
+  if (cSpec) {
+    if (input.systemType === "dry") {
+      if (input.hasListedNitrogenGenerator98Pct && cSpec.dryNitrogen98 !== null) {
+        return cSpec.dryNitrogen98;
+      }
+      return cSpec.dry ?? cSpec.wet;
+    }
+    return cSpec.wet;
   }
   if (input.systemType === "dry") {
     return input.hasListedNitrogenGenerator98Pct ? 120 : 100;
@@ -302,39 +477,35 @@ export function seedBranchNominalIn(
   estimatedFlowGpm: number,
   overrideNominalIn?: NominalPipeSize,
 ): NominalPipeSize {
-  const maxAllowedSizes: NominalPipeSize[] =
-    materialId === "CPVC_SDR13_5" ? ["1", "1-1/4", "1-1/2", "2", "2-1/2", "3"] : NOMINAL_SIZE_ORDER;
+  const availableSizes = getMaterialAvailableNominalSizes(materialId);
 
   if (overrideNominalIn) {
-    if (materialId === "CPVC_SDR13_5" && !maxAllowedSizes.includes(overrideNominalIn)) {
-      return "3";
-    }
-    return overrideNominalIn;
+    return clampNominalToMaterialRange(materialId, overrideNominalIn);
   }
 
   if (hazardClass === "LH") {
-    if (headIndex <= 1) return "1";
-    if (headIndex <= 2) return "1-1/4";
-    if (headIndex <= 5) return "1-1/2";
-    if (headIndex <= 10) return "2";
-    if (headIndex <= 30) return "2-1/2";
+    if (headIndex <= 1) return clampNominalToMaterialRange(materialId, "1");
+    if (headIndex <= 2) return clampNominalToMaterialRange(materialId, "1-1/4");
+    if (headIndex <= 5) return clampNominalToMaterialRange(materialId, "1-1/2");
+    if (headIndex <= 10) return clampNominalToMaterialRange(materialId, "2");
+    if (headIndex <= 30) return clampNominalToMaterialRange(materialId, "2-1/2");
   } else if (hazardClass === "OH1" || hazardClass === "OH2") {
-    if (headIndex <= 1) return "1";
-    if (headIndex <= 2) return "1-1/4";
-    if (headIndex <= 5) return "1-1/2";
-    if (headIndex <= 10) return "2";
-    if (headIndex <= 20) return "2-1/2";
-    if (headIndex <= 40) return "3";
+    if (headIndex <= 1) return clampNominalToMaterialRange(materialId, "1");
+    if (headIndex <= 2) return clampNominalToMaterialRange(materialId, "1-1/4");
+    if (headIndex <= 5) return clampNominalToMaterialRange(materialId, "1-1/2");
+    if (headIndex <= 10) return clampNominalToMaterialRange(materialId, "2");
+    if (headIndex <= 20) return clampNominalToMaterialRange(materialId, "2-1/2");
+    if (headIndex <= 40) return clampNominalToMaterialRange(materialId, "3");
   }
 
-  // EH1/EH2 or head counts beyond schedule: smallest catalog diameter with V <= 20.0 ft/s
-  for (const size of maxAllowedSizes) {
+  // EH1/EH2 or head counts beyond schedule: smallest available catalog diameter with V <= 20.0 ft/s
+  for (const size of availableSizes) {
     const idIn = resolveActualIdIn(materialId, size);
     if (pipeVelocityFtPerSec(estimatedFlowGpm, idIn) <= 20.0) {
       return size;
     }
   }
-  return maxAllowedSizes[maxAllowedSizes.length - 1];
+  return availableSizes[availableSizes.length - 1] ?? "3";
 }
 
 /**
@@ -346,17 +517,18 @@ export function seedMainNominalIn(
   maxVelocityFtPerSec: number,
   minNominalIn: NominalPipeSize,
 ): NominalPipeSize {
-  const minIdx = NOMINAL_SIZE_ORDER.indexOf(minNominalIn);
-  const candidates = NOMINAL_SIZE_ORDER.slice(Math.max(0, minIdx)).filter((sz) =>
-    materialId === "CPVC_SDR13_5" ? NOMINAL_SIZE_ORDER.indexOf(sz) <= NOMINAL_SIZE_ORDER.indexOf("3") : true,
-  );
-  for (const size of candidates) {
+  const minIdx = Math.max(0, NOMINAL_SIZE_ORDER.indexOf(minNominalIn));
+  const availableSizes = getMaterialAvailableNominalSizes(materialId);
+  const candidates = availableSizes.filter((sz) => NOMINAL_SIZE_ORDER.indexOf(sz) >= minIdx);
+  const searchPool = candidates.length > 0 ? candidates : availableSizes;
+
+  for (const size of searchPool) {
     const idIn = resolveActualIdIn(materialId, size);
     if (pipeVelocityFtPerSec(flowGpm, idIn) <= maxVelocityFtPerSec) {
       return size;
     }
   }
-  return candidates[candidates.length - 1] ?? "3";
+  return searchPool[searchPool.length - 1] ?? "3";
 }
 
 function computeExactFittingsEquivLengthFt(
@@ -401,6 +573,10 @@ export interface SingleBranchSolveParams {
   velocityCautionFtPerSec?: number;
   velocityCriticalFtPerSec?: number;
   includeVelocityPressure?: boolean;
+  frictionModel?: "hazen-williams" | "darcy-weisbach";
+  fluidDensityLbPerFt3?: number;
+  fluidViscosityCp?: number;
+  minRemoteHeadFlowGpm?: number;
   startStepIndex?: number;
   branchEdgeIds?: string[];
   headNodeIds?: string[];
@@ -420,10 +596,8 @@ export interface SingleBranchSolveResult {
 /**
  * Walks m heads on a branch line (k = 1 ... m) at spacing S plus the starter segment
  * of length S/2 to the cross-main junction J.
- * - At head 1: q_1 = max(d_design * A_s, K * sqrt(7.0)), P_1 = (q_1 / K)^2.
- * - For each segment k: Le,k = (f_fit - 1.0) * L_k, Lt,k = f_fit * L_k,
- *   p_k = hazenWilliamsLossPerFt(Q_k, C, d_k), Pf,k = p_k * Lt,k,
- *   Pe,k = 0.433 * (z_from - z_to), P_next = P_k + Pf,k + Pe,k.
+ * - Supports Hazen-Williams (0.433 psi/ft) and Darcy-Weisbach ((rho/144) psi/ft).
+ * - Supports optional NFPA 13 §28.2.3 Velocity Pressure (Pn = Pt - Pv) solving to < 1e-7 psi.
  * - Returns branch step rows, total branch flow Q_b, junction pressure P_J,
  *   and branch equivalent K-factor K_branch(m) = Q_b / sqrt(P_J).
  */
@@ -439,38 +613,88 @@ export function solveSingleBranchLine(params: SingleBranchSolveParams): SingleBr
   const cautionV = params.velocityCautionFtPerSec ?? 20.0;
   const criticalV = params.velocityCriticalFtPerSec ?? 32.0;
   const hazard = params.hazardClass ?? "OH1";
+  const frictionModel = params.frictionModel ?? "hazen-williams";
+  const fluidDensity = params.fluidDensityLbPerFt3 ?? 62.4;
+  const fluidViscosity = params.fluidViscosityCp ?? 1.0;
+  const roughnessIn = resolvePipeRoughnessIn(params.pipeMaterialId);
+  const includePv = Boolean(params.includeVelocityPressure);
 
   // Head 1 initialization (NFPA 13 §28.2.4.9.1 minimum 7.0 psi)
   const minHeadFlow7Psi = sprinklerDischargeFlowGpm(kFactor, 7.0);
   const densityFlow = params.designDensityGpmPerFt2 * params.coveragePerHeadFt2;
-  const q1 = Math.max(densityFlow, minHeadFlow7Psi);
-  const p1 = (q1 / kFactor) ** 2;
+  const q1 = Math.max(densityFlow, minHeadFlow7Psi, params.minRemoteHeadFlowGpm ?? 0);
+  const pNormal1 = Math.max(7.0, (q1 / kFactor) ** 2);
 
   if (m === 0) {
     return {
       steps: [],
       totalBranchFlowGpm: 0,
-      junctionPressurePsi: p1,
+      junctionPressurePsi: pNormal1,
       branchKFactor: 0,
       remoteHeadFlowGpm: q1,
-      remoteHeadPressurePsi: p1,
+      remoteHeadPressurePsi: pNormal1,
     };
   }
 
   const steps: HydraulicStepRow[] = [];
-  let currentPressurePsi = p1;
+  let currentPressurePsi = pNormal1;
   let cumulativeFlowGpm = 0;
   const startStep = params.startStepIndex ?? 1;
 
   for (let k = 1; k <= m; k++) {
     const idx = k - 1;
-    const qHead = k === 1 ? q1 : sprinklerDischargeFlowGpm(kFactor, currentPressurePsi);
-    cumulativeFlowGpm += qHead;
+    let qHead: number;
+    let nominalIn: NominalPipeSize;
+    let actualIdIn: number;
+    let velPressurePsi: number;
+    let upstreamTotalPressurePsi: number;
+    let upstreamNormalPressurePsi: number;
 
-    const nominalIn =
-      params.branchSegmentNominalSizes?.[idx] ??
-      seedBranchNominalIn(k, hazard, params.pipeMaterialId, cumulativeFlowGpm, params.branchNominalOverride);
-    const actualIdIn = resolveActualIdIn(params.pipeMaterialId, nominalIn);
+    if (k === 1) {
+      qHead = q1;
+      cumulativeFlowGpm = q1;
+      nominalIn =
+        params.branchSegmentNominalSizes?.[0] ??
+        seedBranchNominalIn(1, hazard, params.pipeMaterialId, q1, params.branchNominalOverride);
+      actualIdIn = resolveActualIdIn(params.pipeMaterialId, nominalIn);
+      velPressurePsi = velocityPressurePsi(q1, actualIdIn);
+      upstreamNormalPressurePsi = pNormal1;
+      upstreamTotalPressurePsi = includePv ? pNormal1 + velPressurePsi : pNormal1;
+    } else if (includePv) {
+      const estQ = cumulativeFlowGpm + sprinklerDischargeFlowGpm(kFactor, currentPressurePsi);
+      nominalIn =
+        params.branchSegmentNominalSizes?.[idx] ??
+        seedBranchNominalIn(k, hazard, params.pipeMaterialId, estQ, params.branchNominalOverride);
+      actualIdIn = resolveActualIdIn(params.pipeMaterialId, nominalIn);
+      const solved = solveOrificeWithVelocityPressure(
+        kFactor,
+        currentPressurePsi,
+        cumulativeFlowGpm,
+        actualIdIn,
+      );
+      qHead = solved.flowAddedGpm;
+      cumulativeFlowGpm += qHead;
+      velPressurePsi = velocityPressurePsi(cumulativeFlowGpm, actualIdIn);
+      upstreamTotalPressurePsi = currentPressurePsi;
+      upstreamNormalPressurePsi = Math.max(0.01, upstreamTotalPressurePsi - velPressurePsi);
+    } else {
+      qHead = sprinklerDischargeFlowGpm(kFactor, currentPressurePsi);
+      cumulativeFlowGpm += qHead;
+      nominalIn =
+        params.branchSegmentNominalSizes?.[idx] ??
+        seedBranchNominalIn(
+          k,
+          hazard,
+          params.pipeMaterialId,
+          cumulativeFlowGpm,
+          params.branchNominalOverride,
+        );
+      actualIdIn = resolveActualIdIn(params.pipeMaterialId, nominalIn);
+      velPressurePsi = velocityPressurePsi(cumulativeFlowGpm, actualIdIn);
+      upstreamTotalPressurePsi = currentPressurePsi;
+      upstreamNormalPressurePsi = upstreamTotalPressurePsi;
+    }
+
     const straightLengthFt = k < m ? sFt : starterLengthFt;
 
     const segFittings = params.segmentFittings?.[idx];
@@ -489,22 +713,25 @@ export function solveSingleBranchLine(params: SingleBranchSolveParams): SingleBr
     }
 
     const totalLengthFt = straightLengthFt + fittingEquivLengthFt;
-    const frictionLossPerFtPsi = hazenWilliamsLossPerFt(cumulativeFlowGpm, cFactor, actualIdIn);
-    const segmentFrictionLossPsi = frictionLossPerFtPsi * totalLengthFt;
+    const { frictionLossPerFtPsi, segmentFrictionLossPsi } = computeSegmentFrictionLoss(
+      cumulativeFlowGpm,
+      totalLengthFt,
+      actualIdIn,
+      cFactor,
+      roughnessIn,
+      frictionModel,
+      fluidDensity,
+      fluidViscosity,
+    );
 
     const elevFromFt = params.headElevationsFt?.[idx] ?? baseElevFt;
     const elevToFt =
       k < m ? (params.headElevationsFt?.[idx + 1] ?? baseElevFt) : (params.junctionElevationFt ?? baseElevFt);
-    const elevLossPsi = elevationLossPsi(elevFromFt - elevToFt);
+    const elevLossPsi = computeSegmentElevLossPsi(elevFromFt - elevToFt, frictionModel, fluidDensity);
 
     const velocityFtPerSec = pipeVelocityFtPerSec(cumulativeFlowGpm, actualIdIn);
-    const velPressurePsi = velocityPressurePsi(cumulativeFlowGpm, actualIdIn);
     const velocityStatus = getVelocityStatus(velocityFtPerSec, cautionV, criticalV);
 
-    const upstreamTotalPressurePsi = currentPressurePsi;
-    const upstreamNormalPressurePsi = params.includeVelocityPressure
-      ? Math.max(0.01, upstreamTotalPressurePsi - velPressurePsi)
-      : upstreamTotalPressurePsi;
     const downstreamTotalPressurePsi = upstreamTotalPressurePsi + segmentFrictionLossPsi + elevLossPsi;
 
     const fromNodeId = params.headNodeIds?.[idx] ?? `H_${bIdx}_${k}`;
@@ -555,7 +782,7 @@ export function solveSingleBranchLine(params: SingleBranchSolveParams): SingleBr
     junctionPressurePsi,
     branchKFactor,
     remoteHeadFlowGpm: q1,
-    remoteHeadPressurePsi: p1,
+    remoteHeadPressurePsi: pNormal1,
   };
 }
 
@@ -577,6 +804,9 @@ export interface RemoteAreaGeometryLike {
   headsPerBranchNb: number;
   activeBranchLines: number;
   headsOnLastBranch?: number;
+  remoteHeadFlowGpm?: number;
+  remoteHeadPressurePsi?: number;
+  sprinklerCurveMode?: SprinklerCurveMode;
 }
 
 export interface SynthesizedNetworkLike {
@@ -615,6 +845,17 @@ export interface TreeHydraulicsResult {
   remoteArea: RemoteAreaGeometryLike & {
     remoteHeadFlowGpm: number;
     remoteHeadPressurePsi: number;
+  };
+  valveLosses?: {
+    source: "HEURISTIC" | "VALVE_CURVE";
+    totalValveLossPsi: number;
+    items: ValveLossBreakdownItem[];
+  };
+  autoSizerSummary?: {
+    enabled: boolean;
+    iterations: number;
+    converged: boolean;
+    resizedEdges: AutoSizerResizedEdge[];
   };
 }
 
@@ -734,10 +975,26 @@ export function solveTreeHydraulics(
   }
 
   const geom = geometry ?? computeFallbackRemoteAreaGeometry(input);
+
+  // Route general Tier 2 explicit Tree DAG graphs (and auto-sizer) while preserving Tier 1 GLD-08 partial graph path
+  if (input.network.kind === "graph" && !isLegacyTier1PartialGraph(input, geom.totalOperatingHeadsN)) {
+    if (input.autoSizeUnlockedEdges) {
+      const autoRes = autoSizeGraphTree(input, geom);
+      return {
+        ...autoRes.hydraulicsResult,
+        autoSizerSummary: autoRes.summary,
+      };
+    }
+    return solveGeneralTreeDag(input, geom);
+  }
+
   const cFactor = resolveHazenWilliamsCFactor(input);
   const fFit = input.heuristics.fittingMultiplier;
   const cautionV = input.heuristics.velocityCautionFtPerSec;
   const criticalV = input.heuristics.velocityCriticalFtPerSec;
+  const frictionModel = input.frictionModel;
+  const fluidProps = resolveFluidProps(input);
+  const roughnessIn = resolvePipeRoughnessIn(input.pipeMaterialId);
 
   const hMaxFt =
     input.network.kind === "idealized-tree"
@@ -807,6 +1064,10 @@ export function solveTreeHydraulics(
     velocityCautionFtPerSec: cautionV,
     velocityCriticalFtPerSec: criticalV,
     includeVelocityPressure: input.includeVelocityPressure,
+    frictionModel,
+    fluidDensityLbPerFt3: fluidProps.densityLbPerFt3,
+    fluidViscosityCp: fluidProps.dynamicViscosityCp,
+    minRemoteHeadFlowGpm: geom.remoteHeadFlowGpm,
     startStepIndex: 1,
     branchEdgeIds: branch1EdgeIds,
     headNodeIds: branch1HeadIds,
@@ -838,6 +1099,10 @@ export function solveTreeHydraulics(
       velocityCautionFtPerSec: cautionV,
       velocityCriticalFtPerSec: criticalV,
       includeVelocityPressure: input.includeVelocityPressure,
+      frictionModel,
+      fluidDensityLbPerFt3: fluidProps.densityLbPerFt3,
+      fluidViscosityCp: fluidProps.dynamicViscosityCp,
+      minRemoteHeadFlowGpm: geom.remoteHeadFlowGpm,
     });
     kBranchLast = lastBranchSolve.branchKFactor;
   }
@@ -854,8 +1119,15 @@ export function solveTreeHydraulics(
   // Step 3: Walk cross main junctions J_1 -> J_2 ... -> J_{n_br}
   let currentJunctionPressurePsi = branch1Solve.junctionPressurePsi;
   let cumulativeMainFlowGpm = branch1Solve.totalBranchFlowGpm;
+  let flowAddedAtCurrentJunction = branch1Solve.totalBranchFlowGpm;
 
   const cmEdges = graphEdges?.filter((e) => e.group === "CROSS_MAIN");
+  const fmEdge = graphEdges?.find((e) => e.group === "FEED_MAIN");
+  const estFeedMainNominalIn =
+    overrides.feedMainNominalIn ??
+    fmEdge?.nominalIn ??
+    network?.feedMainNominalIn ??
+    seedMainNominalIn(estimatedTotalSprinklerFlowGpm, input.pipeMaterialId, 10.0, "2");
 
   for (let b = 1; b <= nBr - 1; b++) {
     const cmEdge = cmEdges?.[b - 1];
@@ -883,14 +1155,26 @@ export function solveTreeHydraulics(
     }
 
     const totalLengthFt = straightLengthFt + fittingEquivLengthFt;
-    const frictionLossPerFtPsi = hazenWilliamsLossPerFt(cumulativeMainFlowGpm, cFactor, cmActualIdIn);
-    const segmentFrictionLossPsi = frictionLossPerFtPsi * totalLengthFt;
+    const { frictionLossPerFtPsi, segmentFrictionLossPsi } = computeSegmentFrictionLoss(
+      cumulativeMainFlowGpm,
+      totalLengthFt,
+      cmActualIdIn,
+      cFactor,
+      roughnessIn,
+      frictionModel,
+      fluidProps.densityLbPerFt3,
+      fluidProps.dynamicViscosityCp,
+    );
 
     const fromNodeId = cmEdge?.fromNodeId ?? `J_${b}`;
     const toNodeId = cmEdge?.toNodeId ?? `J_${b + 1}`;
     const elevFromFt = nodeMap.get(fromNodeId)?.zFt ?? hMaxFt;
     const elevToFt = nodeMap.get(toNodeId)?.zFt ?? hMaxFt;
-    const elevLossPsi = elevationLossPsi(elevFromFt - elevToFt);
+    const elevLossPsi = computeSegmentElevLossPsi(
+      elevFromFt - elevToFt,
+      frictionModel,
+      fluidProps.densityLbPerFt3,
+    );
 
     const velocityFtPerSec = pipeVelocityFtPerSec(cumulativeMainFlowGpm, cmActualIdIn);
     const velPressurePsi = velocityPressurePsi(cumulativeMainFlowGpm, cmActualIdIn);
@@ -902,11 +1186,7 @@ export function solveTreeHydraulics(
       : upstreamTotalPressurePsi;
     const downstreamTotalPressurePsi = upstreamTotalPressurePsi + segmentFrictionLossPsi + elevLossPsi;
 
-    const flowAddedAtThisJunction =
-      b === 1
-        ? branch1Solve.totalBranchFlowGpm
-        : (b === nBr ? kBranchLast : kBranchFull) * Math.sqrt(upstreamTotalPressurePsi);
-
+    const flowAddedAtThisJunction = flowAddedAtCurrentJunction;
     const kUsedForUpstreamBranch = b === nBr ? kBranchLast : kBranchFull;
 
     hydraulicSteps.push({
@@ -941,15 +1221,28 @@ export function solveTreeHydraulics(
     currentJunctionPressurePsi = downstreamTotalPressurePsi;
     const nextBranchIndex = b + 1;
     const nextBranchK = nextBranchIndex === nBr ? kBranchLast : kBranchFull;
-    const nextBranchFlowGpm = nextBranchK * Math.sqrt(currentJunctionPressurePsi);
+    let nextBranchFlowGpm: number;
+    if (input.includeVelocityPressure) {
+      const nextOutNom =
+        b < nBr - 1
+          ? (overrides.crossMainNominalIn ?? cmEdges?.[b]?.nominalIn ?? actualCrossMainNominalIn)
+          : estFeedMainNominalIn;
+      const nextOutIdIn = resolveActualIdIn(input.pipeMaterialId, nextOutNom);
+      nextBranchFlowGpm = solveOrificeWithVelocityPressure(
+        nextBranchK,
+        currentJunctionPressurePsi,
+        cumulativeMainFlowGpm,
+        nextOutIdIn,
+      ).flowAddedGpm;
+    } else {
+      nextBranchFlowGpm = nextBranchK * Math.sqrt(currentJunctionPressurePsi);
+    }
+    flowAddedAtCurrentJunction = nextBranchFlowGpm;
     cumulativeMainFlowGpm += nextBranchFlowGpm;
   }
 
   const sprinklerFlowGpm = cumulativeMainFlowGpm;
-  const lastBranchInflowGpm =
-    nBr === 1
-      ? branch1Solve.totalBranchFlowGpm
-      : (nLast < nb ? kBranchLast : kBranchFull) * Math.sqrt(currentJunctionPressurePsi);
+  const lastBranchInflowGpm = flowAddedAtCurrentJunction;
 
   // Re-verify recommended main sizes using actual solved sprinklerFlowGpm (or keep consistent)
   const finalRecommendedCrossMainNominalIn =
@@ -970,7 +1263,6 @@ export function solveTreeHydraulics(
   // Step 4: Walk Feed Main (J_{n_br} -> R_top, if L_fm > 0)
   const activeCrossMainLengthFt =
     network?.crossMainLengthFt ?? Math.max(0, (nBr - 1) * geom.spacingBetweenBranchesFt);
-  const fmEdge = graphEdges?.find((e) => e.group === "FEED_MAIN");
   const feedMainLengthFt =
     fmEdge?.lengthFt ?? network?.feedMainLengthFt ?? Math.max(0, mainRunFt - activeCrossMainLengthFt);
 
@@ -1001,14 +1293,26 @@ export function solveTreeHydraulics(
     }
 
     const totalLengthFt = feedMainLengthFt + fittingEquivLengthFt;
-    const frictionLossPerFtPsi = hazenWilliamsLossPerFt(sprinklerFlowGpm, cFactor, fmActualIdIn);
-    const segmentFrictionLossPsi = frictionLossPerFtPsi * totalLengthFt;
+    const { frictionLossPerFtPsi, segmentFrictionLossPsi } = computeSegmentFrictionLoss(
+      sprinklerFlowGpm,
+      totalLengthFt,
+      fmActualIdIn,
+      cFactor,
+      roughnessIn,
+      frictionModel,
+      fluidProps.densityLbPerFt3,
+      fluidProps.dynamicViscosityCp,
+    );
 
     const fromNodeId = fmEdge?.fromNodeId ?? `J_${nBr}`;
     const toNodeId = fmEdge?.toNodeId ?? "R_TOP";
     const elevFromFt = nodeMap.get(fromNodeId)?.zFt ?? hMaxFt;
     const elevToFt = nodeMap.get(toNodeId)?.zFt ?? hMaxFt;
-    const elevLossPsi = elevationLossPsi(elevFromFt - elevToFt);
+    const elevLossPsi = computeSegmentElevLossPsi(
+      elevFromFt - elevToFt,
+      frictionModel,
+      fluidProps.densityLbPerFt3,
+    );
 
     const velocityFtPerSec = pipeVelocityFtPerSec(sprinklerFlowGpm, fmActualIdIn);
     const velPressurePsi = velocityPressurePsi(sprinklerFlowGpm, fmActualIdIn);
@@ -1056,10 +1360,11 @@ export function solveTreeHydraulics(
   // Step 5: Walk Vertical Riser (R_top -> R_base, if h_max > 0)
   const riserEdge = graphEdges?.find((e) => e.group === "RISER");
   const riserLengthFt = riserEdge?.lengthFt ?? network?.riserLengthFt ?? hMaxFt;
+  const riserNominalInUsed = overrides.riserNominalIn ?? riserEdge?.nominalIn ?? actualRiserNominalIn;
   let staticElevationLossPsi = 0;
 
   if (riserLengthFt > 0) {
-    const riserNominalIn = overrides.riserNominalIn ?? riserEdge?.nominalIn ?? actualRiserNominalIn;
+    const riserNominalIn = riserNominalInUsed;
     const riserActualIdIn = resolveActualIdIn(input.pipeMaterialId, riserNominalIn);
 
     let fittingEquivLengthFt: number;
@@ -1082,14 +1387,26 @@ export function solveTreeHydraulics(
     }
 
     const totalLengthFt = riserLengthFt + fittingEquivLengthFt;
-    const frictionLossPerFtPsi = hazenWilliamsLossPerFt(sprinklerFlowGpm, cFactor, riserActualIdIn);
-    const segmentFrictionLossPsi = frictionLossPerFtPsi * totalLengthFt;
+    const { frictionLossPerFtPsi, segmentFrictionLossPsi } = computeSegmentFrictionLoss(
+      sprinklerFlowGpm,
+      totalLengthFt,
+      riserActualIdIn,
+      cFactor,
+      roughnessIn,
+      frictionModel,
+      fluidProps.densityLbPerFt3,
+      fluidProps.dynamicViscosityCp,
+    );
 
     const fromNodeId = riserEdge?.fromNodeId ?? "R_TOP";
     const toNodeId = riserEdge?.toNodeId ?? "R_BASE";
     const elevFromFt = nodeMap.get(fromNodeId)?.zFt ?? riserLengthFt;
     const elevToFt = nodeMap.get(toNodeId)?.zFt ?? 0;
-    staticElevationLossPsi = elevationLossPsi(elevFromFt - elevToFt);
+    staticElevationLossPsi = computeSegmentElevLossPsi(
+      elevFromFt - elevToFt,
+      frictionModel,
+      fluidProps.densityLbPerFt3,
+    );
 
     const velocityFtPerSec = pipeVelocityFtPerSec(sprinklerFlowGpm, riserActualIdIn);
     const velPressurePsi = velocityPressurePsi(sprinklerFlowGpm, riserActualIdIn);
@@ -1134,7 +1451,39 @@ export function solveTreeHydraulics(
     currentPressurePsi = downstreamTotalPressurePsi;
   }
 
-  const riserValveAllowancePsi = input.heuristics.riserValveLossPsi;
+  // Step 6: Evaluate Riser Valve/Backflow Assembly Curves (GM-30) or Tier 1 Flat Heuristic
+  const safeHaz: Exclude<HazardClass, "STORAGE_OVER_12FT"> =
+    input.hazardClass === "STORAGE_OVER_12FT" ? "OH1" : input.hazardClass;
+  const defaultTotalHose = input.sprinklerCurveMode === "RESIDENTIAL" ? 100 : DEFAULT_TOTAL_HOSE_GPM[safeHaz];
+  const totalHoseForRiser = input.totalHoseAllowanceGpmOverride ?? defaultTotalHose;
+  const insideHoseForRiser = Math.min(input.insideHoseAllowanceGpm, totalHoseForRiser);
+  const riserBaseFlowGpm = sprinklerFlowGpm + insideHoseForRiser;
+
+  const riserValveEval = evaluateRiserValves(
+    input.riserValveIds ?? [],
+    riserNominalInUsed,
+    riserBaseFlowGpm,
+    input.riserCustomValveLossPsi,
+  );
+
+  const riserValveAllowancePsi =
+    riserValveEval.source === "VALVE_CURVE"
+      ? riserValveEval.totalLossPsi
+      : input.heuristics.riserValveLossPsi;
+
+  const valveLosses: NonNullable<TreeHydraulicsResult["valveLosses"]> =
+    riserValveEval.source === "VALVE_CURVE"
+      ? {
+          source: "VALVE_CURVE",
+          totalValveLossPsi: riserValveEval.totalLossPsi,
+          items: riserValveEval.items,
+        }
+      : {
+          source: "HEURISTIC",
+          totalValveLossPsi: riserValveAllowancePsi,
+          items: [],
+        };
+
   const systemDemandPressurePsi = currentPressurePsi + riserValveAllowancePsi;
 
   return {
@@ -1160,5 +1509,6 @@ export function solveTreeHydraulics(
       remoteHeadFlowGpm: branch1Solve.remoteHeadFlowGpm,
       remoteHeadPressurePsi: branch1Solve.remoteHeadPressurePsi,
     },
+    valveLosses,
   };
 }

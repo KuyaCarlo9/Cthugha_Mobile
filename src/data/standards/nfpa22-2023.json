@@ -11,5 +11,16 @@
     "defaultFreeboardPct": 10.0,
     "minVortexPlateSubmergenceIn": 6.0,
     "minSuctionInvertClearanceIn": 6.0
+  },
+  "cisternDefaults": {
+    "defaultAspectRatio": 2.0,
+    "defaultEffectiveDepthFt": 9.84251968503937,
+    "minFreeboardFt": 1.0,
+    "suctionDeadZoneFt": 1.0,
+    "vortexPlateWidthMultiplier": 2.0,
+    "minVortexPlateWidthIn": 12.0,
+    "cubicFeetPerGallon": 0.13368055555555555,
+    "gallonsPerCubicFoot": 7.480519480519481,
+    "vortexClause": "NFPA 22 (2023) §14.2.13"
   }
 }

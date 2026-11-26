@@ -1,3 +1,4 @@
+import nfpa13Data from "../data/standards/nfpa13-2022.json";
 import type {
   GuardrailFlag,
   HazardClass,
@@ -6,7 +7,10 @@ import type {
   ProjectInput,
 } from "../schema/afss.schema";
 import type { DemandPayload, EquipmentPayload, SizeEquipmentResult } from "./equipment";
+import { computeRemoteAreaGeometry } from "./geometry";
+import { isLegacyTier1PartialGraph, validateTreeDagTopology } from "./graphSolver";
 import type { RemoteAreaGeometryLike, TreeHydraulicsResult } from "./hydraulics";
+import type { NpshEvaluationResult } from "./npshAndTank";
 
 // ============================================================================
 // NFPA 13 (2022) Spacing & Duration Bounds for Validation
@@ -117,16 +121,70 @@ export function validatePreSolve(input: ProjectInput): GuardrailFlag[] {
     });
   }
 
-  // 4. Darcy-Weisbach antifreeze friction model (Tier 2 hook)
-  if (input.frictionModel === "darcy-weisbach") {
+  // 4. Antifreeze > 40 gal requires Darcy-Weisbach friction model (NFPA 13 §28.2.2.1.3, GM-32)
+  if (
+    input.fluid &&
+    input.fluid.antifreezeVolumeGal > nfpa13Data.constants.antifreezeMaxHazenWilliamsGal &&
+    input.frictionModel !== "darcy-weisbach"
+  ) {
     flags.push({
-      code: "BLOCK_DARCY_TIER2",
+      code: "BLOCK_ANTIFREEZE_REQUIRES_DARCY",
       severity: "BLOCK",
-      title: "Darcy-Weisbach Antifreeze Solver Requires Tier 2 Engine",
-      message:
-        "Antifreeze systems > 40 gal (150 L) require Darcy-Weisbach temperature-dependent viscosity and density pipe segment solving in Tier 2.",
-      citation: "NFPA 13 (2022) §28.2.2.1.3",
-      remediation: 'Switch frictionModel to "hazen-williams" for water-filled or dry-pipe systems.',
+      title: "Antifreeze System (> 40 gal) Requires Darcy-Weisbach Friction Model",
+      message: `Antifreeze system volume (${input.fluid.antifreezeVolumeGal} gal) exceeds the 40 gal (150 L) NFPA 13 §28.2.2.1.3 threshold where Hazen-Williams is prohibited; temperature-dependent Darcy-Weisbach calculation is mandatory.`,
+      citation: "NFPA 13 (2022) §28.2.2.1.3 & §8.6",
+      remediation:
+        'Switch frictionModel to "darcy-weisbach" to evaluate antifreeze viscosity and fluid-density static head.',
+    });
+  }
+
+  // 4b. Explicit graph network must be a valid acyclic Tree DAG (GM-33)
+  if (input.network.kind === "graph") {
+    const estHeadsN = computeRemoteAreaGeometry(input).totalOperatingHeadsN;
+    if (!isLegacyTier1PartialGraph(input, estHeadsN)) {
+      const topo = validateTreeDagTopology(input.network.nodes, input.network.edges);
+      if (!topo.ok) {
+        flags.push({
+          code: "BLOCK_GRAPH_NOT_A_TREE",
+          severity: "BLOCK",
+          title: "Pipe Network Graph Is Not a Valid Acyclic Tree DAG",
+          message: `Explicit pipe network failed Tree DAG topology validation: ${topo.reason}`,
+          citation: "NFPA 13 (2022) §28.2.4 & Tree DAG Topology Guardrail (GM-33)",
+          remediation:
+            "Remove cycles, loops, disconnected branches, or nodes with out-degree > 1 so every path flows to a single RISER_BASE / SUPPLY root.",
+        });
+      }
+    }
+  }
+
+  // 4c. Extended Coverage (EC) unsupported on Extra Hazard (EH1/EH2) (GM-35)
+  if (
+    input.sprinklerCurveMode === "EXTENDED_COVERAGE" &&
+    (input.hazardClass === "EH1" || input.hazardClass === "EH2")
+  ) {
+    flags.push({
+      code: "BLOCK_EC_UNSUPPORTED_HAZARD",
+      severity: "BLOCK",
+      title: "Extended Coverage (EC) Sprinklers Not Supported for Extra Hazard (EH1/EH2)",
+      message: `Extended Coverage (EC) occupancy curves are restricted to Light Hazard (LH) and Ordinary Hazard (OH1/OH2) in Tier 2, not ${input.hazardClass}.`,
+      citation: "NFPA 13 (2022) Table 11.2.2.1.2 & §19.2.3.2.5",
+      remediation:
+        'Switch sprinklerCurveMode to "STANDARD_SPRAY" for Extra Hazard or select an LH/OH1/OH2 occupancy.',
+    });
+  }
+
+  // 4d. Residential sprinkler mode requires wet-pipe Light Hazard (GM-35)
+  if (
+    input.sprinklerCurveMode === "RESIDENTIAL" &&
+    (input.systemType !== "wet" || input.hazardClass !== "LH")
+  ) {
+    flags.push({
+      code: "BLOCK_RESIDENTIAL_REQUIRES_WET_LH",
+      severity: "BLOCK",
+      title: "Residential Sprinkler Mode Requires Wet-Pipe Light Hazard System",
+      message: `NFPA 13 §19.4 residential compartment design requires a wet-pipe Light Hazard (LH) occupancy (received systemType="${input.systemType}", hazardClass="${input.hazardClass}").`,
+      citation: "NFPA 13 (2022) §19.4.1 & §19.4.2",
+      remediation: 'Set systemType to "wet" and hazardClass to "LH", or switch to Standard Spray mode.',
     });
   }
 
@@ -161,19 +219,48 @@ export function validatePreSolve(input: ProjectInput): GuardrailFlag[] {
     });
   }
 
-  // 7. Invalid municipal flow test: P_R >= P_S
-  if (
-    input.supply.mode === "MUNICIPAL" &&
-    input.supply.residualPressurePsi >= input.supply.staticPressurePsi
-  ) {
+  // 6b. HDPE DR11 prohibited in dry-pipe systems (underground wet supply only, GM-33)
+  const usesHdpe =
+    input.pipeMaterialId === "HDPE_DR11" ||
+    (input.network.kind === "graph" && input.network.edges.some((e) => e.materialId === "HDPE_DR11"));
+  if (usesHdpe && input.systemType === "dry") {
     flags.push({
-      code: "BLOCK_MUNICIPAL_PR_GTE_PS",
+      code: "BLOCK_HDPE_ABOVEGROUND_OR_DRY",
       severity: "BLOCK",
-      title: "Invalid Municipal Hydrant Flow Test (Residual >= Static Pressure)",
-      message: `Municipal residual pressure (${input.supply.residualPressurePsi} psi) must be strictly less than static pressure (${input.supply.staticPressurePsi} psi) during flow Q_F.`,
-      citation: "NFPA 13 (2022) §28.2.1 & NFPA 291",
-      remediation: "Enter a valid hydrant flow test where residual pressure P_R < static pressure P_S.",
+      title: "HDPE DR 11 Pipe Prohibited in Dry-Pipe Systems",
+      message:
+        "AWWA C906 HDPE DR 11 fire main pipe is listed strictly for buried wet underground private fire service mains and cannot be used in dry-pipe systems.",
+      citation: "NFPA 13 (2022) §7.3 & NFPA 24 / AWWA C906",
+      remediation:
+        "Change pipe material to Black Steel or Galvanized Steel for dry-pipe systems, or switch to wet pipe.",
     });
+  }
+
+  // 7. Invalid municipal flow test: P_R >= P_S (primary + every additional flow test, GM-34)
+  if (input.supply.mode === "MUNICIPAL") {
+    const allTests = [
+      {
+        index: 0,
+        staticPressurePsi: input.supply.staticPressurePsi,
+        residualPressurePsi: input.supply.residualPressurePsi,
+      },
+      ...(input.supply.additionalFlowTests ?? []).map((t, idx) => ({
+        index: idx + 1,
+        staticPressurePsi: t.staticPressurePsi,
+        residualPressurePsi: t.residualPressurePsi,
+      })),
+    ];
+    const invalidTest = allTests.find((t) => t.residualPressurePsi >= t.staticPressurePsi);
+    if (invalidTest) {
+      flags.push({
+        code: "BLOCK_MUNICIPAL_PR_GTE_PS",
+        severity: "BLOCK",
+        title: "Invalid Municipal Hydrant Flow Test (Residual >= Static Pressure)",
+        message: `Municipal flow test #${invalidTest.index + 1} residual pressure (${invalidTest.residualPressurePsi} psi) must be strictly less than static pressure (${invalidTest.staticPressurePsi} psi) during flow Q_F.`,
+        citation: "NFPA 13 (2022) §28.2.1 & NFPA 291",
+        remediation: "Enter valid hydrant flow test(s) where residual pressure P_R < static pressure P_S.",
+      });
+    }
   }
 
   // 8. Quick-Response checked on eligible wet LH/OH system without ceilingHeightFt
@@ -197,7 +284,11 @@ export function validatePreSolve(input: ProjectInput): GuardrailFlag[] {
   // 9. Sprinkler spacing S > S_max or L > S_max or S * L > A_{s,max}
   if (input.hazardClass !== "STORAGE_OVER_12FT") {
     const haz = input.hazardClass;
-    const defSp = DEFAULT_SPACING_BY_HAZARD[haz];
+    const curveMode = input.sprinklerCurveMode ?? "STANDARD_SPRAY";
+    const defSp =
+      curveMode === "EXTENDED_COVERAGE"
+        ? { sFt: nfpa13Data.extendedCoverage.maxSpacingFt, lFt: nfpa13Data.extendedCoverage.maxSpacingFt }
+        : DEFAULT_SPACING_BY_HAZARD[haz];
     const sFt =
       input.network.kind === "idealized-tree" ? (input.network.spacingAlongBranchFt ?? defSp.sFt) : defSp.sFt;
     const lFt =
@@ -205,14 +296,24 @@ export function validatePreSolve(input: ProjectInput): GuardrailFlag[] {
         ? (input.network.spacingBetweenBranchesFt ?? defSp.lFt)
         : defSp.lFt;
 
-    // NFPA 13 Table 10.2.4.2.1(c): EH allows 130 ft² / 15 ft spacing if design density < 0.25 gpm/ft²
-    const effDensity =
-      input.designDensityGpmPerFt2Override ??
-      (haz === "LH" ? 0.1 : haz === "OH1" ? 0.15 : haz === "OH2" ? 0.2 : haz === "EH1" ? 0.3 : 0.4);
-    const sMaxFt =
-      (haz === "EH1" || haz === "EH2") && effDensity < 0.25 ? 15.0 : MAX_SPACING_FT_BY_HAZARD[haz];
-    const asMaxFt2 =
-      (haz === "EH1" || haz === "EH2") && effDensity < 0.25 ? 130.0 : MAX_COVERAGE_FT2_BY_HAZARD[haz];
+    let sMaxFt: number;
+    let asMaxFt2: number;
+    if (curveMode === "EXTENDED_COVERAGE") {
+      sMaxFt = nfpa13Data.extendedCoverage.maxSpacingFt;
+      asMaxFt2 = nfpa13Data.extendedCoverage.maxProtectionAreaFt2;
+    } else if (curveMode === "RESIDENTIAL") {
+      sMaxFt = nfpa13Data.residential.maxSpacingFt;
+      asMaxFt2 = nfpa13Data.residential.maxProtectionAreaFt2;
+    } else {
+      // NFPA 13 Table 10.2.4.2.1(c): EH allows 130 ft² / 15 ft spacing if design density < 0.25 gpm/ft²
+      const effDensity =
+        input.designDensityGpmPerFt2Override ??
+        (haz === "LH" ? 0.1 : haz === "OH1" ? 0.15 : haz === "OH2" ? 0.2 : haz === "EH1" ? 0.3 : 0.4);
+      sMaxFt = (haz === "EH1" || haz === "EH2") && effDensity < 0.25 ? 15.0 : MAX_SPACING_FT_BY_HAZARD[haz];
+      asMaxFt2 =
+        (haz === "EH1" || haz === "EH2") && effDensity < 0.25 ? 130.0 : MAX_COVERAGE_FT2_BY_HAZARD[haz];
+    }
+
     const coverageFt2 = sFt * lFt;
 
     if (sFt > sMaxFt + 1e-9 || lFt > sMaxFt + 1e-9 || coverageFt2 > asMaxFt2 + 1e-9) {
@@ -220,8 +321,13 @@ export function validatePreSolve(input: ProjectInput): GuardrailFlag[] {
         code: "BLOCK_SPACING_EXCEEDS_NFPA13_MAX",
         severity: "BLOCK",
         title: "Sprinkler Spacing or Protection Area Exceeds NFPA 13 Maximum",
-        message: `Spacing ${sFt} ft x ${lFt} ft (${coverageFt2.toFixed(1)} ft²) exceeds NFPA 13 limit for ${haz} (max distance ${sMaxFt} ft, max coverage ${asMaxFt2} ft²).`,
-        citation: "NFPA 13 (2022) Tables 10.2.4.2.1(a)–(c)",
+        message: `Spacing ${sFt} ft x ${lFt} ft (${coverageFt2.toFixed(1)} ft²) exceeds NFPA 13 limit for ${haz} (${curveMode}, max distance ${sMaxFt} ft, max coverage ${asMaxFt2} ft²).`,
+        citation:
+          curveMode === "EXTENDED_COVERAGE"
+            ? "NFPA 13 (2022) Table 11.2.2.1.2"
+            : curveMode === "RESIDENTIAL"
+              ? "NFPA 13 (2022) §19.4 & Chapter 12"
+              : "NFPA 13 (2022) Tables 10.2.4.2.1(a)–(c)",
         remediation: `Reduce sprinkler spacing S and L to <= ${sMaxFt} ft and head coverage S x L to <= ${asMaxFt2} ft².`,
       });
     }
@@ -256,6 +362,7 @@ export interface PostSolveValidationContext {
   equipment?: EquipmentPayload;
   hydraulicSteps?: HydraulicStepRow[];
   pipeSchedule?: PipeScheduleRow[];
+  npshEvaluation?: NpshEvaluationResult;
 }
 
 /**
@@ -284,6 +391,7 @@ export function validatePostSolve(
   let equipment: EquipmentPayload | undefined;
   let hydraulicSteps: HydraulicStepRow[] = [];
   let remoteArea: RemoteAreaGeometryLike | undefined;
+  let npshEvaluation: NpshEvaluationResult | undefined;
 
   if ("schemaVersion" in arg1 && "hazardClass" in arg1) {
     input = arg1;
@@ -294,10 +402,12 @@ export function validatePostSolve(
     } else if (arg2 && "demand" in arg2 && "equipment" in arg2) {
       demand = arg2.demand;
       equipment = arg2.equipment;
+      npshEvaluation = arg2.npshEvaluation;
     }
     if (arg3) {
       demand = arg3.demand;
       equipment = arg3.equipment;
+      npshEvaluation = arg3.npshEvaluation;
     }
   } else {
     input = arg1.input;
@@ -306,6 +416,7 @@ export function validatePostSolve(
     demand = arg1.demand ?? arg1.equipmentResult?.demand;
     equipment = arg1.equipment ?? arg1.equipmentResult?.equipment;
     hydraulicSteps = arg1.hydraulicSteps ?? arg1.hydraulics?.hydraulicSteps ?? [];
+    npshEvaluation = arg1.npshEvaluation ?? arg1.equipmentResult?.npshEvaluation;
   }
 
   const flags: GuardrailFlag[] = [];
@@ -321,6 +432,47 @@ export function validatePostSolve(
       citation: "NFPA 20 (2022) §4.10.1 & Table 4.22(a)",
       remediation:
         "Subdivide the system into multiple zones or use Tier 4 multi-pump parallel fire pump sizing.",
+    });
+  }
+
+  // 1b. Hard BLOCK / WARN: Pump Suction NPSHa vs. NPSHr Cavitation Verification (GM-34)
+  if (npshEvaluation) {
+    if (npshEvaluation.npshAvailableFt <= 0) {
+      flags.push({
+        code: "BLOCK_NPSH_NON_POSITIVE",
+        severity: "BLOCK",
+        title: "Non-Positive Pump Suction NPSHa (<= 0 ft) — Hydraulic Vapor Lock",
+        message: `Calculated NPSHa at 150% rated pump flow is ${npshEvaluation.npshAvailableFt.toFixed(2)} ft (<= 0 ft), resulting in guaranteed suction vapor lock / cavitation failure.`,
+        citation: "NFPA 20 (2022) §4.16.3 & Hydraulic Institute Suction Standard (GM-34)",
+        remediation:
+          "Eliminate suction lift (provide positive flooded suction head), shorten suction piping, or upsize suction header diameter.",
+      });
+    } else if (npshEvaluation.cavitationRisk) {
+      flags.push({
+        code: "WARN_NPSH_CAVITATION_RISK",
+        severity: "WARN",
+        title: "Fire Pump Suction Cavitation Risk (NPSHa < NPSHr + 2.0 ft Margin)",
+        message: `Available NPSHa (${npshEvaluation.npshAvailableFt.toFixed(2)} ft) is below NPSHr (${npshEvaluation.npshRequiredFt.toFixed(2)} ft) + 2.0 ft safety margin at 150% rated flow.`,
+        citation: "NFPA 20 (2022) §4.16.3 (GM-34)",
+        remediation:
+          "Increase flooded cistern head, upsize suction pipe diameter, or select a vertical turbine / lower-NPSHr pump.",
+      });
+    }
+  }
+
+  // 1c. Extended Coverage (EC) K-factor advisory for OH1/OH2 (GM-35)
+  if (
+    input.sprinklerCurveMode === "EXTENDED_COVERAGE" &&
+    (input.hazardClass === "OH1" || input.hazardClass === "OH2") &&
+    input.kFactor < 11.2
+  ) {
+    flags.push({
+      code: "WARN_EC_K_FACTOR_LOW",
+      severity: "WARN",
+      title: "Extended Coverage Ordinary Hazard Requires K >= 11.2 Sprinkler",
+      message: `Selected sprinkler K-factor (K=${input.kFactor}) is below the 11.2 minimum typically listed for Extended Coverage Ordinary Hazard (${input.hazardClass}) sprinklers.`,
+      citation: "NFPA 13 (2022) Table 11.2.2.1.2 (GM-35)",
+      remediation: "Select K = 11.2, 14.0, or 16.8 for Extended Coverage Ordinary Hazard systems.",
     });
   }
 
@@ -380,14 +532,18 @@ export function validatePostSolve(
     }
   }
 
-  // 5. High-Rise Elevation >= 15.0 m (49.21 ft) or Storeys >= 4 Standpipe Exclusion (GM-07)
+  // 5. High-Rise Elevation >= 15.0 m (49.21 ft) or Storeys >= 4 Standpipe Exclusion (GM-07, GM-31)
   const hMaxFt =
     input.network.kind === "idealized-tree"
       ? input.network.highestSprinklerElevFt
       : Math.max(0, ...input.network.nodes.map((n) => n.zFt));
   const storeys = input.projectMeta?.buildingStoreys;
+  const standpipeIncluded = input.standpipe?.enabled === true && input.standpipe.standpipeCount > 0;
 
-  if (hMaxFt >= HIGH_RISE_THRESHOLD_FT - 0.005 || (storeys !== undefined && storeys >= 4)) {
+  if (
+    !standpipeIncluded &&
+    (hMaxFt >= HIGH_RISE_THRESHOLD_FT - 0.005 || (storeys !== undefined && storeys >= 4))
+  ) {
     flags.push({
       code: "WARN_STANDPIPE_NOT_INCLUDED_TIER1",
       severity: "WARN",
@@ -396,7 +552,7 @@ export function validatePostSolve(
         "Standpipe demand (NFPA 14 / RA 9514 §10.2.6.6) not included in Tier 1. Buildings with highest floor/sprinkler elevation >= 15.0 m (49.21 ft) or >= 4 storeys typically require wet/combination standpipe risers (500 gpm first + 250 gpm additional @ 100 psi top outlet).",
       citation: "RA 9514 RIRR (2019) §10.2.6.6 & NFPA 14 (2019)",
       remediation:
-        "Account for combined standpipe flow and 100 psi residual pressure separately, or use the Tier 2 combined standpipe solver.",
+        "Enable Tier 2 Combined Standpipe Demand (NFPA 14) or account for standpipe flow and 100 psi residual pressure separately.",
     });
   }
 

@@ -25,6 +25,29 @@
     { "ratedFlowGpm": 4500, "minSuctionNominalIn": "16", "minDischargeNominalIn": "14" },
     { "ratedFlowGpm": 5000, "minSuctionNominalIn": "16", "minDischargeNominalIn": "14" }
   ],
+  "npshrByRatedFlowFt": {
+    "25": 10,
+    "50": 10,
+    "100": 10,
+    "150": 10,
+    "200": 10,
+    "250": 10,
+    "300": 12,
+    "400": 12,
+    "450": 12,
+    "500": 12,
+    "750": 14,
+    "1000": 15,
+    "1250": 16,
+    "1500": 18,
+    "2000": 20,
+    "2500": 22,
+    "3000": 24,
+    "3500": 26,
+    "4000": 28,
+    "4500": 30,
+    "5000": 32
+  },
   "limits": {
     "minRatedNetPressurePsi": 40.0,
     "nominalChurnMultiplier": 1.2,
@@ -34,6 +57,7 @@
     "maxSuctionVelocityAt150PctFps": 15.0,
     "minMunicipalResidualPsi": 20.0,
     "jockeyPressureBandPsi": 10.0,
-    "firePumpCutInDropPsi": 5.0
+    "firePumpCutInDropPsi": 5.0,
+    "npshSafetyMarginFt": 2.0
   }
 }

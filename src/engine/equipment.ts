@@ -3,7 +3,6 @@ import type {
   HazardClass,
   Nfpa20NominalPipeSize,
   NominalPipeSize,
-  PipeMaterialId,
   PipeScheduleRow,
   ProjectInput,
 } from "../schema/afss.schema";
@@ -16,6 +15,13 @@ import {
   sprinklerDischargeFlowGpm,
   type TreeHydraulicsResult,
 } from "./hydraulics";
+import {
+  computeNfpa22CisternDimensions,
+  evaluatePumpSuctionNpsh,
+  type CisternDimensionsResult,
+  type NpshEvaluationResult,
+} from "./npshAndTank";
+import { computeCombinedStandpipeDemand, type StandpipeDemandPayload } from "./standpipe";
 
 // ============================================================================
 // NFPA 20 (2022) §4.10.1 & Table 4.22(a) Standard Rated Capacities & Pipe Sizes
@@ -70,6 +76,39 @@ const NFPA20_SCH40_ACTUAL_ID_IN: Record<Nfpa20NominalPipeSize, number> = {
   "16": 15.0,
 };
 
+const NFPA20_NOMINAL_SIZE_ORDER: readonly Nfpa20NominalPipeSize[] = [
+  "1",
+  "1-1/4",
+  "1-1/2",
+  "2",
+  "2-1/2",
+  "3",
+  "3-1/2",
+  "4",
+  "5",
+  "6",
+  "8",
+  "10",
+  "12",
+  "14",
+  "16",
+];
+
+function resolveCompliantSuctionNominalIn(
+  tableMinNominalIn: Nfpa20NominalPipeSize,
+  overload150FlowGpm: number,
+): Nfpa20NominalPipeSize {
+  const startIdx = Math.max(0, NFPA20_NOMINAL_SIZE_ORDER.indexOf(tableMinNominalIn));
+  for (let i = startIdx; i < NFPA20_NOMINAL_SIZE_ORDER.length; i++) {
+    const candidate = NFPA20_NOMINAL_SIZE_ORDER[i];
+    const idIn = NFPA20_SCH40_ACTUAL_ID_IN[candidate];
+    if (pipeVelocityFtPerSec(overload150FlowGpm, idIn) <= 15.0) {
+      return candidate;
+    }
+  }
+  return NFPA20_NOMINAL_SIZE_ORDER[NFPA20_NOMINAL_SIZE_ORDER.length - 1];
+}
+
 const DEFAULT_TOTAL_HOSE_GPM: Record<Exclude<HazardClass, "STORAGE_OVER_12FT">, number> = {
   LH: 100,
   OH1: 250,
@@ -108,6 +147,43 @@ export function municipalSupplyPressureAtFlow(
   return staticPsi - (staticPsi - residualPsi) * (targetFlowGpm / testFlowGpm) ** 1.85;
 }
 
+export interface MunicipalFlowTestPoint {
+  staticPressurePsi: number;
+  residualPressurePsi: number;
+  testFlowGpm: number;
+}
+
+/**
+ * Evaluates conservative lower envelope across multiple municipal hydrant flow tests (GM-34):
+ * P_avail(Q) = min_i [ P_{S,i} - (P_{S,i} - P_{R,i}) * (Q / Q_{F,i})^1.85 ]
+ */
+export function evaluateMunicipalLowerEnvelopeAtFlow(
+  tests: readonly MunicipalFlowTestPoint[],
+  targetFlowGpm: number,
+): { availablePressurePsi: number; governingTestIndex: number } {
+  let minPsi = Number.POSITIVE_INFINITY;
+  let governingTestIndex = 0;
+
+  for (let i = 0; i < tests.length; i++) {
+    const t = tests[i];
+    const p = municipalSupplyPressureAtFlow(
+      t.staticPressurePsi,
+      t.residualPressurePsi,
+      t.testFlowGpm,
+      targetFlowGpm,
+    );
+    if (p < minPsi) {
+      minPsi = p;
+      governingTestIndex = i;
+    }
+  }
+
+  return {
+    availablePressurePsi: Number.isFinite(minPsi) ? minPsi : 0,
+    governingTestIndex,
+  };
+}
+
 /**
  * Evaluates generic NFPA 20 continuous C^0 fire pump total discharge pressure curve at flow Q.
  */
@@ -143,12 +219,16 @@ export interface SizeEquipmentResult {
   equipment: EquipmentPayload;
   curves: CurvesPayload;
   pipeSchedule: PipeScheduleRow[];
+  standpipeDemand?: StandpipeDemandPayload;
+  npshEvaluation?: NpshEvaluationResult;
+  cisternDimensions?: CisternDimensionsResult;
 }
 
 function buildPipeSchedule(
   input: ProjectInput,
   hydraulics: TreeHydraulicsResult,
   pumpRow: Nfpa20PumpTableRow,
+  recommendedSuctionNominalIn: Nfpa20NominalPipeSize,
   firePumpRequired: boolean,
   overload150FlowGpm: number,
   suctionVelocityAt150PctFtPerSec: number,
@@ -250,17 +330,17 @@ function buildPipeSchedule(
 
   // 5. Pump Suction & Discharge rows (NFPA 20 Table 4.22(a) & §4.16.3.2)
   if (firePumpRequired) {
-    const actualSuctionNom = input.suction?.suctionNominalIn ?? pumpRow.minSuctionNominalIn;
+    const actualSuctionNom = input.suction?.suctionNominalIn ?? recommendedSuctionNominalIn;
     const dischargeId = NFPA20_SCH40_ACTUAL_ID_IN[pumpRow.minDischargeNominalIn];
     const dischargeVel = pipeVelocityFtPerSec(pumpRow.ratedFlowGpm, dischargeId);
 
     rows.push({
       group: "PUMP_SUCTION",
       segmentLabel: "Fire Pump Suction (@ 150% Rated Flow)",
-      recommendedNominalIn: pumpRow.minSuctionNominalIn,
+      recommendedNominalIn: recommendedSuctionNominalIn,
       actualNominalIn: actualSuctionNom,
       isOverridden: Boolean(
-        input.suction?.suctionNominalIn && input.suction.suctionNominalIn !== pumpRow.minSuctionNominalIn,
+        input.suction?.suctionNominalIn && input.suction.suctionNominalIn !== recommendedSuctionNominalIn,
       ),
       designFlowGpm: overload150FlowGpm,
       velocityFtPerSec: suctionVelocityAt150PctFtPerSec,
@@ -307,20 +387,58 @@ export function sizeEquipmentAndCurves(
   const haz: Exclude<HazardClass, "STORAGE_OVER_12FT"> =
     input.hazardClass === "STORAGE_OVER_12FT" ? "OH1" : input.hazardClass;
 
-  // 1. Inside / Outside Hose Split & Total Water Demand Accounting (GM-08)
-  const totalHoseGpm = input.totalHoseAllowanceGpmOverride ?? DEFAULT_TOTAL_HOSE_GPM[haz];
+  // 1. Inside / Outside Hose Split & Total Water Demand Accounting (GM-08, GM-35 Residential)
+  const isResidential = input.sprinklerCurveMode === "RESIDENTIAL";
+  const totalHoseGpm =
+    input.totalHoseAllowanceGpmOverride ?? (isResidential ? 100 : DEFAULT_TOTAL_HOSE_GPM[haz]);
   const insideHoseGpm = Math.min(input.insideHoseAllowanceGpm, totalHoseGpm);
   const outsideHoseGpm = Math.max(0, totalHoseGpm - insideHoseGpm);
 
   const sprinklerFlowGpm = hydraulics.sprinklerFlowGpm;
   const riserBaseFlowGpm = sprinklerFlowGpm + insideHoseGpm;
-  const pumpDemandFlowGpm =
+  const basePumpDemandFlowGpm =
     sprinklerFlowGpm + insideHoseGpm + (input.pumpFeedsOutsideHose ? outsideHoseGpm : 0);
-  const tankDemandFlowGpm = sprinklerFlowGpm + totalHoseGpm;
+  const baseTankDemandFlowGpm = sprinklerFlowGpm + totalHoseGpm;
 
-  const systemDemandPressurePsi = hydraulics.systemDemandPressurePsi;
+  const baseSystemDemandPressurePsi = hydraulics.systemDemandPressurePsi;
   const staticElevationLossPsi = hydraulics.staticElevationLossPsi;
   const riserValveAllowancePsi = hydraulics.riserValveAllowancePsi;
+
+  // Duration (GM-06, GM-35): default upper bound (LH: 30, OH: 90, EH: 120; Residential: 30)
+  const sprinklerDurationMinutes =
+    input.durationMinutesOverride ?? (isResidential ? 30 : DEFAULT_DURATION_UPPER_BOUND_MIN[haz]);
+
+  // 1b. NFPA 14 / RA 9514 §10.2.6.6 Combined Standpipe Demand (GM-31)
+  const highestSprinklerElevFt =
+    input.network.kind === "idealized-tree"
+      ? input.network.highestSprinklerElevFt
+      : Math.max(0, ...input.network.nodes.map((n) => n.zFt));
+
+  const standpipeResult = computeCombinedStandpipeDemand({
+    input,
+    sprinklerFlowGpm,
+    totalHoseGpm,
+    pumpSprinklerDemandFlowGpm: basePumpDemandFlowGpm,
+    sprinklerDemandPressurePsi: baseSystemDemandPressurePsi,
+    highestSprinklerElevFt,
+    sprinklerDurationMinutes,
+    cFactor: hydraulics.cFactorUsed,
+  });
+
+  let pumpDemandFlowGpm = basePumpDemandFlowGpm;
+  let tankDemandFlowGpm = baseTankDemandFlowGpm;
+  let systemDemandPressurePsi = baseSystemDemandPressurePsi;
+  let durationMinutes = sprinklerDurationMinutes;
+  let standpipeDemand: StandpipeDemandPayload | undefined;
+
+  if (standpipeResult) {
+    const { combinedTankFlowGpm, ...standpipePayload } = standpipeResult;
+    pumpDemandFlowGpm = standpipeResult.combinedPumpFlowGpm;
+    tankDemandFlowGpm = combinedTankFlowGpm;
+    systemDemandPressurePsi = standpipeResult.combinedDemandPressurePsi;
+    durationMinutes = standpipeResult.durationMinutes;
+    standpipeDemand = standpipePayload;
+  }
 
   // 2. Safety Margin P_margin (GM-09)
   const safetyMarginPsi =
@@ -328,23 +446,26 @@ export function sizeEquipmentAndCurves(
       ? Math.max(10.0, 0.1 * systemDemandPressurePsi)
       : input.heuristics.customSafetyMarginPsi;
 
-  // Duration (GM-06): default upper bound (LH: 30, OH: 90, EH: 120)
-  const durationMinutes = input.durationMinutesOverride ?? DEFAULT_DURATION_UPPER_BOUND_MIN[haz];
-
-  // 3. Municipal Mode Evaluation (GM-19)
+  // 3. Multi-Test Municipal Lower Envelope Evaluation (GM-19, GM-34)
   let municipalEvaluation: EquipmentPayload["municipalEvaluation"] = null;
+  let municipalTests: MunicipalFlowTestPoint[] = [];
   let firePumpRequired = true;
   let isBoosterOnMunicipal = false;
   let minSuctionPressurePsi = input.supply.mode === "PUMP_AND_TANK" ? input.supply.minSuctionPressurePsi : 0;
   let staticSuctionPressureForJockeyPsi = minSuctionPressurePsi;
 
   if (input.supply.mode === "MUNICIPAL") {
-    const availablePressureAtDemandPsi = municipalSupplyPressureAtFlow(
-      input.supply.staticPressurePsi,
-      input.supply.residualPressurePsi,
-      input.supply.testFlowGpm,
-      tankDemandFlowGpm,
-    );
+    municipalTests = [
+      {
+        staticPressurePsi: input.supply.staticPressurePsi,
+        residualPressurePsi: input.supply.residualPressurePsi,
+        testFlowGpm: input.supply.testFlowGpm,
+      },
+      ...(input.supply.additionalFlowTests ?? []),
+    ];
+
+    const envelopeAtDemand = evaluateMunicipalLowerEnvelopeAtFlow(municipalTests, tankDemandFlowGpm);
+    const availablePressureAtDemandPsi = envelopeAtDemand.availablePressurePsi;
     const cushionPsi = availablePressureAtDemandPsi - systemDemandPressurePsi;
     const passesWithMargin = cushionPsi >= safetyMarginPsi && availablePressureAtDemandPsi >= 20.0;
 
@@ -352,13 +473,15 @@ export function sizeEquipmentAndCurves(
       availablePressureAtDemandPsi,
       cushionPsi,
       passesWithMargin,
+      testCount: municipalTests.length,
+      governingTestIndex: envelopeAtDemand.governingTestIndex,
     };
 
     if (passesWithMargin) {
       firePumpRequired = false;
       isBoosterOnMunicipal = false;
       minSuctionPressurePsi = availablePressureAtDemandPsi;
-      staticSuctionPressureForJockeyPsi = input.supply.staticPressurePsi;
+      staticSuctionPressureForJockeyPsi = Math.min(...municipalTests.map((t) => t.staticPressurePsi));
     } else {
       firePumpRequired = true;
       isBoosterOnMunicipal = true;
@@ -375,10 +498,12 @@ export function sizeEquipmentAndCurves(
   let ratedFlowGpm = 0;
   let ratedNetPressurePsi = 0;
   let churnNetPressurePsi = 0;
-  let churnTotalDischargePressurePsi = input.supply.mode === "MUNICIPAL" ? input.supply.staticPressurePsi : 0;
+  let churnTotalDischargePressurePsi =
+    input.supply.mode === "MUNICIPAL" ? Math.max(...municipalTests.map((t) => t.staticPressurePsi)) : 0;
   let overload150FlowGpm = 0;
   let overload150NetPressurePsi = 0;
   let suctionVelocityAt150PctFtPerSec = 0;
+  let recommendedSuctionNominalIn: Nfpa20NominalPipeSize = selectedPumpRow.minSuctionNominalIn;
 
   if (firePumpRequired) {
     ratedFlowGpm = selectedPumpRow.ratedFlowGpm;
@@ -389,7 +514,11 @@ export function sizeEquipmentAndCurves(
     overload150FlowGpm = 1.5 * ratedFlowGpm;
     overload150NetPressurePsi = 0.65 * ratedNetPressurePsi;
 
-    const suctionNominalToUse = input.suction?.suctionNominalIn ?? selectedPumpRow.minSuctionNominalIn;
+    recommendedSuctionNominalIn = resolveCompliantSuctionNominalIn(
+      selectedPumpRow.minSuctionNominalIn,
+      overload150FlowGpm,
+    );
+    const suctionNominalToUse = input.suction?.suctionNominalIn ?? recommendedSuctionNominalIn;
     const suctionActualIdIn = NFPA20_SCH40_ACTUAL_ID_IN[suctionNominalToUse];
     suctionVelocityAt150PctFtPerSec = pipeVelocityFtPerSec(overload150FlowGpm, suctionActualIdIn);
   }
@@ -406,16 +535,39 @@ export function sizeEquipmentAndCurves(
   const jockeyStartPsi = firePumpRequired ? Math.max(0, jockeyStopPsi - 10.0) : 0;
   const firePumpStartPsi = firePumpRequired ? Math.max(0, jockeyStartPsi - 5.0) : 0;
 
-  // 6. Water Storage Cistern Raw Volume (GM-06, GM-08, GM-27)
+  // 6. Water Storage Cistern Raw Volume & NFPA 22 Dimensions (GM-06, GM-08, GM-27, GM-34)
   const tankEffectiveVolumeGal = tankDemandFlowGpm * durationMinutes;
+
+  const npshEvaluation: NpshEvaluationResult | undefined =
+    firePumpRequired && input.suction !== undefined
+      ? evaluatePumpSuctionNpsh({
+          input,
+          ratedFlowGpm,
+          minSuctionNominalIn: recommendedSuctionNominalIn,
+          cFactor: hydraulics.cFactorUsed,
+        })
+      : undefined;
+
+  const suctionNominalForCistern: Nfpa20NominalPipeSize =
+    input.suction?.suctionNominalIn ?? recommendedSuctionNominalIn;
+  const cisternDimensions: CisternDimensionsResult | undefined =
+    tankEffectiveVolumeGal > 0 && (input.suction !== undefined || input.schemaVersion === 2)
+      ? computeNfpa22CisternDimensions({
+          effectiveVolumeGal: tankEffectiveVolumeGal,
+          suctionNominalIn: suctionNominalForCistern,
+          suction: input.suction,
+        })
+      : undefined;
 
   // 7. 25-Point System Demand & Supply Curves for N^1.85 Chart
   const POINT_COUNT = 25;
+  const maxMunicipalTestFlow =
+    municipalTests.length > 0 ? Math.max(...municipalTests.map((t) => t.testFlowGpm)) : 0;
   const maxCurveFlowGpm = firePumpRequired
     ? Math.max(overload150FlowGpm, tankDemandFlowGpm * 1.15)
     : Math.max(
         tankDemandFlowGpm * 1.25,
-        input.supply.mode === "MUNICIPAL" ? input.supply.testFlowGpm * 1.2 : 500,
+        input.supply.mode === "MUNICIPAL" ? maxMunicipalTestFlow * 1.2 : 500,
       );
 
   const staticBasePsi = staticElevationLossPsi + riserValveAllowancePsi;
@@ -432,15 +584,7 @@ export function sizeEquipmentAndCurves(
 
     let supplyPsi: number;
     if (!firePumpRequired && input.supply.mode === "MUNICIPAL") {
-      supplyPsi = Math.max(
-        0,
-        municipalSupplyPressureAtFlow(
-          input.supply.staticPressurePsi,
-          input.supply.residualPressurePsi,
-          input.supply.testFlowGpm,
-          q,
-        ),
-      );
+      supplyPsi = Math.max(0, evaluateMunicipalLowerEnvelopeAtFlow(municipalTests, q).availablePressurePsi);
     } else {
       supplyPsi = evaluateFirePumpTotalPressureAtFlow(
         q,
@@ -457,6 +601,7 @@ export function sizeEquipmentAndCurves(
     input,
     hydraulics,
     selectedPumpRow,
+    recommendedSuctionNominalIn,
     firePumpRequired,
     overload150FlowGpm,
     suctionVelocityAt150PctFtPerSec,
@@ -497,7 +642,7 @@ export function sizeEquipmentAndCurves(
       exceeds175PsiStandardRating,
       overload150FlowGpm,
       overload150NetPressurePsi,
-      minSuctionPipeNominalIn: selectedPumpRow.minSuctionNominalIn,
+      minSuctionPipeNominalIn: recommendedSuctionNominalIn,
       minDischargePipeNominalIn: selectedPumpRow.minDischargeNominalIn,
       suctionVelocityAt150PctFtPerSec,
       jockeyFlowGpm,
@@ -516,5 +661,8 @@ export function sizeEquipmentAndCurves(
       supplyPoints,
     },
     pipeSchedule,
+    ...(standpipeDemand ? { standpipeDemand } : {}),
+    ...(npshEvaluation ? { npshEvaluation } : {}),
+    ...(cisternDimensions ? { cisternDimensions } : {}),
   };
 }

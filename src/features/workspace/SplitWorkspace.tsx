@@ -55,16 +55,31 @@ export function SplitWorkspace() {
             padding: "8px 12px",
             fontSize: "12px",
             display: "flex",
+            flexWrap: "wrap",
             alignItems: "center",
             justifyContent: "space-between",
             gap: "8px",
+            minWidth: 0,
+            overflowWrap: "anywhere",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 700 }}>
-            <Info size={16} aria-hidden="true" />
-            <span>Awaiting Required Input ({missingFields.join(", ")})</span>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: "6px",
+              fontWeight: 700,
+              minWidth: 0,
+              overflowWrap: "anywhere",
+            }}
+          >
+            <Info size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
+            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+              Awaiting Required Input ({missingFields.join(", ")})
+            </span>
           </div>
-          <span style={{ fontWeight: 700 }}>KPIs: —</span>
+          <span style={{ fontWeight: 700, minWidth: 0, overflowWrap: "anywhere" }}>KPIs: —</span>
         </div>
       );
     }
@@ -83,16 +98,49 @@ export function SplitWorkspace() {
             display: "flex",
             flexDirection: "column",
             gap: "4px",
+            minWidth: 0,
+            overflowWrap: "anywhere",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontWeight: 700 }}>
-              <ShieldAlert size={16} aria-hidden="true" />
-              BLOCK: {firstBlock ? firstBlock.title : "Engineering Boundary Exceeded"}
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "8px",
+              minWidth: 0,
+              overflowWrap: "anywhere",
+            }}
+          >
+            <span
+              style={{
+                display: "inline-flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: "6px",
+                fontWeight: 700,
+                minWidth: 0,
+                overflowWrap: "anywhere",
+              }}
+            >
+              <ShieldAlert size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
+              <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                BLOCK: {firstBlock ? firstBlock.title : "Engineering Boundary Exceeded"}
+              </span>
             </span>
-            <span style={{ fontWeight: 700 }}>KPIs: —</span>
+            <span style={{ fontWeight: 700, minWidth: 0, overflowWrap: "anywhere" }}>KPIs: —</span>
           </div>
-          {activeMobileTab === "INPUTS" ? <GuardrailBanner /> : null}
+          {activeMobileTab === "INPUTS" ? (
+            <section
+              aria-label="Active engineering notice"
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: Required for Safari/WebKit scrollable-region-focusable WCAG 2.1 AA compliance
+              tabIndex={0}
+              style={{ maxHeight: "24vh", overflowY: "auto" }}
+            >
+              <GuardrailBanner />
+            </section>
+          ) : null}
         </div>
       );
     }
@@ -116,6 +164,8 @@ export function SplitWorkspace() {
           display: "flex",
           flexDirection: "column",
           gap: "6px",
+          minWidth: 0,
+          overflowWrap: "anywhere",
         }}
       >
         <div
@@ -125,26 +175,56 @@ export function SplitWorkspace() {
             alignItems: "center",
             justifyContent: "space-between",
             gap: "8px",
+            minWidth: 0,
+            overflowWrap: "anywhere",
           }}
         >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontWeight: 700 }}>
+          <span
+            style={{
+              display: "inline-flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: "6px",
+              fontWeight: 700,
+              minWidth: 0,
+              overflowWrap: "anywhere",
+            }}
+          >
             {isWarn ? (
-              <AlertTriangle size={15} aria-hidden="true" />
+              <AlertTriangle size={15} aria-hidden="true" style={{ flexShrink: 0 }} />
             ) : (
-              <CheckCircle2 size={15} aria-hidden="true" />
+              <CheckCircle2 size={15} aria-hidden="true" style={{ flexShrink: 0 }} />
             )}
-            <span>{isWarn ? `WARN (${lastResult.flags.length})` : "OK"}</span>
+            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+              {isWarn ? `WARN (${lastResult.flags.length})` : "OK"}
+            </span>
           </span>
-          <span style={{ fontWeight: 700 }}>
+          <span style={{ fontWeight: 700, minWidth: 0, overflowWrap: "anywhere" }}>
             Pump: {pumpSummary} · Tank: {tankSummary}
           </span>
         </div>
-        {isWarn && activeMobileTab === "INPUTS" ? <GuardrailBanner /> : null}
+        {isWarn && activeMobileTab === "INPUTS" ? (
+          <section
+            aria-label="Active engineering notice"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: Required for Safari/WebKit scrollable-region-focusable WCAG 2.1 AA compliance
+            tabIndex={0}
+            style={{ maxHeight: "24vh", overflowY: "auto" }}
+          >
+            <GuardrailBanner />
+          </section>
+        ) : null}
       </div>
     );
   };
 
   if (isMobile) {
+    const switchMobileTab = (tab: "INPUTS" | "VERDICT") => {
+      setActiveMobileTab(tab);
+      if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+        window.scrollTo({ top: 0 });
+      }
+    };
+
     return (
       <div
         data-testid="split-workspace-mobile"
@@ -152,13 +232,14 @@ export function SplitWorkspace() {
           display: "flex",
           flexDirection: "column",
           minHeight: "calc(100vh - 88px)",
-          paddingBottom: "110px",
+          paddingBottom: 0,
         }}
       >
         {activeMobileTab === "INPUTS" ? (
           <div
             data-testid="mobile-pane-inputs"
             style={{
+              flex: "1 0 auto",
               padding: "12px",
               display: "flex",
               flexDirection: "column",
@@ -172,6 +253,7 @@ export function SplitWorkspace() {
           <div
             data-testid="mobile-pane-verdict"
             style={{
+              flex: "1 0 auto",
               padding: "12px",
               display: "flex",
               flexDirection: "column",
@@ -189,10 +271,8 @@ export function SplitWorkspace() {
         {/* Docked Sticky Verdict Bar + Two-Tab Navigation */}
         <div
           style={{
-            position: "fixed",
+            position: "sticky",
             bottom: 0,
-            left: 0,
-            right: 0,
             zIndex: 40,
             backgroundColor: "#ffffff",
             boxShadow: "0 -2px 10px rgba(15, 23, 42, 0.1)",
@@ -213,7 +293,7 @@ export function SplitWorkspace() {
               type="button"
               data-testid="mobile-tab-inputs"
               aria-current={activeMobileTab === "INPUTS" ? "page" : undefined}
-              onClick={() => setActiveMobileTab("INPUTS")}
+              onClick={() => switchMobileTab("INPUTS")}
               style={{
                 padding: "10px 12px",
                 fontSize: "13px",
@@ -230,7 +310,7 @@ export function SplitWorkspace() {
               type="button"
               data-testid="mobile-tab-verdict"
               aria-current={activeMobileTab === "VERDICT" ? "page" : undefined}
-              onClick={() => setActiveMobileTab("VERDICT")}
+              onClick={() => switchMobileTab("VERDICT")}
               style={{
                 padding: "10px 12px",
                 fontSize: "13px",

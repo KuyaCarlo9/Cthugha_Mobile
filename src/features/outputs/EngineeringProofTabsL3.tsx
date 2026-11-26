@@ -19,6 +19,7 @@ export interface EngineeringProofTabsL3Props {
   inputReadiness?: InputReadiness;
   lastResult?: AFSSResult | null;
   displayUnitSystem?: DisplayUnitSystem;
+  includeVelocityPressure?: boolean;
 }
 
 type ProofTabId = "hydraulic-table" | "pipe-schedule" | "code-citations";
@@ -49,10 +50,12 @@ export function EngineeringProofTabsL3(props: EngineeringProofTabsL3Props) {
   const storeInputReadiness = useAFSSStore((s) => s.inputReadiness);
   const storeLastResult = useAFSSStore((s) => s.lastResult);
   const storeDisplayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
+  const storeIncludeVelocityPressure = useAFSSStore((s) => s.projectInput.includeVelocityPressure);
 
   const inputReadiness = props.inputReadiness ?? storeInputReadiness;
   const lastResult = props.lastResult !== undefined ? props.lastResult : storeLastResult;
   const displayUnitSystem = props.displayUnitSystem ?? storeDisplayUnitSystem;
+  const includeVelocityPressure = props.includeVelocityPressure ?? storeIncludeVelocityPressure;
 
   const handleTabClick = (tab: ProofTabId) => {
     if (!isProofOpen) {
@@ -165,87 +168,156 @@ export function EngineeringProofTabsL3(props: EngineeringProofTabsL3Props) {
           {activeTab === "hydraulic-table" ? (
             <div data-testid="tab-hydraulic-table" style={{ overflowX: "auto" }}>
               {payload && payload.hydraulicSteps.length > 0 ? (
-                <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                  <thead>
-                    <tr>
-                      <th style={TH_STYLE}>Step / Segment ID</th>
-                      <th style={TH_STYLE}>Upstream → Downstream</th>
-                      <th style={TH_STYLE}>Elev z₁ → z₂ ({unitLenHdr})</th>
-                      <th style={TH_STYLE}>Head/Branch K</th>
-                      <th style={TH_STYLE}>Flow Added q ({unitFlowHdr})</th>
-                      <th style={TH_STYLE}>Cum. Flow Q ({unitFlowHdr})</th>
-                      <th style={TH_STYLE}>Nom. Size & ID ({unitDiaHdr})</th>
-                      <th style={TH_STYLE}>C-Factor</th>
-                      <th style={TH_STYLE}>Length L ({unitLenHdr})</th>
-                      <th style={TH_STYLE}>Fitting Equiv. Le ({unitLenHdr})</th>
-                      <th style={TH_STYLE}>Total Lt = L + Le ({unitLenHdr})</th>
-                      <th style={TH_STYLE}>Loss/Unit p ({unitGradHdr})</th>
-                      <th style={TH_STYLE}>Seg. Loss Pf ({unitPressHdr})</th>
-                      <th style={TH_STYLE}>Elev. Head Pe ({unitPressHdr})</th>
-                      <th style={TH_STYLE}>Velocity V ({unitVelHdr})</th>
-                      <th style={TH_STYLE}>Node Pressure Pt ({unitPressHdr})</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {payload.hydraulicSteps.map((row) => (
-                      <tr key={row.stepIndex}>
-                        <td style={TD_STYLE}>
-                          #{row.stepIndex} · {row.edgeId} ({row.group})
-                        </td>
-                        <td style={TD_STYLE}>
-                          {row.fromNodeId} → {row.toNodeId}
-                        </td>
-                        <td style={TD_STYLE}>
-                          {formatLength(row.elevFromFt, displayUnitSystem)} →{" "}
-                          {formatLength(row.elevToFt, displayUnitSystem)}
-                        </td>
-                        <td style={TD_STYLE}>
-                          {row.headOrBranchKFactor !== null
-                            ? formatKFactor(row.headOrBranchKFactor, displayUnitSystem)
-                            : "—"}
-                        </td>
-                        <td style={TD_STYLE}>{formatFlow(row.flowAddedGpm, displayUnitSystem)}</td>
-                        <td style={TD_STYLE}>{formatFlow(row.cumulativeFlowGpm, displayUnitSystem)}</td>
-                        <td style={TD_STYLE}>
-                          {formatPipeNominal(row.nominalIn, displayUnitSystem)} ·{" "}
-                          {formatDiameter(row.actualIdIn, displayUnitSystem)}
-                        </td>
-                        <td style={TD_STYLE}>{row.cFactor}</td>
-                        <td style={TD_STYLE}>{formatLength(row.straightLengthFt, displayUnitSystem)}</td>
-                        <td style={TD_STYLE}>
-                          {formatLength(row.fittingEquivLengthFt, displayUnitSystem)} (
-                          {row.fittingLengthSource})
-                        </td>
-                        <td style={TD_STYLE}>{formatLength(row.totalLengthFt, displayUnitSystem)}</td>
-                        <td style={TD_STYLE}>
-                          {formatFrictionGradient(row.frictionLossPerFtPsi, displayUnitSystem)}
-                        </td>
-                        <td style={TD_STYLE}>
-                          {formatPressure(row.segmentFrictionLossPsi, displayUnitSystem)}
-                        </td>
-                        <td style={TD_STYLE}>{formatPressure(row.elevationLossPsi, displayUnitSystem)}</td>
-                        <td
-                          style={{
-                            ...TD_STYLE,
-                            color:
-                              row.velocityStatus === "WARN_32"
-                                ? "#b91c1c"
-                                : row.velocityStatus === "WARN_20"
-                                  ? "#b45309"
-                                  : "#15803d",
-                            fontWeight: row.velocityStatus === "OK" ? 500 : 700,
-                          }}
+                <>
+                  {includeVelocityPressure ? (
+                    <div
+                      data-testid="pv-active-indicator"
+                      style={{
+                        marginBottom: "8px",
+                        padding: "6px 10px",
+                        borderRadius: "6px",
+                        backgroundColor: "#eff6ff",
+                        border: "1px solid #bfdbfe",
+                        color: "#1e40af",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                      }}
+                    >
+                      Velocity Pressure Pᵥ Active (NFPA 13 §28.2.3): Normal Pressure Pₙ = Pₜ − Pᵥ highlighted
+                      for comparison against Total Pressure Pₜ.
+                    </div>
+                  ) : null}
+                  <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                    <thead>
+                      <tr>
+                        <th style={TH_STYLE}>Step / Segment ID</th>
+                        <th style={TH_STYLE}>Upstream → Downstream</th>
+                        <th style={TH_STYLE}>Elev z₁ → z₂ ({unitLenHdr})</th>
+                        <th style={TH_STYLE}>Head/Branch K</th>
+                        <th style={TH_STYLE}>Flow Added q ({unitFlowHdr})</th>
+                        <th style={TH_STYLE}>Cum. Flow Q ({unitFlowHdr})</th>
+                        <th style={TH_STYLE}>Nom. Size & ID ({unitDiaHdr})</th>
+                        <th style={TH_STYLE}>C-Factor</th>
+                        <th style={TH_STYLE}>Length L ({unitLenHdr})</th>
+                        <th style={TH_STYLE}>Fitting Equiv. Le ({unitLenHdr})</th>
+                        <th style={TH_STYLE}>Total Lt = L + Le ({unitLenHdr})</th>
+                        <th style={TH_STYLE}>Loss/Unit p ({unitGradHdr})</th>
+                        <th style={TH_STYLE}>Seg. Loss Pf ({unitPressHdr})</th>
+                        <th style={TH_STYLE}>Valve ΔP ({unitPressHdr})</th>
+                        <th style={TH_STYLE}>Elev. Head Pe ({unitPressHdr})</th>
+                        <th style={TH_STYLE}>Velocity V ({unitVelHdr})</th>
+                        <th style={TH_STYLE}>Vel. Press. Pv ({unitPressHdr})</th>
+                        <th
+                          style={
+                            includeVelocityPressure
+                              ? { ...TH_STYLE, backgroundColor: "#dbeafe", color: "#1e3a8a" }
+                              : TH_STYLE
+                          }
                         >
-                          {formatVelocity(row.velocityFtPerSec, displayUnitSystem)} ({row.velocityStatus})
-                        </td>
-                        <td style={TD_STYLE}>
-                          {formatPressure(row.upstreamTotalPressurePsi, displayUnitSystem)} →{" "}
-                          <strong>{formatPressure(row.downstreamTotalPressurePsi, displayUnitSystem)}</strong>
-                        </td>
+                          Normal Press. Pn ({unitPressHdr})
+                        </th>
+                        <th style={TH_STYLE}>Node Pressure Pt ({unitPressHdr})</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {payload.hydraulicSteps.map((row) => {
+                        const isPnLowerThanPt =
+                          includeVelocityPressure &&
+                          row.upstreamNormalPressurePsi < row.upstreamTotalPressurePsi - 1e-6;
+                        return (
+                          <tr key={row.stepIndex}>
+                            <td style={TD_STYLE}>
+                              #{row.stepIndex} · {row.edgeId} ({row.group})
+                            </td>
+                            <td style={TD_STYLE}>
+                              {row.fromNodeId} → {row.toNodeId}
+                            </td>
+                            <td style={TD_STYLE}>
+                              {formatLength(row.elevFromFt, displayUnitSystem)} →{" "}
+                              {formatLength(row.elevToFt, displayUnitSystem)}
+                            </td>
+                            <td style={TD_STYLE}>
+                              {row.headOrBranchKFactor !== null
+                                ? formatKFactor(row.headOrBranchKFactor, displayUnitSystem)
+                                : "—"}
+                            </td>
+                            <td style={TD_STYLE}>{formatFlow(row.flowAddedGpm, displayUnitSystem)}</td>
+                            <td style={TD_STYLE}>{formatFlow(row.cumulativeFlowGpm, displayUnitSystem)}</td>
+                            <td style={TD_STYLE}>
+                              {formatPipeNominal(row.nominalIn, displayUnitSystem)} ·{" "}
+                              {formatDiameter(row.actualIdIn, displayUnitSystem)}
+                            </td>
+                            <td style={TD_STYLE}>{row.cFactor}</td>
+                            <td style={TD_STYLE}>{formatLength(row.straightLengthFt, displayUnitSystem)}</td>
+                            <td style={TD_STYLE}>
+                              {formatLength(row.fittingEquivLengthFt, displayUnitSystem)} (
+                              {row.fittingLengthSource})
+                            </td>
+                            <td style={TD_STYLE}>{formatLength(row.totalLengthFt, displayUnitSystem)}</td>
+                            <td style={TD_STYLE}>
+                              {formatFrictionGradient(row.frictionLossPerFtPsi, displayUnitSystem)}
+                            </td>
+                            <td style={TD_STYLE}>
+                              {formatPressure(row.segmentFrictionLossPsi, displayUnitSystem)}
+                            </td>
+                            <td style={TD_STYLE}>
+                              {row.valveLossPsi !== undefined && row.valveLossPsi > 0
+                                ? `${formatPressure(row.valveLossPsi, displayUnitSystem)}${row.valveCurveId ? ` (${row.valveCurveId})` : ""}`
+                                : "—"}
+                            </td>
+                            <td style={TD_STYLE}>
+                              {formatPressure(row.elevationLossPsi, displayUnitSystem)}
+                            </td>
+                            <td
+                              style={{
+                                ...TD_STYLE,
+                                color:
+                                  row.velocityStatus === "WARN_32"
+                                    ? "#b91c1c"
+                                    : row.velocityStatus === "WARN_20"
+                                      ? "#b45309"
+                                      : "#15803d",
+                                fontWeight: row.velocityStatus === "OK" ? 500 : 700,
+                              }}
+                            >
+                              {formatVelocity(row.velocityFtPerSec, displayUnitSystem)} ({row.velocityStatus})
+                            </td>
+                            <td style={TD_STYLE}>
+                              {formatPressure(row.velocityPressurePsi, displayUnitSystem)}
+                            </td>
+                            <td
+                              style={
+                                includeVelocityPressure
+                                  ? {
+                                      ...TD_STYLE,
+                                      backgroundColor: "#eff6ff",
+                                      color: "#1d4ed8",
+                                      fontWeight: 700,
+                                    }
+                                  : TD_STYLE
+                              }
+                            >
+                              {formatPressure(row.upstreamNormalPressurePsi, displayUnitSystem)}
+                              {isPnLowerThanPt ? " (Pn < Pt)" : ""}
+                            </td>
+                            <td
+                              style={
+                                includeVelocityPressure
+                                  ? { ...TD_STYLE, backgroundColor: "#f8fafc" }
+                                  : TD_STYLE
+                              }
+                            >
+                              {formatPressure(row.upstreamTotalPressurePsi, displayUnitSystem)} →{" "}
+                              <strong>
+                                {formatPressure(row.downstreamTotalPressurePsi, displayUnitSystem)}
+                              </strong>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </>
               ) : (
                 <div style={{ fontSize: "13px", color: "#64748b", padding: "10px 0" }}>
                   No hydraulic calculation steps available in the current state.
@@ -308,6 +380,53 @@ export function EngineeringProofTabsL3(props: EngineeringProofTabsL3Props) {
                   No pipe schedule available in the current state.
                 </div>
               )}
+
+              {payload?.autoSizerSummary?.enabled ? (
+                <div
+                  data-testid="auto-sizer-summary"
+                  style={{
+                    marginTop: "12px",
+                    padding: "10px 12px",
+                    borderRadius: "8px",
+                    border: "1px solid #bfdbfe",
+                    backgroundColor: "#eff6ff",
+                    fontSize: "12px",
+                    color: "#1e3a8a",
+                  }}
+                >
+                  <div style={{ fontWeight: 700, marginBottom: "6px" }}>
+                    Iterative Pipe Auto-Sizer Summary:{" "}
+                    {payload.autoSizerSummary.converged ? "Converged" : "Max Iterations Reached"} (
+                    {payload.autoSizerSummary.iterations} pass
+                    {payload.autoSizerSummary.iterations === 1 ? "" : "es"},{" "}
+                    {payload.autoSizerSummary.resizedEdges.length} resized edge
+                    {payload.autoSizerSummary.resizedEdges.length === 1 ? "" : "s"})
+                  </div>
+                  {payload.autoSizerSummary.resizedEdges.length > 0 ? (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                      {payload.autoSizerSummary.resizedEdges.map((edge) => (
+                        <div
+                          key={edge.edgeId}
+                          style={{
+                            backgroundColor: "#ffffff",
+                            border: "1px solid #93c5fd",
+                            borderRadius: "6px",
+                            padding: "4px 8px",
+                            color: "#0f172a",
+                          }}
+                        >
+                          <strong>{edge.edgeId}</strong> ({edge.group}):{" "}
+                          {formatPipeNominal(edge.fromNominalIn, displayUnitSystem)} →{" "}
+                          <strong>{formatPipeNominal(edge.toNominalIn, displayUnitSystem)}</strong> @{" "}
+                          {formatVelocity(edge.velocityFtPerSec, displayUnitSystem)}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div>All unlocked segments already met velocity thresholds on pass 0.</div>
+                  )}
+                </div>
+              ) : null}
             </div>
           ) : null}
 

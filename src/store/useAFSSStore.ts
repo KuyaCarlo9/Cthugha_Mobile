@@ -1,10 +1,18 @@
 import { create } from "zustand";
+import fluidsCatalog from "../data/catalogs/fluids.json";
+import pipesCatalog from "../data/catalogs/pipes.json";
 import nfpa13Data from "../data/standards/nfpa13-2022.json";
 import ra9514Data from "../data/standards/ra9514-rirr-2019.json";
-import { solve } from "../engine/index";
+import { computeRemoteAreaGeometry, materializeNetwork, solve } from "../engine/index";
 import {
   type AFSSResult,
   type DurationMinutes,
+  type FittingCount,
+  type FlowTestPoint,
+  FlowTestPointSchema,
+  type FluidPresetId,
+  type FluidSpec,
+  type GraphEdge,
   type HazardClass,
   type InsideHoseGpm,
   type KFactor,
@@ -12,19 +20,33 @@ import {
   type PipeMaterialId,
   type ProjectInput,
   ProjectInputSchema,
+  type SprinklerCurveMode,
+  type StandpipeSpec,
+  type SuctionAndTankSpec,
+  SuctionAndTankSpecSchema,
+  type ValveAssemblyId,
 } from "../schema/afss.schema";
-import { parseAndMigrateProjectInput } from "../schema/migrations/index";
+import { CURRENT_SCHEMA_VERSION, parseAndMigrateProjectInput } from "../schema/migrations/index";
 
 export const AFSS_STORAGE_KEY = "cthugha_afss_project_v1" as const;
 
 export type DisplayUnitSystem = "SI" | "US";
 export type InputReadiness = "READY" | "AWAITING_REQUIRED_INPUT";
 export type MobileTab = "INPUTS" | "VERDICT";
+export type Tier2Tab = "NETWORK" | "STANDPIPE" | "SUCTION" | "FLUID" | "CURVES";
+
+export interface IdealizedExtent {
+  highestSprinklerElevFt: number;
+  mainRunFt: number;
+  spacingAlongBranchFt?: number;
+  spacingBetweenBranchesFt?: number;
+}
 
 export interface MunicipalDraft {
   staticPressurePsi?: number;
   residualPressurePsi?: number;
   testFlowGpm?: number;
+  additionalFlowTests?: FlowTestPoint[];
 }
 
 export type PipeGroupKey = "branchNominalIn" | "crossMainNominalIn" | "feedMainNominalIn" | "riserNominalIn";
@@ -41,6 +63,9 @@ export interface AFSSStoreState {
   activeMobileTab: MobileTab;
   isL2DrawerOpen: boolean;
   isL3ExpertOpen: boolean;
+  isTier2DrawerOpen: boolean;
+  activeTier2Tab: Tier2Tab;
+  lastIdealizedExtent: IdealizedExtent;
   isRirrModalOpen: boolean;
   overrideCount: number;
 
@@ -85,6 +110,42 @@ export interface AFSSStoreState {
   resetAllToDefaults: () => void;
   loadProjectInput: (input: ProjectInput) => void;
 
+  // Tier 2 Exact-Network & Equipment Actions (GM-29..GM-36)
+  setTier2DrawerOpen: (isOpen: boolean) => void;
+  toggleTier2Drawer: () => void;
+  setActiveTier2Tab: (tab: Tier2Tab) => void;
+  seedGraphFromIdealizedTree: () => void;
+  resetNetworkToIdealizedTree: () => void;
+  resetToIdealizedTree: () => void;
+  updateGraphEdge: (edgeId: string, patch: Partial<GraphEdge>) => void;
+  addGraphEdgeFitting: (edgeId: string, fittingType: FittingCount["type"], countDelta?: number) => void;
+  addEdgeFitting: (edgeId: string, fittingType: FittingCount["type"], countDelta?: number) => void;
+  clearGraphEdgeFittings: (edgeId: string) => void;
+  clearEdgeFittings: (edgeId: string) => void;
+  setAutoSizeUnlockedEdges: (enabled: boolean) => void;
+  setRiserValveIds: (ids: ValveAssemblyId[]) => void;
+  toggleRiserValveId: (id: ValveAssemblyId) => void;
+  setRiserCustomValveLossPsi: (psi?: number) => void;
+  setStandpipeEnabled: (enabled: boolean) => void;
+  setStandpipeConfig: (patch: Partial<StandpipeSpec> | undefined) => void;
+  setSuctionConfig: (patch: Partial<SuctionAndTankSpec> | undefined) => void;
+  clearSuctionConfig: () => void;
+  setFluidPreset: (presetId: FluidPresetId, customPatch?: Partial<FluidSpec>) => void;
+  selectFluidPreset: (presetId: FluidPresetId, customPatch?: Partial<FluidSpec>) => void;
+  setFluidCustom: (patch: Partial<FluidSpec>) => void;
+  setFluidConfig: (patch: Partial<FluidSpec>) => void;
+  setFrictionModel: (model: "hazen-williams" | "darcy-weisbach") => void;
+  setIncludeVelocityPressure: (enabled: boolean) => void;
+  setSprinklerCurveMode: (mode: SprinklerCurveMode, residentialCompartmentHeads?: number) => void;
+  setResidentialCompartmentHeads: (count: number) => void;
+  setAdditionalFlowTests: (tests: FlowTestPoint[]) => void;
+  addAdditionalFlowTest: (test?: Partial<FlowTestPoint>) => void;
+  updateAdditionalFlowTest: (index: number, patch: Partial<FlowTestPoint>) => void;
+  addMunicipalFlowTest: (test?: Partial<FlowTestPoint>) => void;
+  updateMunicipalFlowTest: (index: number, patch: Partial<FlowTestPoint>) => void;
+  removeAdditionalFlowTest: (index: number) => void;
+  removeMunicipalFlowTest: (index: number) => void;
+
   // Compatibility aliases
   setSupplyMode: (mode: "PUMP_AND_TANK" | "MUNICIPAL") => void;
   setMunicipalField: (
@@ -114,11 +175,14 @@ const DEFAULT_MAIN_RUN_FT = 55.0 / 0.3048;
 
 export function createDefaultProjectInput(): ProjectInput {
   return ProjectInputSchema.parse({
-    schemaVersion: 1,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
     hazardClass: "OH1",
     systemType: "wet",
     isQuickResponse: false,
     isSlopedCeilingOver2In12: false,
+    sprinklerCurveMode: "STANDARD_SPRAY",
+    autoSizeUnlockedEdges: false,
+    riserValveIds: [],
     network: {
       kind: "idealized-tree",
       highestSprinklerElevFt: DEFAULT_ELEVATION_FT,
@@ -175,6 +239,32 @@ export function computeReadiness(
   };
 }
 
+export function extractIdealizedExtent(input: ProjectInput): IdealizedExtent {
+  if (input.network.kind === "idealized-tree") {
+    return {
+      highestSprinklerElevFt: input.network.highestSprinklerElevFt,
+      mainRunFt: input.network.mainRunFt,
+      ...(input.network.spacingAlongBranchFt !== undefined
+        ? { spacingAlongBranchFt: input.network.spacingAlongBranchFt }
+        : {}),
+      ...(input.network.spacingBetweenBranchesFt !== undefined
+        ? { spacingBetweenBranchesFt: input.network.spacingBetweenBranchesFt }
+        : {}),
+    };
+  }
+  const maxElevFt =
+    input.network.nodes.length > 0
+      ? Math.max(0, ...input.network.nodes.map((n) => n.zFt))
+      : DEFAULT_ELEVATION_FT;
+  const mainRunFt = input.network.edges
+    .filter((e) => e.group === "CROSS_MAIN" || e.group === "FEED_MAIN")
+    .reduce((sum, e) => sum + e.lengthFt, 0);
+  return {
+    highestSprinklerElevFt: maxElevFt,
+    mainRunFt: mainRunFt > 0 ? mainRunFt : DEFAULT_MAIN_RUN_FT,
+  };
+}
+
 export function computeOverrideCount(input: ProjectInput): number {
   let count = 0;
 
@@ -221,7 +311,67 @@ export function computeOverrideCount(input: ProjectInput): number {
     if (overrides.riserNominalIn !== undefined) count++;
   }
 
+  // Tier 2 overrides (strictly 0 on cold load)
+  if (input.network.kind === "graph") count++;
+  if (input.autoSizeUnlockedEdges === true) count++;
+  if (input.riserValveIds !== undefined && input.riserValveIds.length > 0) count++;
+  if (input.riserCustomValveLossPsi !== undefined) count++;
+  if (input.standpipe?.enabled === true) count++;
+  if (
+    input.suction !== undefined &&
+    (Math.abs(input.suction.suctionPipeLengthFt - 25) > 1e-9 ||
+      input.suction.suctionNominalIn !== undefined ||
+      Math.abs(input.suction.staticLiftFt - 4) > 1e-9 ||
+      Math.abs(input.suction.vaporPressurePsi - 0.5) > 1e-9 ||
+      Math.abs(input.suction.barometricPressurePsi - 14.7) > 1e-9 ||
+      input.suction.npshRequiredFtOverride !== undefined ||
+      Math.abs(input.suction.tankFreeboardPct - 10) > 1e-9 ||
+      input.suction.tankAspectRatio !== undefined ||
+      input.suction.tankEffectiveDepthFt !== undefined)
+  ) {
+    count++;
+  }
+  if (
+    input.fluid !== undefined &&
+    ((input.fluid.presetId !== undefined && input.fluid.presetId !== "WATER_68F") ||
+      input.fluid.fluidType !== "WATER" ||
+      Math.abs(input.fluid.densityLbPerFt3 - 62.4) > 1e-9 ||
+      Math.abs(input.fluid.dynamicViscosityCp - 1.0) > 1e-9 ||
+      input.fluid.antifreezeVolumeGal > 0)
+  ) {
+    count++;
+  }
+  if (input.frictionModel === "darcy-weisbach") count++;
+  if (input.includeVelocityPressure === true) count++;
+  if (input.sprinklerCurveMode !== undefined && input.sprinklerCurveMode !== "STANDARD_SPRAY") count++;
+  if (input.residentialCompartmentHeads !== undefined && input.residentialCompartmentHeads !== 4) count++;
+  if (
+    input.supply.mode === "MUNICIPAL" &&
+    input.supply.additionalFlowTests !== undefined &&
+    input.supply.additionalFlowTests.length > 0
+  ) {
+    count++;
+  }
+
   return count;
+}
+
+const NOMINAL_SIZE_ORDER = pipesCatalog.nominalSizeOrder as NominalPipeSize[];
+
+function clampEdgeNominalSize(materialId: PipeMaterialId, nominalIn: NominalPipeSize): NominalPipeSize {
+  const ids = pipesCatalog.materials[materialId].internalDiametersIn as Record<string, number | undefined>;
+  const available = NOMINAL_SIZE_ORDER.filter((sz) => typeof ids[sz] === "number");
+  if (available.length === 0 || available.includes(nominalIn)) {
+    return nominalIn;
+  }
+  const targetIdx = NOMINAL_SIZE_ORDER.indexOf(nominalIn);
+  const minIdx = NOMINAL_SIZE_ORDER.indexOf(available[0]);
+  if (targetIdx < minIdx) {
+    return available[0];
+  }
+  return (
+    available.find((sz) => NOMINAL_SIZE_ORDER.indexOf(sz) >= targetIdx) ?? available[available.length - 1]
+  );
 }
 
 function extractMunicipalDraft(input: ProjectInput): MunicipalDraft {
@@ -234,6 +384,9 @@ function extractMunicipalDraft(input: ProjectInput): MunicipalDraft {
         ? input.supply.residualPressurePsi
         : undefined,
       testFlowGpm: isPositiveFinite(input.supply.testFlowGpm) ? input.supply.testFlowGpm : undefined,
+      ...(input.supply.additionalFlowTests?.length
+        ? { additionalFlowTests: input.supply.additionalFlowTests.map((t) => ({ ...t })) }
+        : {}),
     };
   }
   return {};
@@ -279,6 +432,7 @@ function loadInitialState(): {
   inputReadiness: InputReadiness;
   missingFields: string[];
   lastResult: AFSSResult;
+  lastIdealizedExtent: IdealizedExtent;
   overrideCount: number;
 } {
   const defaultInput = createDefaultProjectInput();
@@ -375,6 +529,7 @@ function loadInitialState(): {
   const { inputReadiness, missingFields } = computeReadiness(projectInput, municipalDraft);
   const safeParse = ProjectInputSchema.safeParse(projectInput);
   const lastResult = safeParse.success ? solve(safeParse.data) : solve(defaultInput);
+  const lastIdealizedExtent = extractIdealizedExtent(projectInput);
   const overrideCount = computeOverrideCount(projectInput);
 
   return {
@@ -384,6 +539,7 @@ function loadInitialState(): {
     inputReadiness,
     missingFields,
     lastResult,
+    lastIdealizedExtent,
     overrideCount,
   };
 }
@@ -401,6 +557,7 @@ function buildDerivedUpdate(
   | "inputReadiness"
   | "missingFields"
   | "lastResult"
+  | "lastIdealizedExtent"
   | "overrideCount"
 > {
   const { inputReadiness, missingFields } = computeReadiness(nextInput, nextMunicipalDraft);
@@ -413,6 +570,10 @@ function buildDerivedUpdate(
 
   const effectiveInput = parsed.success ? parsed.data : nextInput;
   const overrideCount = computeOverrideCount(effectiveInput);
+  const lastIdealizedExtent =
+    effectiveInput.network.kind === "idealized-tree"
+      ? extractIdealizedExtent(effectiveInput)
+      : prevState.lastIdealizedExtent;
 
   saveToStorage({
     projectInput: effectiveInput,
@@ -431,6 +592,7 @@ function buildDerivedUpdate(
     inputReadiness,
     missingFields,
     lastResult: nextResult,
+    lastIdealizedExtent,
     overrideCount,
   };
 }
@@ -484,6 +646,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
             residualPressurePsi: draft.residualPressurePsi as number,
             testFlowGpm: draft.testFlowGpm as number,
             allowableLeakageGalPer10Min: leakage,
+            ...(draft.additionalFlowTests?.length ? { additionalFlowTests: draft.additionalFlowTests } : {}),
           },
         },
       };
@@ -597,16 +760,22 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
     }));
 
   const resetAllToDefaults = () =>
-    applyInputUpdate(() => ({
-      projectInput: createDefaultProjectInput(),
-      municipalDraft: {},
-      extra: {
-        pumpMinSuctionDraftPsi: 0,
-        isL2DrawerOpen: false,
-        isL3ExpertOpen: false,
-        isRirrModalOpen: false,
-      },
-    }));
+    applyInputUpdate(() => {
+      const defaultInput = createDefaultProjectInput();
+      return {
+        projectInput: defaultInput,
+        municipalDraft: {},
+        extra: {
+          pumpMinSuctionDraftPsi: 0,
+          isL2DrawerOpen: false,
+          isL3ExpertOpen: false,
+          isTier2DrawerOpen: false,
+          activeTier2Tab: "NETWORK",
+          lastIdealizedExtent: extractIdealizedExtent(defaultInput),
+          isRirrModalOpen: false,
+        },
+      };
+    });
 
   const loadProjectInput = (input: ProjectInput) =>
     applyInputUpdate(() => {
@@ -614,6 +783,9 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
       return {
         projectInput: validated,
         municipalDraft: extractMunicipalDraft(validated),
+        extra: {
+          lastIdealizedExtent: extractIdealizedExtent(validated),
+        },
       };
     });
 
@@ -632,6 +804,9 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
     activeMobileTab: "INPUTS",
     isL2DrawerOpen: false,
     isL3ExpertOpen: false,
+    isTier2DrawerOpen: false,
+    activeTier2Tab: "NETWORK",
+    lastIdealizedExtent: initial.lastIdealizedExtent,
     isRirrModalOpen: false,
     overrideCount: initial.overrideCount,
 
@@ -919,6 +1094,9 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
     setActiveMobileTab: (activeMobileTab) => set({ activeMobileTab }),
     setL2DrawerOpen: (isL2DrawerOpen) => set({ isL2DrawerOpen }),
     setL3ExpertOpen: (isL3ExpertOpen) => set({ isL3ExpertOpen }),
+    setTier2DrawerOpen: (isTier2DrawerOpen) => set({ isTier2DrawerOpen }),
+    toggleTier2Drawer: () => set((s) => ({ isTier2DrawerOpen: !s.isTier2DrawerOpen })),
+    setActiveTier2Tab: (activeTier2Tab) => set({ activeTier2Tab }),
     setRirrModalOpen: (isRirrModalOpen) => set({ isRirrModalOpen }),
 
     resetFieldToDefault: (fieldKey) =>
@@ -1087,6 +1265,26 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
             return { projectInput: { ...pi, cFactorOverride: undefined } };
           case "hasListedNitrogenGenerator98Pct":
             return { projectInput: { ...pi, hasListedNitrogenGenerator98Pct: false } };
+          case "frictionModel":
+            return { projectInput: { ...pi, frictionModel: "hazen-williams" } };
+          case "includeVelocityPressure":
+            return { projectInput: { ...pi, includeVelocityPressure: false } };
+          case "sprinklerCurveMode":
+            return { projectInput: { ...pi, sprinklerCurveMode: "STANDARD_SPRAY" } };
+          case "residentialCompartmentHeads":
+            return { projectInput: { ...pi, residentialCompartmentHeads: undefined } };
+          case "autoSizeUnlockedEdges":
+            return { projectInput: { ...pi, autoSizeUnlockedEdges: false } };
+          case "riserValveIds":
+            return { projectInput: { ...pi, riserValveIds: [] } };
+          case "riserCustomValveLossPsi":
+            return { projectInput: { ...pi, riserCustomValveLossPsi: undefined } };
+          case "standpipe":
+            return { projectInput: { ...pi, standpipe: undefined } };
+          case "suction":
+            return { projectInput: { ...pi, suction: undefined } };
+          case "fluid":
+            return { projectInput: { ...pi, fluid: undefined } };
           default:
             return { projectInput: pi };
         }
@@ -1094,6 +1292,511 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
 
     resetAllToDefaults,
     loadProjectInput,
+
+    // Tier 2 Exact-Network & Equipment Actions (GM-29..GM-36)
+    seedGraphFromIdealizedTree: () =>
+      applyInputUpdate((state) => {
+        const geom = computeRemoteAreaGeometry(state.projectInput);
+        const materialized = materializeNetwork(state.projectInput, geom);
+        const referenced = new Set<string>();
+        for (const edge of materialized.edges) {
+          referenced.add(edge.fromNodeId);
+          referenced.add(edge.toNodeId);
+        }
+        const nextExtent =
+          state.projectInput.network.kind === "idealized-tree"
+            ? extractIdealizedExtent(state.projectInput)
+            : state.lastIdealizedExtent;
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: 2,
+            network: {
+              kind: "graph",
+              nodes: materialized.nodes.filter((n) => referenced.has(n.id)).map((node) => ({ ...node })),
+              edges: materialized.edges.map((edge) => ({
+                ...edge,
+                fittings: edge.fittings.map((f) => ({ ...f })),
+              })),
+            },
+          },
+          extra: {
+            lastIdealizedExtent: nextExtent,
+          },
+        };
+      }),
+
+    resetNetworkToIdealizedTree: () =>
+      applyInputUpdate((state) => {
+        const ext = state.lastIdealizedExtent;
+        return {
+          projectInput: {
+            ...state.projectInput,
+            autoSizeUnlockedEdges: false,
+            network: {
+              kind: "idealized-tree",
+              highestSprinklerElevFt: ext.highestSprinklerElevFt,
+              mainRunFt: ext.mainRunFt,
+              ...(ext.spacingAlongBranchFt !== undefined
+                ? { spacingAlongBranchFt: ext.spacingAlongBranchFt }
+                : {}),
+              ...(ext.spacingBetweenBranchesFt !== undefined
+                ? { spacingBetweenBranchesFt: ext.spacingBetweenBranchesFt }
+                : {}),
+              pipeGroupOverrides: {},
+            },
+          },
+        };
+      }),
+
+    updateGraphEdge: (edgeId, patch) =>
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        return {
+          projectInput: {
+            ...state.projectInput,
+            network: {
+              ...state.projectInput.network,
+              edges: state.projectInput.network.edges.map((edge) => {
+                if (edge.id !== edgeId) {
+                  return edge;
+                }
+                const next: GraphEdge = { ...edge };
+                if ("lengthFt" in patch && isPositiveFinite(patch.lengthFt)) {
+                  next.lengthFt = patch.lengthFt;
+                }
+                if ("nominalIn" in patch && patch.nominalIn !== undefined) {
+                  next.nominalIn = patch.nominalIn;
+                }
+                if ("materialId" in patch && patch.materialId !== undefined) {
+                  next.materialId = patch.materialId;
+                  next.nominalIn = clampEdgeNominalSize(next.materialId, next.nominalIn);
+                } else if ("nominalIn" in patch && patch.nominalIn !== undefined) {
+                  next.nominalIn = clampEdgeNominalSize(next.materialId, next.nominalIn);
+                }
+                if ("isSizeLocked" in patch && typeof patch.isSizeLocked === "boolean") {
+                  next.isSizeLocked = patch.isSizeLocked;
+                }
+                if ("valveCurveId" in patch) {
+                  next.valveCurveId =
+                    typeof patch.valveCurveId === "string" && patch.valveCurveId.trim().length > 0
+                      ? patch.valveCurveId
+                      : undefined;
+                }
+                if ("customValveLossPsi" in patch) {
+                  next.customValveLossPsi =
+                    typeof patch.customValveLossPsi === "number" &&
+                    Number.isFinite(patch.customValveLossPsi) &&
+                    patch.customValveLossPsi >= 0
+                      ? Math.min(100, patch.customValveLossPsi)
+                      : undefined;
+                }
+                if ("fittings" in patch && Array.isArray(patch.fittings)) {
+                  next.fittings = patch.fittings
+                    .filter((f) => f && typeof f.count === "number" && Number.isFinite(f.count))
+                    .map((f) => ({
+                      type: f.type,
+                      count: Math.max(0, Math.round(f.count)),
+                    }))
+                    .filter((f) => f.count > 0);
+                }
+                return next;
+              }),
+            },
+          },
+        };
+      }),
+
+    addGraphEdgeFitting: (edgeId, fittingType, countDelta = 1) =>
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const roundedDelta = Number.isFinite(countDelta) ? Math.round(countDelta) : 1;
+        return {
+          projectInput: {
+            ...state.projectInput,
+            network: {
+              ...state.projectInput.network,
+              edges: state.projectInput.network.edges.map((edge) => {
+                if (edge.id !== edgeId) {
+                  return edge;
+                }
+                const existing = edge.fittings.find((f) => f.type === fittingType);
+                const nextCount = Math.max(0, (existing?.count ?? 0) + roundedDelta);
+                const others = edge.fittings.filter((f) => f.type !== fittingType).map((f) => ({ ...f }));
+                const nextFittings: FittingCount[] =
+                  nextCount > 0 ? [...others, { type: fittingType, count: nextCount }] : others;
+                return {
+                  ...edge,
+                  fittings: nextFittings,
+                };
+              }),
+            },
+          },
+        };
+      }),
+
+    clearGraphEdgeFittings: (edgeId) =>
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        return {
+          projectInput: {
+            ...state.projectInput,
+            network: {
+              ...state.projectInput.network,
+              edges: state.projectInput.network.edges.map((edge) =>
+                edge.id === edgeId ? { ...edge, fittings: [] } : edge,
+              ),
+            },
+          },
+        };
+      }),
+
+    setAutoSizeUnlockedEdges: (enabled) =>
+      applyInputUpdate((state) => ({
+        projectInput: {
+          ...state.projectInput,
+          schemaVersion: 2,
+          autoSizeUnlockedEdges: enabled,
+        },
+      })),
+
+    setRiserValveIds: (ids) =>
+      applyInputUpdate((state) => ({
+        projectInput: {
+          ...state.projectInput,
+          schemaVersion: 2,
+          riserValveIds: [...ids],
+        },
+      })),
+
+    toggleRiserValveId: (valveId) =>
+      applyInputUpdate((state) => {
+        const current = state.projectInput.riserValveIds ?? [];
+        const exists = current.includes(valveId);
+        const nextIds = exists ? current.filter((id) => id !== valveId) : [...current, valveId];
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: 2,
+            riserValveIds: nextIds,
+          },
+        };
+      }),
+
+    setRiserCustomValveLossPsi: (psi) =>
+      applyInputUpdate((state) => ({
+        projectInput: {
+          ...state.projectInput,
+          schemaVersion: 2,
+          riserCustomValveLossPsi:
+            typeof psi === "number" && Number.isFinite(psi) && psi >= 0 ? Math.min(100, psi) : undefined,
+        },
+      })),
+
+    setStandpipeConfig: (patch) =>
+      applyInputUpdate((state) => {
+        if (patch === undefined) {
+          return {
+            projectInput: {
+              ...state.projectInput,
+              schemaVersion: 2,
+              standpipe: undefined,
+            },
+          };
+        }
+        const base: StandpipeSpec = state.projectInput.standpipe ?? {
+          enabled: false,
+          standpipeCount: 1,
+          standpipeClass: "CLASS_I",
+          fullySprinklered: true,
+          topOutletResidualPsi: 100,
+        };
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: 2,
+            standpipe: {
+              ...base,
+              ...patch,
+            },
+          },
+        };
+      }),
+
+    setStandpipeEnabled: (enabled) =>
+      applyInputUpdate((state) => {
+        const base: StandpipeSpec = state.projectInput.standpipe ?? {
+          enabled,
+          standpipeCount: 1,
+          standpipeClass: "CLASS_I",
+          fullySprinklered: true,
+          topOutletResidualPsi: 100,
+        };
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: 2,
+            standpipe: {
+              ...base,
+              enabled,
+            },
+          },
+        };
+      }),
+
+    setSuctionConfig: (patch) =>
+      applyInputUpdate((state) => {
+        if (patch === undefined) {
+          return {
+            projectInput: {
+              ...state.projectInput,
+              schemaVersion: 2,
+              suction: undefined,
+            },
+          };
+        }
+        const base = state.projectInput.suction ?? SuctionAndTankSpecSchema.parse({});
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: 2,
+            suction: {
+              ...base,
+              ...patch,
+            },
+          },
+        };
+      }),
+
+    clearSuctionConfig: () =>
+      applyInputUpdate((state) => ({
+        projectInput: {
+          ...state.projectInput,
+          schemaVersion: 2,
+          suction: undefined,
+        },
+      })),
+
+    setFluidPreset: (presetId, customPatch) =>
+      applyInputUpdate((state) => {
+        const preset = fluidsCatalog.presets[presetId];
+        const preservedVolume = state.projectInput.fluid?.antifreezeVolumeGal ?? 0;
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: 2,
+            fluid: {
+              presetId,
+              fluidType: preset.fluidType as FluidSpec["fluidType"],
+              densityLbPerFt3: preset.densityLbPerFt3,
+              dynamicViscosityCp: preset.dynamicViscosityCp,
+              antifreezeVolumeGal: preservedVolume,
+              ...customPatch,
+            },
+          },
+        };
+      }),
+
+    setFluidCustom: (patch) =>
+      applyInputUpdate((state) => {
+        const base: FluidSpec = state.projectInput.fluid ?? {
+          presetId: "WATER_68F",
+          fluidType: "WATER",
+          densityLbPerFt3: 62.4,
+          dynamicViscosityCp: 1.0,
+          antifreezeVolumeGal: 0,
+        };
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: 2,
+            fluid: {
+              ...base,
+              ...patch,
+            },
+          },
+        };
+      }),
+
+    setFrictionModel: (frictionModel) =>
+      applyInputUpdate((state) => ({
+        projectInput: {
+          ...state.projectInput,
+          schemaVersion: 2,
+          frictionModel,
+        },
+      })),
+
+    setIncludeVelocityPressure: (includeVelocityPressure) =>
+      applyInputUpdate((state) => ({
+        projectInput: {
+          ...state.projectInput,
+          schemaVersion: 2,
+          includeVelocityPressure,
+        },
+      })),
+
+    setSprinklerCurveMode: (sprinklerCurveMode, residentialCompartmentHeads) =>
+      applyInputUpdate((state) => ({
+        projectInput: {
+          ...state.projectInput,
+          schemaVersion: 2,
+          sprinklerCurveMode,
+          ...(residentialCompartmentHeads !== undefined && Number.isFinite(residentialCompartmentHeads)
+            ? {
+                residentialCompartmentHeads: Math.min(
+                  4,
+                  Math.max(1, Math.round(residentialCompartmentHeads)),
+                ),
+              }
+            : {}),
+        },
+      })),
+
+    setResidentialCompartmentHeads: (count) =>
+      applyInputUpdate((state) => ({
+        projectInput: {
+          ...state.projectInput,
+          schemaVersion: 2,
+          residentialCompartmentHeads: Number.isFinite(count)
+            ? Math.min(4, Math.max(1, Math.round(count)))
+            : state.projectInput.residentialCompartmentHeads,
+        },
+      })),
+
+    setAdditionalFlowTests: (tests) =>
+      applyInputUpdate((state) => {
+        if (state.projectInput.supply.mode !== "MUNICIPAL") {
+          return { projectInput: state.projectInput };
+        }
+        const validTests = tests
+          .map((t) => FlowTestPointSchema.safeParse(t))
+          .filter((r): r is { success: true; data: FlowTestPoint } => r.success)
+          .map((r) => r.data);
+        const nextDraft: MunicipalDraft = { ...state.municipalDraft };
+        if (validTests.length > 0) {
+          nextDraft.additionalFlowTests = validTests;
+        } else {
+          nextDraft.additionalFlowTests = undefined;
+        }
+        return {
+          municipalDraft: nextDraft,
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: 2,
+            supply: {
+              ...state.projectInput.supply,
+              additionalFlowTests: validTests.length > 0 ? validTests : undefined,
+            },
+          },
+        };
+      }),
+
+    addAdditionalFlowTest: (test) =>
+      applyInputUpdate((state) => {
+        if (state.projectInput.supply.mode !== "MUNICIPAL") {
+          return { projectInput: state.projectInput };
+        }
+        const baseStatic = isPositiveFinite(state.projectInput.supply.staticPressurePsi)
+          ? state.projectInput.supply.staticPressurePsi
+          : 75;
+        const baseResidual = isPositiveFinite(state.projectInput.supply.residualPressurePsi)
+          ? state.projectInput.supply.residualPressurePsi
+          : Math.max(20, baseStatic - 15);
+        const baseFlow = isPositiveFinite(state.projectInput.supply.testFlowGpm)
+          ? state.projectInput.supply.testFlowGpm
+          : 1000;
+        const candidate: FlowTestPoint = {
+          staticPressurePsi: test?.staticPressurePsi ?? baseStatic,
+          residualPressurePsi: test?.residualPressurePsi ?? baseResidual,
+          testFlowGpm: test?.testFlowGpm ?? baseFlow,
+        };
+        const parsed = FlowTestPointSchema.safeParse(candidate);
+        if (!parsed.success) {
+          return { projectInput: state.projectInput };
+        }
+        const existing = state.projectInput.supply.additionalFlowTests ?? [];
+        const nextTests = [...existing.map((t) => ({ ...t })), parsed.data];
+        return {
+          municipalDraft: {
+            ...state.municipalDraft,
+            additionalFlowTests: nextTests,
+          },
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: 2,
+            supply: {
+              ...state.projectInput.supply,
+              additionalFlowTests: nextTests,
+            },
+          },
+        };
+      }),
+
+    updateAdditionalFlowTest: (index, patch) =>
+      applyInputUpdate((state) => {
+        if (state.projectInput.supply.mode !== "MUNICIPAL") {
+          return { projectInput: state.projectInput };
+        }
+        const existing = state.projectInput.supply.additionalFlowTests ?? [];
+        if (index < 0 || index >= existing.length) {
+          return { projectInput: state.projectInput };
+        }
+        const parsed = FlowTestPointSchema.safeParse({ ...existing[index], ...patch });
+        if (!parsed.success) {
+          return { projectInput: state.projectInput };
+        }
+        const nextTests = existing.map((t, i) => (i === index ? parsed.data : { ...t }));
+        return {
+          municipalDraft: {
+            ...state.municipalDraft,
+            additionalFlowTests: nextTests,
+          },
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: 2,
+            supply: {
+              ...state.projectInput.supply,
+              additionalFlowTests: nextTests,
+            },
+          },
+        };
+      }),
+
+    removeAdditionalFlowTest: (index) =>
+      applyInputUpdate((state) => {
+        if (state.projectInput.supply.mode !== "MUNICIPAL") {
+          return { projectInput: state.projectInput };
+        }
+        const existing = state.projectInput.supply.additionalFlowTests ?? [];
+        if (index < 0 || index >= existing.length) {
+          return { projectInput: state.projectInput };
+        }
+        const nextTests = existing.filter((_, idx) => idx !== index).map((t) => ({ ...t }));
+        const nextDraft: MunicipalDraft = { ...state.municipalDraft };
+        if (nextTests.length > 0) {
+          nextDraft.additionalFlowTests = nextTests;
+        } else {
+          nextDraft.additionalFlowTests = undefined;
+        }
+        return {
+          municipalDraft: nextDraft,
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: 2,
+            supply: {
+              ...state.projectInput.supply,
+              additionalFlowTests: nextTests.length > 0 ? nextTests : undefined,
+            },
+          },
+        };
+      }),
 
     // Compatibility aliases
     setSupplyMode: setWaterSupplyMode,
@@ -1128,6 +1831,43 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
       if (fps > 0) setHeuristic("velocityCriticalFtPerSec", fps);
     },
     toggleL2Drawer: () => set((s) => ({ isL2DrawerOpen: !s.isL2DrawerOpen })),
+    resetToIdealizedTree: () => get().resetNetworkToIdealizedTree(),
+    addEdgeFitting: (edgeId, fittingType, countDelta) =>
+      get().addGraphEdgeFitting(edgeId, fittingType, countDelta),
+    clearEdgeFittings: (edgeId) => get().clearGraphEdgeFittings(edgeId),
+    selectFluidPreset: (presetId, customPatch) => get().setFluidPreset(presetId, customPatch),
+    setFluidConfig: (patch) => get().setFluidCustom(patch),
+    addMunicipalFlowTest: (test) => {
+      const supply = get().projectInput.supply;
+      const baseStatic =
+        supply.mode === "MUNICIPAL" && isPositiveFinite(supply.staticPressurePsi)
+          ? supply.staticPressurePsi
+          : 75;
+      const baseResidual =
+        supply.mode === "MUNICIPAL" && isPositiveFinite(supply.residualPressurePsi)
+          ? supply.residualPressurePsi
+          : Math.max(20, baseStatic - 15);
+      const baseFlow =
+        supply.mode === "MUNICIPAL" && isPositiveFinite(supply.testFlowGpm) ? supply.testFlowGpm : 1000;
+      get().addAdditionalFlowTest({
+        staticPressurePsi: test?.staticPressurePsi ?? baseStatic,
+        residualPressurePsi: test?.residualPressurePsi ?? baseResidual,
+        testFlowGpm: test?.testFlowGpm ?? baseFlow,
+      });
+    },
+    updateMunicipalFlowTest: (index, patch) => {
+      const supply = get().projectInput.supply;
+      if (supply.mode !== "MUNICIPAL") {
+        return;
+      }
+      const existing = supply.additionalFlowTests ?? [];
+      if (index < 0 || index >= existing.length) {
+        return;
+      }
+      const nextTests = existing.map((t, i) => (i === index ? { ...t, ...patch } : t));
+      get().setAdditionalFlowTests(nextTests);
+    },
+    removeMunicipalFlowTest: (index) => get().removeAdditionalFlowTest(index),
     applyRirrOccupancy: (code, recommendedHazardClass) =>
       applyInputUpdate((state) => ({
         projectInput: {

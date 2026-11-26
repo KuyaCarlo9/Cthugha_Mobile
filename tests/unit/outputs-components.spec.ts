@@ -339,11 +339,11 @@ describe("Output Layer Components (src/features/outputs/)", () => {
       expect(container.querySelectorAll("table")).toHaveLength(0);
       expect(container.querySelectorAll("td")).toHaveLength(0);
 
-      // Click Tab 1: Hydraulic Table (16 columns)
+      // Click Tab 1: Hydraulic Table (19 columns incl. Valve ΔP, Pv, Pn)
       fireEvent.click(screen.getByTestId("tab-btn-hydraulic-table"));
       const hydTab = screen.getByTestId("tab-hydraulic-table");
       expect(hydTab).toBeInTheDocument();
-      expect(hydTab.querySelectorAll("th")).toHaveLength(16);
+      expect(hydTab.querySelectorAll("th")).toHaveLength(19);
       expect(hydTab.querySelectorAll("tbody tr")).toHaveLength(okRes.payload!.hydraulicSteps.length);
 
       // Click Tab 2: Pipe Schedule & Velocity Audit (includes pump suction/discharge)
@@ -399,6 +399,212 @@ describe("Output Layer Components (src/features/outputs/)", () => {
       expect(screen.queryByTestId("guardrail-banner-warn")).toBeNull();
       cleanup();
       useAFSSStore.getState().resetToDefaults();
+    });
+  });
+
+  describe("7. Tier 1 L2 Chart Fix & Tier 2 Verdict/Proof Surfacing", () => {
+    it("SupplyDemandChartL2 clips curves with SVG clipPath, adds ΔP pill halo, and ignores extreme demand curve Y-axis spikes", () => {
+      const baseRes = solve(buildGld01Input());
+      const extremeDemandRes = {
+        ...baseRes,
+        payload: {
+          ...baseRes.payload!,
+          curves: {
+            ...baseRes.payload!.curves,
+            systemDemandPoints: [
+              ...baseRes.payload!.curves.systemDemandPoints,
+              { flowGpm: 1500, pressurePsi: 520 },
+            ],
+          },
+        },
+      };
+
+      const { container } = render(
+        React.createElement(SupplyDemandChartL2, {
+          inputReadiness: "READY",
+          lastResult: extremeDemandRes,
+          displayUnitSystem: "US",
+        }),
+      );
+
+      const clipPath = container.querySelector("defs clipPath");
+      expect(clipPath).not.toBeNull();
+      const clipId = clipPath?.getAttribute("id");
+      expect(clipId).toBeTruthy();
+
+      const clippedPathsGroup = container.querySelector(`g[clip-path="url(#${clipId})"]`);
+      expect(clippedPathsGroup).not.toBeNull();
+      expect(clippedPathsGroup?.querySelectorAll("path").length).toBe(2);
+
+      const bracket = screen.getByTestId("safety-margin-bracket");
+      const haloRect = bracket.querySelector('rect[fill="#ffffff"]');
+      expect(haloRect).not.toBeNull();
+      expect(bracket.querySelector("text")?.textContent).toContain("ΔP");
+
+      // Y-axis tick labels must remain scaled near supply/operating pressures (~0..150 PSI), not 520 PSI
+      const yTickLabels = Array.from(container.querySelectorAll('svg text[text-anchor="end"]')).map((el) =>
+        Number(el.textContent?.trim()),
+      );
+      expect(yTickLabels.length).toBeGreaterThan(0);
+      for (const tickVal of yTickLabels) {
+        expect(tickVal).toBeLessThanOrEqual(150);
+      }
+    });
+
+    it("RemoteAreaAndAssumptionsL2 hides NPSH/Cistern strip on cold load and surfaces active Tier 2 verdict strips", () => {
+      const coldInput = buildGld01Input({ schemaVersion: 2 });
+      const coldRes = solve(coldInput);
+
+      const { rerender } = render(
+        React.createElement(RemoteAreaAndAssumptionsL2, {
+          inputReadiness: "READY",
+          lastResult: coldRes,
+          displayUnitSystem: "US",
+          projectInput: coldInput,
+          isTier2DrawerOpen: false,
+        }),
+      );
+
+      expect(screen.queryByTestId("tier2-standpipe-verdict")).toBeNull();
+      expect(screen.queryByTestId("tier2-npsh-cistern-verdict")).toBeNull();
+      expect(screen.queryByTestId("tier2-valve-autosizer-verdict")).toBeNull();
+
+      // Opening Tier 2 drawer reveals Cistern dimensions without modifying projectInput.suction
+      rerender(
+        React.createElement(RemoteAreaAndAssumptionsL2, {
+          inputReadiness: "READY",
+          lastResult: coldRes,
+          displayUnitSystem: "US",
+          projectInput: coldInput,
+          isTier2DrawerOpen: true,
+        }),
+      );
+      const npshCisternEl = screen.getByTestId("tier2-npsh-cistern-verdict");
+      expect(npshCisternEl.textContent).toContain("Cistern L × W × H_total");
+      expect(npshCisternEl.textContent).toContain("Vortex");
+
+      // Activate Standpipe + Suction + Valve Curve in Tier 2
+      const tier2Input = buildGld01Input({
+        schemaVersion: 2,
+        riserValveIds: ["RPZ_BACKFLOW"],
+        standpipe: {
+          enabled: true,
+          standpipeCount: 2,
+          standpipeClass: "CLASS_I",
+          fullySprinklered: true,
+          topOutletResidualPsi: 100,
+        },
+        suction: {
+          suctionPipeLengthFt: 25,
+          staticLiftFt: -12,
+          vaporPressurePsi: 0.5,
+          barometricPressurePsi: 14.7,
+          tankFreeboardPct: 10,
+        },
+      });
+      const tier2Res = solve(tier2Input);
+      rerender(
+        React.createElement(RemoteAreaAndAssumptionsL2, {
+          inputReadiness: "READY",
+          lastResult: tier2Res,
+          displayUnitSystem: "US",
+          projectInput: tier2Input,
+          isTier2DrawerOpen: false,
+        }),
+      );
+
+      const spEl = screen.getByTestId("tier2-standpipe-verdict");
+      expect(spEl.textContent).toContain("750.0 GPM");
+      expect(spEl.textContent).toContain("100.0 PSI");
+      expect(spEl.textContent).toContain("Standpipe Governs");
+
+      const npshEl = screen.getByTestId("tier2-npsh-cistern-verdict");
+      expect(npshEl.textContent).toContain("NPSH");
+
+      const valveEl = screen.getByTestId("tier2-valve-autosizer-verdict");
+      expect(valveEl.textContent).toContain("VALVE_CURVE");
+    });
+
+    it("EngineeringProofTabsL3 displays Pn, Pv, Valve ΔP (with Pn < Pt highlight) and auto-sizer summary while staying collapsed on cold load", () => {
+      const tier2GraphInput = buildGld01Input({
+        schemaVersion: 2,
+        includeVelocityPressure: true,
+        autoSizeUnlockedEdges: true,
+        riserValveIds: ["RPZ_BACKFLOW"],
+        network: {
+          kind: "graph",
+          nodes: [
+            { id: "H1", kind: "SPRINKLER", xFt: 0, yFt: 0, zFt: 45, kFactor: 5.6 },
+            { id: "H2", kind: "SPRINKLER", xFt: 13, yFt: 0, zFt: 45, kFactor: 5.6 },
+            { id: "RT", kind: "RISER_TOP", xFt: 26, yFt: 0, zFt: 45 },
+            { id: "RB", kind: "RISER_BASE", xFt: 26, yFt: 0, zFt: 0 },
+          ],
+          edges: [
+            {
+              id: "E1",
+              group: "BRANCH",
+              fromNodeId: "H1",
+              toNodeId: "H2",
+              lengthFt: 13,
+              nominalIn: "1",
+              materialId: "BLACK_STEEL_SCH40",
+              isSizeLocked: false,
+              autoDetectFittings: false,
+              fittings: [],
+            },
+            {
+              id: "E2",
+              group: "BRANCH",
+              fromNodeId: "H2",
+              toNodeId: "RT",
+              lengthFt: 13,
+              nominalIn: "1",
+              materialId: "BLACK_STEEL_SCH40",
+              isSizeLocked: false,
+              autoDetectFittings: false,
+              fittings: [],
+            },
+            {
+              id: "E_RISER",
+              group: "RISER",
+              fromNodeId: "RT",
+              toNodeId: "RB",
+              lengthFt: 45,
+              nominalIn: "1",
+              materialId: "BLACK_STEEL_SCH40",
+              isSizeLocked: false,
+              autoDetectFittings: false,
+              fittings: [],
+            },
+          ],
+        },
+      });
+      const res = solve(tier2GraphInput);
+
+      const { container } = render(
+        React.createElement(EngineeringProofTabsL3, {
+          inputReadiness: "READY",
+          lastResult: res,
+          displayUnitSystem: "US",
+          includeVelocityPressure: true,
+        }),
+      );
+
+      // Collapsed on cold load (E2E-01)
+      expect(container.querySelectorAll("td")).toHaveLength(0);
+
+      fireEvent.click(screen.getByTestId("tab-btn-hydraulic-table"));
+      const hydTab = screen.getByTestId("tab-hydraulic-table");
+      expect(screen.getByTestId("pv-active-indicator")).toBeInTheDocument();
+      expect(hydTab.textContent).toContain("Normal Press. Pn");
+      expect(hydTab.textContent).toContain("Vel. Press. Pv");
+      expect(hydTab.textContent).toContain("Valve ΔP");
+      expect(hydTab.textContent).toContain("(Pn < Pt)");
+
+      fireEvent.click(screen.getByTestId("tab-btn-pipe-schedule"));
+      const autoSummary = screen.getByTestId("auto-sizer-summary");
+      expect(autoSummary.textContent).toContain("Converged");
+      expect(autoSummary.textContent).toContain("E_RISER");
     });
   });
 });

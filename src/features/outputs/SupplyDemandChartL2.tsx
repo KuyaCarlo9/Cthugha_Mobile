@@ -81,6 +81,7 @@ function buildFlowTicks(maxFlowDisplay: number, xScale: (v: number) => number): 
 
 export function SupplyDemandChartL2(props: SupplyDemandChartL2Props) {
   const titleId = useId();
+  const clipId = useId();
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
   const storeInputReadiness = useAFSSStore((s) => s.inputReadiness);
@@ -157,9 +158,8 @@ export function SupplyDemandChartL2(props: SupplyDemandChartL2Props) {
     ...curves.supplyPoints.map((p) => p.flowGpm),
   );
   const maxRawPressurePsi = Math.max(
-    demand.systemDemandPressurePsi * 1.15,
-    supplyAtOperatingPsi * 1.1,
-    ...curves.systemDemandPoints.map((p) => p.pressurePsi),
+    (demand.systemDemandPressurePsi + demand.safetyMarginPsi) * 1.25,
+    supplyAtOperatingPsi * 1.15,
     ...curves.supplyPoints.map((p) => p.pressurePsi),
   );
 
@@ -293,6 +293,11 @@ export function SupplyDemandChartL2(props: SupplyDemandChartL2Props) {
           <title id={titleId}>
             Hydraulic Supply vs Demand N^1.85 Chart in {flowUnitLabel} and {pressureUnitLabel}
           </title>
+          <defs>
+            <clipPath id={clipId}>
+              <rect x={MARGIN.left} y={MARGIN.top} width={PLOT_WIDTH} height={PLOT_HEIGHT} />
+            </clipPath>
+          </defs>
 
           {/* Horizontal Grid Lines */}
           {yTicks.map((tick) => {
@@ -381,11 +386,13 @@ export function SupplyDemandChartL2(props: SupplyDemandChartL2Props) {
             Pressure P ({pressureUnitLabel})
           </text>
 
-          {/* Supply Curve */}
-          <path d={supplyPath} fill="none" stroke="#0284c7" strokeWidth={2.5} />
+          <g clipPath={`url(#${clipId})`}>
+            {/* Supply Curve */}
+            <path d={supplyPath} fill="none" stroke="#0284c7" strokeWidth={2.5} />
 
-          {/* System Demand Curve */}
-          <path d={demandPath} fill="none" stroke="#dc2626" strokeWidth={2.5} />
+            {/* System Demand Curve */}
+            <path d={demandPath} fill="none" stroke="#dc2626" strokeWidth={2.5} />
+          </g>
 
           {/* Horizontal Hose Allowance Shift */}
           {operatingFlowGpm > demand.sprinklerFlowGpm + 1e-6 ? (
@@ -404,42 +411,59 @@ export function SupplyDemandChartL2(props: SupplyDemandChartL2Props) {
           ) : null}
 
           {/* Safety Margin Cushion Bracket */}
-          <g data-testid="safety-margin-bracket">
-            <line
-              x1={operatingX}
-              y1={Math.min(demandY, supplyY)}
-              x2={operatingX}
-              y2={Math.max(demandY, supplyY)}
-              stroke={cushionPsi >= demand.safetyMarginPsi - 1e-6 ? "#16a34a" : "#d97706"}
-              strokeWidth={3}
-            />
-            <line
-              x1={operatingX - 7}
-              y1={supplyY}
-              x2={operatingX + 7}
-              y2={supplyY}
-              stroke={cushionPsi >= demand.safetyMarginPsi - 1e-6 ? "#16a34a" : "#d97706"}
-              strokeWidth={2}
-            />
-            <line
-              x1={operatingX - 7}
-              y1={demandY}
-              x2={operatingX + 7}
-              y2={demandY}
-              stroke={cushionPsi >= demand.safetyMarginPsi - 1e-6 ? "#16a34a" : "#d97706"}
-              strokeWidth={2}
-            />
-            <text
-              x={Math.min(operatingX + 10, MARGIN.left + PLOT_WIDTH - 135)}
-              y={(demandY + supplyY) / 2 + 4}
-              fontSize="11"
-              fontWeight={700}
-              fill={cushionPsi >= demand.safetyMarginPsi - 1e-6 ? "#15803d" : "#b45309"}
-            >
-              ΔP {cushionPsi >= 0 ? "+" : ""}
-              {formatPressure(cushionPsi, displayUnitSystem)}
-            </text>
-          </g>
+          {(() => {
+            const bracketColor = cushionPsi >= demand.safetyMarginPsi - 1e-6 ? "#16a34a" : "#d97706";
+            const labelColor = cushionPsi >= demand.safetyMarginPsi - 1e-6 ? "#15803d" : "#b45309";
+            const haloStroke = cushionPsi >= demand.safetyMarginPsi - 1e-6 ? "#bbf7d0" : "#fde68a";
+            const cushionLabel = `ΔP ${cushionPsi >= 0 ? "+" : ""}${formatPressure(cushionPsi, displayUnitSystem)}`;
+            const pillWidth = Math.max(82, cushionLabel.length * 6.8 + 14);
+            const pillHeight = 20;
+            const labelX = Math.min(operatingX + 10, MARGIN.left + PLOT_WIDTH - pillWidth - 4);
+            const labelCenterY = (demandY + supplyY) / 2;
+            return (
+              <g data-testid="safety-margin-bracket">
+                <line
+                  x1={operatingX}
+                  y1={Math.min(demandY, supplyY)}
+                  x2={operatingX}
+                  y2={Math.max(demandY, supplyY)}
+                  stroke={bracketColor}
+                  strokeWidth={3}
+                />
+                <line
+                  x1={operatingX - 7}
+                  y1={supplyY}
+                  x2={operatingX + 7}
+                  y2={supplyY}
+                  stroke={bracketColor}
+                  strokeWidth={2}
+                />
+                <line
+                  x1={operatingX - 7}
+                  y1={demandY}
+                  x2={operatingX + 7}
+                  y2={demandY}
+                  stroke={bracketColor}
+                  strokeWidth={2}
+                />
+                <rect
+                  x={labelX - 6}
+                  y={labelCenterY - pillHeight / 2}
+                  width={pillWidth}
+                  height={pillHeight}
+                  rx={10}
+                  ry={10}
+                  fill="#ffffff"
+                  fillOpacity={0.94}
+                  stroke={haloStroke}
+                  strokeWidth={1}
+                />
+                <text x={labelX} y={labelCenterY + 4} fontSize="11" fontWeight={700} fill={labelColor}>
+                  {cushionLabel}
+                </text>
+              </g>
+            );
+          })()}
 
           {/* Total Operating Demand Point */}
           <circle cx={operatingX} cy={demandY} r={5.5} fill="#dc2626" stroke="#ffffff" strokeWidth={2} />
@@ -465,7 +489,7 @@ export function SupplyDemandChartL2(props: SupplyDemandChartL2Props) {
 
           {/* Hover Indicator */}
           {hoveredDemandPt && hoveredSupplyPt ? (
-            <g pointerEvents="none">
+            <g pointerEvents="none" clipPath={`url(#${clipId})`}>
               <line
                 x1={xScale(toDisplayFlow(hoveredDemandPt.flowGpm, displayUnitSystem))}
                 y1={MARGIN.top}

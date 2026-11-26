@@ -127,6 +127,36 @@
       "dry": null,
       "dryNitrogen98": null,
       "clause": "Table 28.2.4.8.1"
+    },
+    "COPPER_TYPE_K": {
+      "wet": 150,
+      "dry": 150,
+      "dryNitrogen98": 150,
+      "clause": "Table 28.2.4.8.1"
+    },
+    "COPPER_TYPE_L": {
+      "wet": 150,
+      "dry": 150,
+      "dryNitrogen98": 150,
+      "clause": "Table 28.2.4.8.1"
+    },
+    "COPPER_TYPE_M": {
+      "wet": 150,
+      "dry": 150,
+      "dryNitrogen98": 150,
+      "clause": "Table 28.2.4.8.1"
+    },
+    "DUCTILE_IRON_CL": {
+      "wet": 140,
+      "dry": 140,
+      "dryNitrogen98": 140,
+      "clause": "Table 28.2.4.8.1"
+    },
+    "HDPE_DR11": {
+      "wet": 150,
+      "dry": null,
+      "dryNitrogen98": null,
+      "clause": "Table 28.2.4.8.1"
     }
   },
   "pipeScheduleMaxHeads": {
@@ -251,6 +281,48 @@
       "REDUCER": 0
     }
   },
+  "extendedCoverage": {
+    "clause": "Table 11.2.2.1.2 & §19.2.3.2.5",
+    "allowedHazards": ["LH", "OH1", "OH2"],
+    "minOperatingHeads": 5,
+    "maxSpacingFt": 20.0,
+    "maxProtectionAreaFt2": 400.0,
+    "minRecommendedKFactor": {
+      "LH": 5.6,
+      "OH1": 11.2,
+      "OH2": 11.2
+    },
+    "minFlowGpmByHazardAndMaxSpanFt": {
+      "LH": [
+        { "maxSpanFt": 16, "minFlowGpm": 26 },
+        { "maxSpanFt": 18, "minFlowGpm": 33 },
+        { "maxSpanFt": 20, "minFlowGpm": 40 }
+      ],
+      "OH1": [
+        { "maxSpanFt": 16, "minFlowGpm": 39 },
+        { "maxSpanFt": 18, "minFlowGpm": 49 },
+        { "maxSpanFt": 20, "minFlowGpm": 60 }
+      ],
+      "OH2": [
+        { "maxSpanFt": 16, "minFlowGpm": 52 },
+        { "maxSpanFt": 18, "minFlowGpm": 65 },
+        { "maxSpanFt": 20, "minFlowGpm": 80 }
+      ]
+    }
+  },
+  "residential": {
+    "clause": "§19.4.1 & §19.4.2",
+    "allowedHazards": ["LH"],
+    "wetOnly": true,
+    "maxCompartmentHeads": 4,
+    "minDesignDensityGpmPerFt2": 0.1,
+    "minHeadFlowGpm": 13.0,
+    "minOperatingPressurePsi": 7.0,
+    "maxSpacingFt": 20.0,
+    "maxProtectionAreaFt2": 400.0,
+    "totalHoseAllowanceGpm": 100,
+    "defaultDurationMinutes": 30
+  },
   "constants": {
     "minOperatingPressurePsi": 7.0,
     "maxCmdaCeilingHeightFt": 30.0,
@@ -258,6 +330,7 @@
     "dryAreaMultiplier": 1.3,
     "slopedCeilingMultiplier": 1.3,
     "standardPressureRatingPsi": 175.0,
-    "highPressureRatingPsi": 250.0
+    "highPressureRatingPsi": 250.0,
+    "antifreezeMaxHazenWilliamsGal": 40.0
   }
 }

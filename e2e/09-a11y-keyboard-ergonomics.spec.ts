@@ -14,9 +14,7 @@ test.describe("E2E-09: WCAG Accessibility (@axe-core/playwright) & Keyboard-Only
   }) => {
     const assertZeroSeriousOrCritical = async (stateLabel: string) => {
       const results = await new AxeBuilder({ page }).analyze();
-      const severe = results.violations.filter(
-        (v) => v.impact === "serious" || v.impact === "critical",
-      );
+      const severe = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
       expect(
         severe,
         `Axe violations in ${stateLabel}: ${JSON.stringify(

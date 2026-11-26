@@ -44,10 +44,17 @@ describe("AFSS Input Feature Components (L1, L2, L3, RIRR Modal)", () => {
     for (let i = 1; i <= 7; i++) {
       const group = screen.getByTestId(`l1-control-${i}`);
       const label = group.querySelector("label[for]");
-      expect(label).not.toBeNull();
-      const targetId = label!.getAttribute("for");
-      expect(targetId).toBeTruthy();
-      expect(group.querySelector(`#${targetId}`)).not.toBeNull();
+      if (label) {
+        const targetId = label.getAttribute("for");
+        expect(targetId).toBeTruthy();
+        expect(group.querySelector(`#${targetId}`)).not.toBeNull();
+      } else {
+        const radioGroup = group.querySelector('[role="radiogroup"][aria-labelledby]');
+        expect(radioGroup).not.toBeNull();
+        const labelId = radioGroup!.getAttribute("aria-labelledby");
+        expect(labelId).toBeTruthy();
+        expect(group.querySelector(`#${labelId}`)).not.toBeNull();
+      }
     }
 
     expect(l1.querySelectorAll('[data-testid="l1-conditional-field"]').length).toBe(0);

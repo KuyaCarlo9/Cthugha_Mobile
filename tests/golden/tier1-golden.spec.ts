@@ -779,11 +779,22 @@ describe("GLD-07 — Hard-Boundary BLOCK Matrix (all 7 triggers return status ==
     expect(res.flags.some((f) => f.code === "BLOCK_GRIDDED_TIER4")).toBe(true);
   });
 
-  it("(d) frictionModel = 'darcy-weisbach' triggers BLOCK_DARCY_TIER2", () => {
-    const res = solve(buildBaselineOh1Input({ frictionModel: "darcy-weisbach" }));
+  it("(d) antifreeze > 40 gal with frictionModel = 'hazen-williams' triggers BLOCK_ANTIFREEZE_REQUIRES_DARCY", () => {
+    const res = solve(
+      buildBaselineOh1Input({
+        frictionModel: "hazen-williams",
+        fluid: {
+          presetId: "PROPYLENE_GLYCOL_38PCT_20F",
+          fluidType: "PROPYLENE_GLYCOL",
+          densityLbPerFt3: 64.8,
+          dynamicViscosityCp: 8.5,
+          antifreezeVolumeGal: 65,
+        },
+      }),
+    );
     expect(res.status).toBe("BLOCK");
     expect(res.payload).toBeNull();
-    expect(res.flags.some((f) => f.code === "BLOCK_DARCY_TIER2")).toBe(true);
+    expect(res.flags.some((f) => f.code === "BLOCK_ANTIFREEZE_REQUIRES_DARCY")).toBe(true);
   });
 
   it("(e) hasUnsprinkleredCombustibleConcealedSpace = true triggers BLOCK_CONCEALED_SPACE_3000FT2", () => {

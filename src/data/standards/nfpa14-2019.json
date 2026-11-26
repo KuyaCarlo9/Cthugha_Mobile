@@ -1,0 +1,20 @@
+{
+  "edition": "NFPA 14 (2019)",
+  "verified": true,
+  "clauses": {
+    "minPressure": "§7.8.1",
+    "flowRates": "§7.10.1.1",
+    "maxFlowCap": "§7.10.1.1.5",
+    "combinedSystems": "§7.10.1.3.1",
+    "duration": "§9.2"
+  },
+  "firstStandpipeFlowGpm": 500,
+  "additionalStandpipeFlowGpm": 250,
+  "maxFlowFullySprinkleredGpm": 1000,
+  "maxFlowPartiallySprinkleredGpm": 1250,
+  "defaultTopOutletResidualPsi": 100,
+  "minDurationMinutes": 30,
+  "minRiserNominalIn": "4",
+  "combinedRiserMinNominalIn": "6",
+  "combinedRiserHydraulicallyCalculatedMinNominalIn": "4"
+}

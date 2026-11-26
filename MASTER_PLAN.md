@@ -5,9 +5,9 @@
 
 ---
 
-## 0. Decision Ledger (`GM-01` .. `GM-28`), Source Transcript Errata (`ERR-01` .. `ERR-06`) & Audit Log
+## 0. Decision Ledger (`GM-01` .. `GM-36`), Source Transcript Errata (`ERR-01` .. `ERR-06`) & Audit Log
 
-### 0.1 Decision Ledger (`GM-01` .. `GM-28`)
+### 0.1 Decision Ledger (`GM-01` .. `GM-36`)
 
 | ID | Topic | Locked Decision |
 | :--- | :--- | :--- |
@@ -39,6 +39,14 @@
 | **GM-26** | Design-Area Adjustments & Ceiling Height | Checking `"Quick-Response (QR) Heads"` reveals a required inline `"Ceiling Height"` input (no silent default; store enters `inputReadiness = 'AWAITING_REQUIRED_INPUT'` and KPIs render `'—'` with a neutral prompt until entered). Area modifiers compound multiplicatively on base $A_{d0}$: $A_d = A_{d0} \times (1.30\text{ if dry}) \times (1.30\text{ if slope} > 2:12) \times (1 - y/100\text{ if QR eligible})$, where $y = \text{clamp}(55 - 1.5h_{\text{ft}}, 25, 40)$. |
 | **GM-27** | Bundled Engineering & UX Defaults | Default wet pipe, $K=5.6$, Black Steel Sch 40, $S \times L$ at max permitted spacing per hazard (LH $15\times 15=225\text{ ft}^2$, OH $13\times 10=130\text{ ft}^2$, EH $10\times 10=100\text{ ft}^2$ — conservative for per-head flow), min suction pressure $0\text{ psi}$, $P_v$ ignored in T1, full floating-point internal math with domain-specific display rounding, effective tank volume on KPI card, Recharts $N^{1.85}$ axis, `localStorage` + JSON file persistence. |
 | **GM-28** | Governance of Unmapped Workspace Paths | `/tests/golden/` = `L0-LOCKED`; `MASTER_PLAN.md`, `.agents/` (excluding transient `.agents/unlock-token.json`), `.github/workflows/`, `CODEOWNERS`, `/e2e/` = `L1-GRILL-ME`; root build/lint/test configs & SPA entry points (`package.json`, `pnpm-lock.yaml`, `tsconfig*.json`, `vite.config.ts`, `vitest.config.ts`, `playwright.config.ts`, `biome.json`, `index.html`, `src/main.tsx`, `src/App.tsx`, `src/vite-env.d.ts`) = `L2-GUARDED`; `/public/` and `/docs/` = `L3-OPEN`; any unmapped path defaults to `L2-GUARDED`. |
+| **GM-29** | Tier 2 Schema Versioning & v1->v2 Migration | `ProjectInputSchema` and `AFSSResultSchema` accept `schemaVersion: z.union([z.literal(1), z.literal(2)])` so all Tier 1 `v1` golden fixtures and `.afss.json` files remain 100% backwards-compatible. `parseAndMigrateProjectInput()` deterministically upgrades `v1 -> v2` via `src/schema/migrations/v1-to-v2.ts`; new Tier 2 JSON exports emit `schemaVersion: 2`. |
+| **GM-30** | Manufacturer Valve & Backflow ΔP(Q) Curves | Store representative UL/FM piecewise-linear $\Delta P(Q)$ tables (`2"`–`10"`) in `/src/data/catalogs/valves.json` (`L1-GRILL-ME`) for `RPZ_BACKFLOW`, `DCVA_BACKFLOW`, `WET_ALARM_CHECK`, `DRY_PIPE_VALVE`, `BUTTERFLY_OSY_CONTROL`, and `BASKET_STRAINER`, plus custom $\Delta P$ override. Assigning explicit riser or edge valve assemblies replaces Tier 1's flat $+10\text{ psi}$ heuristic (`source: 'valve-curve'`). |
+| **GM-31** | NFPA 14 / RA 9514 §10.2.6.6 Combined Standpipe | Default Class I / III combined system: `500 gpm` first standpipe + `250 gpm` each additional standpipe, capped at `1,000 gpm` (fully sprinklered, NFPA 14 §7.10.1.1.5) or `1,250 gpm` (partially sprinklered); `100 psi` (`6.90 bar`) min residual at topmost `2-1/2"` outlet + static elevation & standpipe riser friction loss; min `30 min` standpipe duration (tank uses $\max(t_{\text{sprinkler}}, t_{\text{standpipe}})$). Fully sprinklered (default) uses $\max(\text{sprinkler+hose}, \text{standpipe})$ per NFPA 14 §7.10.1.3.1; partially sprinklered adds sprinkler + standpipe flows. Enabling standpipe resolves `WARN_STANDPIPE_NOT_INCLUDED_TIER1`. |
+| **GM-32** | Antifreeze Catalog & Darcy-Weisbach Solver | Unlock `frictionModel: 'darcy-weisbach'` in Tier 2 (replacing Tier 1's `BLOCK_DARCY_TIER2` with `BLOCK_ANTIFREEZE_REQUIRES_DARCY` when `antifreezeVolumeGal > 40` under Hazen-Williams per NFPA 13 §28.2.2.1.3). Ship `/src/data/catalogs/fluids.json` (`L1-GRILL-ME`) with presets `WATER_68F` ($\rho=62.4\text{ lb/ft}^3, \mu=1.00\text{ cP}$), `PROPYLENE_GLYCOL_38PCT_20F` ($\rho=64.8, \mu=8.50$), `GLYCERIN_48PCT_20F` ($\rho=70.5, \mu=14.2$), and `CUSTOM`. Darcy mode computes Colebrook-White pipe friction + fluid-density static head ($\rho/144\text{ psi/ft}$). |
+| **GM-33** | Velocity Pressure $P_v$, Iterative Auto-Sizer & Expanded Pipe Catalog | Optional NFPA 13 §28.2.3 Velocity Pressure (`includeVelocityPressure: true`): computes $P_v = 0.001123 Q^2/d^4$ and solves $P_n = P_t - P_v$ iteratively to $|\Delta P_n| < 10^{-6}\text{ psi}$ (clamping remote head $P_n \ge 7.0\text{ psi}$). Iterative Auto-Sizer (`autoSizeUnlockedEdges: true` in graph mode): optimizes unlocked edges (`isSizeLocked: false`) bottom-up targeting $V \le 20\text{ ft/s}$ (branch), $\le 12\text{ ft/s}$ (cross main), $\le 10\text{ ft/s}$ (feed/riser) with monotonic upsize guard ($\le 10$ passes). Expand `pipes.json` (`L1-GRILL-ME`) with `COPPER_TYPE_K`, `COPPER_TYPE_L`, `COPPER_TYPE_M` (ASTM B88, $C=150$), `DUCTILE_IRON_CL` (AWWA C151/C104, $C=140$), and `HDPE_DR11` (AWWA C906, $C=150$, underground supply). |
+| **GM-34** | Multi-Test Municipal Supply, NPSHa vs. NPSHr & NFPA 22 Cistern $L\times W\times H$ | Multi-test municipal supply evaluates conservative lower envelope $P_{\text{avail}}(Q) = \min_i P_{\text{supply},i}(Q)$ across primary + `additionalFlowTests[]` (`BLOCK` if any test has $P_R \ge P_S$). NPSHa at $150\%$ rated pump flow: $\text{NPSHa}_{\text{ft}} = (P_{\text{atm}} - P_{\text{vapor}})\times 2.31 + h_{\text{static,ft}} - h_{f,\text{suction,ft}}$, compared against NFPA 20 generic `NPSHr` table (or override) + $2.0\text{ ft}$ safety margin (`WARN_NPSH_CAVITATION_RISK` when $\text{NPSHa} < \text{NPSHr} + 2.0\text{ ft}$, `BLOCK_NPSH_NON_POSITIVE` when $\text{NPSHa} \le 0$). NFPA 22 concrete cistern auto-dimensioning: default rectangular $L:W = 2:1$, effective depth $H_{\text{eff}} = 3.0\text{ m}$ ($9.8425\text{ ft}$, overridable), freeboard $= \max(10\% H_{\text{eff}}, 1.0\text{ ft})$, dead zone $= 1.0\text{ ft}$ below suction centerline, vortex plate width $\ge 2 D_{\text{suction}}$ (NFPA 22 §14.2.13). |
+| **GM-35** | Extended Coverage (EC) & Residential Sprinkler Curves | Add `sprinklerCurveMode: 'STANDARD_SPRAY' \| 'EXTENDED_COVERAGE' \| 'RESIDENTIAL'`. `EXTENDED_COVERAGE` (NFPA 13 Table 11.2.2.1.2 & §19.2.3.2.5): allows spacing up to `20×20 ft` (`400 ft²`) for LH & OH1/OH2 (LH $K \ge 5.6$, OH $K \ge 11.2$), enforces $\ge 5$ operating sprinklers ($\max(5, \lceil A_d/A_s \rceil)$), and enforces listed minimum head flow by spacing/hazard (LH 20×20 $\ge 40\text{ gpm}$, OH1 20×20 $\ge 60\text{ gpm}$, OH2 20×20 $\ge 80\text{ gpm}$, $P_1 \ge 7\text{ psi}$). `RESIDENTIAL` (NFPA 13 §19.4.1 / §19.4.2): wet LH dwelling units, designs up to $N = \min(4, \max(1, N_{\text{comp}}))$ sprinklers in compartment, min density $0.10\text{ gpm/ft}^2$ and min listed flow $\ge 13\text{ gpm}$ at $\ge 7\text{ psi}$, $100\text{ gpm}$ hose, $30\text{ min}$ duration. |
+| **GM-36** | Tier 2 Anti-Cockpit UX Placement & Tier 1 L2 Polish Fixes | Preserve Tier 1 cold-load invariants (`<= 7` L1 control groups, `0` conditional fields, collapsed L2 drawer, `0` `table td` cells on cold load). Place Tier 2 features inside a collapsed `"Tier 2 Exact-Network & Equipment Modules"` accordion inside L2 with 5 sub-tabs (Network DAG Table Editor, Combined Standpipe, Suction/NPSH & Cistern $L\times W\times H$, Fluid/Darcy & $P_v$, Sprinkler Curve & Multi-Test Municipal). Surface active Tier 2 verdicts in Output Layer 2/3 & PDF only when enabled. Include 4 Tier 1 L2 fixes: favicon link in `index.html`, `<label htmlFor>` -> `aria-labelledby` in `PrimaryInputsL1.tsx`, `SupplyDemandChartL2.tsx` Y-axis scaling + SVG `<clipPath>`, and `SplitWorkspace.tsx` narrow mobile sticky bar wrapping. |
 
 ---
 
@@ -1069,3 +1077,111 @@ CTHUGHA/
 ├── playwright.config.ts                            # [L2-GUARDED]
 └── biome.json                                      # [L2-GUARDED]
 ```
+
+---
+
+## 6. Tier 2 Exact-Network & Equipment Specification (`GM-29` .. `GM-36`)
+
+> [!IMPORTANT]
+> **Tier 2 Scope Boundary (`UNLOCK L0 BOOTSTRAP-T2 GM-15`)**: Tier 2 implements exact tree-network DAG hydraulics, NFPA 13 Table 28.2.3.1.1 per-segment fittings, manufacturer valve/backflow $\Delta P(Q)$ curves, Darcy-Weisbach antifreeze friction, Velocity Pressure $P_v$, iterative per-segment pipe auto-sizing, NFPA 14 / RA 9514 combined standpipe demand, multi-test municipal lower-envelope supply, pump suction NPSHa vs. NPSHr cavitation verification, NFPA 22 rectangular cistern $L \times W \times H$ & vortex-plate sizing, and Extended Coverage / Residential sprinkler curves. **Strictly excluded from Tier 2**: Tier 3 2.5D top-view interactive drawing canvas & spatial head/wall collision engine, and Tier 4 Hardy Cross gridded/looped matrix solver, ESFR/CMSA high-piled storage, BOQ, and permit-grade submittal language (`positioningBanner` remains locked to `"PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL"`).
+
+### 6.1 Tier 2 Engine Architecture & Mathematical Equations (`L0-LOCKED`)
+
+1. **Arbitrary Tree DAG Post-Order Hydraulic Solver (`src/engine/graphSolver.ts`)**:
+   * **Topology validation**: Every directed edge `fromNodeId -> toNodeId` flows downstream toward a single root (`RISER_BASE` or `SUPPLY` with out-degree `0`). Every non-root node must have out-degree `1` and the graph must be acyclic; cycles or multi-outgoing looped nodes emit `BLOCK_GRAPH_NOT_A_TREE`.
+   * **Exact Fitting Equivalent Length (NFPA 13 §28.2.3.1 & §28.2.3.2)**:
+     $$L_{e,\text{adj}} = \sum_{j} n_j \cdot L_{e,\text{Sch40,C120}}(j, D_{\text{nom}}) \cdot \left(\frac{C}{120}\right)^{1.85} \cdot \left(\frac{d_{\text{actual}}}{d_{\text{Sch40}}}\right)^{4.87}$$
+     Used whenever an edge specifies explicit `fittings[]` (`fittingLengthSource = 'EXACT_TABLE'`).
+   * **Manufacturer Valve & Backflow Assembly $\Delta P(Q)$ (`src/engine/valves.ts`, `GM-30`)**:
+     * Piecewise-linear interpolation on `(flowGpm, lossPsi)` breakpoints per `(valveAssemblyId, nominalIn)` from `/src/data/catalogs/valves.json` (clamped at $Q=0 \to 0\text{ psi}$, linear extrapolation along the final slope above max table flow).
+     * When `riserValveIds[]` or any graph edge `valveCurveId` is active, exact interpolated valve losses (`source: 'valve-curve'`) automatically replace Tier 1's flat `+10 psi` heuristic allowance (`riserValveAllowancePsi = sum(riserValveLosses)`).
+   * **Darcy-Weisbach Antifreeze Solver (`GM-32`, NFPA 13 §28.2.2.1.3)**:
+     * Fluid properties $(\rho\text{ [lb/ft}^3],\; \mu\text{ [cP]})$ sourced from `/src/data/catalogs/fluids.json` (`WATER_68F`, `PROPYLENE_GLYCOL_38PCT_20F`, `GLYCERIN_48PCT_20F`, or `CUSTOM`).
+     * Segment friction loss: $\Delta P_f = 0.000216 \cdot f \cdot \rho \cdot (L_{\text{straight}} + L_e) \cdot Q^2 / d^5$, where $f$ is solved via laminar $64/\text{Re}$ ($\text{Re} < 2000$) or Colebrook-White iteration ($|\Delta(1/\sqrt{f})| \le 10^{-13}$).
+     * Static elevation loss in Darcy mode uses fluid density: $\Delta P_{\text{elev}} = (\rho / 144.0) \cdot (z_{\text{from}} - z_{\text{to}})$ (Hazen-Williams water mode preserves exact `0.433` psi/ft for Tier 1 golden parity).
+     * Hard guardrail: if `fluid.antifreezeVolumeGal > 40` and `frictionModel === 'hazen-williams'`, emit `BLOCK_ANTIFREEZE_REQUIRES_DARCY` (NFPA 13 §28.2.2.1.3).
+   * **Optional Velocity Pressure $P_v$ (`GM-33`, NFPA 13 §28.2.3)**:
+     * When `includeVelocityPressure === true`, velocity pressure $P_v = 0.001123 \, Q^2 / d^4$ is subtracted from total pressure $P_t$ to obtain normal pressure $P_n = P_t - P_v$ feeding sprinkler discharge $q = K\sqrt{P_n}$.
+     * At remote leaf head 1: $P_{n,1} = \max(P_{\min}, (q_1/K)^2)$ and $P_{t,1} = P_{n,1} + P_v(q_1, d_1)$.
+     * At downstream intermediate heads/junctions: solve $q_u = K_u \sqrt{\max(0.01, P_{t,u} - P_v(Q_{\text{in}} + q_u, d_{\text{out}}))}$ via monotonic bisection/fixed-point to $|\Delta P_n| < 10^{-6}\text{ psi}$.
+   * **Junction Balancing**: At any node $v$ with $k \ge 2$ incoming subtrees, $P_{t,v} = \max_i P_{v,\min}^{(i)}$, controlling subtree $i^*$ delivers $Q_{i^*,\min}$, and every non-controlling subtree $i$ scales via $Q_i = K_{\text{sub},i}\sqrt{P_{t,v}}$ (or $\sqrt{P_{n,v}}$ under $P_v$) where $K_{\text{sub},i} = Q_{i,\min}/\sqrt{P_{v,\min}^{(i)}}$.
+   * **Legacy Tier 1 Partial Graph Compatibility**: Existing `GLD-08` (`schemaVersion: 1` partial 1-branch fixture where `J_2`/`J_3` have zero incoming branch edges and `sprinklerNodes < totalOperatingHeadsN`) routes cleanly to the Tier 1 `K_branch` replicator so `GLD-08` passes bit-for-bit without relaxation.
+
+2. **Iterative Per-Segment Pipe Auto-Sizer (`src/engine/autoSizer.ts`, `GM-33`)**:
+   * Active when `network.kind === 'graph'` and `autoSizeUnlockedEdges === true`.
+   * Velocity caps by edge group: `BRANCH <= 20.0 ft/s`, `CROSS_MAIN <= 12.0 ft/s`, `FEED_MAIN <= 10.0 ft/s`, `RISER <= 10.0 ft/s` (respecting material max catalog nominal size, e.g. `3"` for CPVC).
+   * Only modifies edges with `isSizeLocked === false`. Uses a monotonic upsize/downsize pass guard (converges in $\le 10$ iterations with no oscillation) and outputs `autoSizerSummary` (`iterations`, `converged`, `resizedEdges[]`).
+
+3. **NFPA 14 (2019) / RA 9514 §10.2.6.6 Combined Standpipe Demand (`src/engine/standpipe.ts`, `GM-31`)**:
+   * Standards table stored in `/src/data/standards/nfpa14-2019.json` (`L0-LOCKED`).
+   * Class I / III combined standpipe flow:
+     $$Q_{\text{sp,raw}} = 500 + 250 \cdot \max(0, N_{\text{sp}} - 1)$$
+     capped at $1,000\text{ gpm}$ when `fullySprinklered === true` (NFPA 14 §7.10.1.1.5) or $1,250\text{ gpm}$ when `fullySprinklered === false`.
+   * Required standpipe base pressure:
+     $$P_{\text{sp,base}} = P_{\text{outlet}} + 0.433 \cdot H_{\text{sp}} + \Delta P_{f,\text{sp}}(Q_{\text{sp,riser}}, D_{\text{sp}}, H_{\text{sp}})$$
+     where default $P_{\text{outlet}} = 100\text{ psi}$ (`6.90 bar`), $H_{\text{sp}} = \text{topOutletElevFt} ?? h_{\max}$, and $Q_{\text{sp,riser}} = \min(500, Q_{\text{sp}})$ through the most remote `4"`/`6"` standpipe riser (plus fitting allowance).
+   * Combined Governing Demand (NFPA 14 §7.10.1.3.1):
+     * `fullySprinklered === true` (default): governing flow $= \max(Q_{\text{sprinkler+hose}}, Q_{\text{sp}})$ and governing pressure $= \max(P_{\text{sprinkler}}, P_{\text{sp,base}})$ (tracked separately with `governsOverSprinkler` flag).
+     * `fullySprinklered === false`: combined flow $= Q_{\text{sprinkler}} + Q_{\text{sp}}$ and governing pressure $= \max(P_{\text{sprinkler}}, P_{\text{sp,base}})$.
+   * Duration for tank sizing: $t_{\text{tank}} = \max(t_{\text{sprinkler}}, 30\text{ min})$.
+   * When `standpipe.enabled === true`, suppresses `WARN_STANDPIPE_NOT_INCLUDED_TIER1`.
+
+4. **Multi-Test Municipal Lower-Envelope, Pump Suction NPSHa vs. NPSHr & NFPA 22 Cistern $L \times W \times H$ (`src/engine/npshAndTank.ts`, `GM-34`)**:
+   * **Multi-Test Municipal**: For tests $i = 0 \dots m$, validate $P_{R,i} < P_{S,i}$ (else `BLOCK_MUNICIPAL_PR_GTE_PS`) and evaluate $P_{\text{avail}}(Q) = \min_i \left(P_{S,i} - (P_{S,i} - P_{R,i})(Q/Q_{F,i})^{1.85}\right)$.
+   * **NPSHa vs. NPSHr at $Q_{150} = 1.50 \cdot Q_{\text{rated}}$**:
+     $$\text{NPSHa}_{\text{ft}} = (P_{\text{atm}} - P_{\text{vapor}}) \times 2.31 + h_{\text{static,ft}} - h_{f,\text{suction,ft}}$$
+     where $h_{\text{static,ft}} > 0$ denotes flooded suction head and $h_{\text{static,ft}} < 0$ denotes suction lift, and $h_{f,\text{suction,ft}} = 2.31 \cdot \Delta P_{f,\text{suction}}(Q_{150})$ over `suctionPipeLengthFt` with `suctionNominalIn` (NFPA 13 Hazen-Williams / Darcy).
+     Compare against `nfpa20-2022.json` generic `npshrByRatedFlowFt` table (or user `npshRequiredFtOverride`) + `2.0 ft` safety margin:
+     * $\text{NPSHa} \le 0 \implies$ `BLOCK_NPSH_NON_POSITIVE`.
+     * $\text{NPSHa} < \text{NPSHr} + 2.0\text{ ft} \implies$ `WARN_NPSH_CAVITATION_RISK` (`cavitationRisk = true`).
+   * **NFPA 22 Concrete Cistern Auto-Dimensioning**:
+     * Given $V_{\text{eff,ft}^3} = V_{\text{eff,gal}} / 7.48051948$, aspect ratio $r = L/W$ (default `2.0`), and effective water depth $H_{\text{eff}}$ (default `3.0 m = 9.84252 ft`):
+       $$A_{\text{plan}} = \frac{V_{\text{eff,ft}^3}}{H_{\text{eff}}}, \quad W = \sqrt{\frac{A_{\text{plan}}}{r}}, \quad L = r \cdot W$$
+     * Freeboard $H_{\text{fb}} = \max\left(\frac{\text{freeboardPct}}{100} \cdot H_{\text{eff}},\; 1.0\text{ ft}\right)$; vortex/suction dead zone $H_{\text{dead}} = 1.0\text{ ft}$; gross interior height $H_{\text{total}} = H_{\text{eff}} + H_{\text{fb}} + H_{\text{dead}}$; gross volume $V_{\text{gross,gal}} = L \cdot W \cdot H_{\text{total}} \cdot 7.48051948$; anti-vortex plate minimum width $= \max(2 \cdot D_{\text{suction,in}}, 12\text{ in})$ (NFPA 22 §14.2.13).
+
+5. **Extended Coverage (EC) & Residential Sprinkler Curves (`src/engine/geometry.ts`, `GM-35`)**:
+   * `EXTENDED_COVERAGE` (NFPA 13 Table 11.2.2.1.2 & §19.2.3.2.5):
+     * Permitted for `LH`, `OH1`, `OH2` (`BLOCK_EC_UNSUPPORTED_HAZARD` on `EH1`/`EH2`).
+     * Max spacing $S, L \le 20.0\text{ ft}$, max $A_s \le 400\text{ ft}^2$. Minimum operating head count $N = \max(5, \lceil A_d / A_s \rceil)$.
+     * Minimum listed per-head flow by hazard & spacing (e.g., LH: 16×16 $\ge 26$, 18×18 $\ge 33$, 20×20 $\ge 40\text{ gpm}$; OH1: 16×16 $\ge 39$, 18×18 $\ge 49$, 20×20 $\ge 60\text{ gpm}$; OH2: 16×16 $\ge 52$, 18×18 $\ge 65$, 20×20 $\ge 80\text{ gpm}$; plus $P_1 \ge 7.0\text{ psi}$).
+     * OH EC requires $K \ge 11.2$ (emit `WARN_EC_K_FACTOR_LOW` if $K < 11.2$ in OH or $K < 5.6$ in LH).
+   * `RESIDENTIAL` (NFPA 13 §19.4.1 / §19.4.2):
+     * Permitted on wet-pipe `LH` dwelling units (`BLOCK_RESIDENTIAL_REQUIRES_WET_LH` otherwise).
+     * Designs $N = \min(4, \max(1, N_{\text{comp}}))$ most hydraulically demanding sprinklers in a compartment (default $N_{\text{comp}} = 4$), $q_1 = \max(0.10 \cdot A_s, 13.0\text{ gpm}, K\sqrt{7.0})$, `100 gpm` hose allowance, `30 min` default duration.
+
+### 6.2 Tier 2 Golden Test Suite (`GLD-09` .. `GLD-16` — `L0-LOCKED`)
+
+All 8 Tier 2 golden cases live in `/tests/golden/tier2-golden.spec.ts` (`L0-LOCKED`) and must pass alongside all Tier 1 `GLD-01..GLD-08` tests with zero skipped or relaxed assertions:
+
+1. **`GLD-09` — Arbitrary Asymmetric Tree DAG + Exact Table 28.2.3.1.1 $(C/120)^{1.85}(d/d_{\text{Sch40}})^{4.87}$ Fittings**:
+   * Multi-branch asymmetric CPVC / Sch 10 / Copper tree DAG (`schemaVersion: 2`) with distinct head counts and explicit per-edge `ELBOW_90`, `TEE_BRANCH`, `GATE_VALVE` fittings; verifies exact $(C/120)^{1.85}(d_{\text{actual}}/d_{\text{Sch40}})^{4.87}$ adjusted $L_e$ and junction $K_{\text{sub}}$ balancing within Tier B tolerances ($\pm 0.10\text{ psi}$, $\pm 0.10\text{ gpm}$).
+2. **`GLD-10` — Manufacturer Backflow (RPZ) & Alarm Check Valve $\Delta P(Q)$ Curve**:
+   * Assigns `RPZ_BACKFLOW` + `WET_ALARM_CHECK` on a `4"` riser; verifies interpolated $\Delta P(Q)$ from `valves.json` replaces Tier 1's `+10 psi` heuristic (`assumption.kind === 'CODE_DEFAULT'` / `'valve-curve'`, exact $\pm 0.01\text{ psi}$ match).
+3. **`GLD-11` — Darcy-Weisbach Antifreeze (>40 gal) Solver & Guardrail**:
+   * (a) `PROPYLENE_GLYCOL_38PCT_20F` (`antifreezeVolumeGal = 65`) with `frictionModel = 'hazen-williams'` returns `status === 'BLOCK'` (`BLOCK_ANTIFREEZE_REQUIRES_DARCY`).
+   * (b) Same system with `frictionModel = 'darcy-weisbach'` solves cleanly with higher friction loss than water (`62.4 lb/ft³, 1.0 cP`) and exact fluid static head $\Delta P_{\text{elev}} = (64.8 / 144.0) \cdot h_{\max}$ within Tier A/B tolerances.
+4. **`GLD-12` — Optional Velocity Pressure $P_v$ ($P_n = P_t - P_v$, NFPA 13 §28.2.3)**:
+   * Solves baseline OH1 tree with `includeVelocityPressure = true`; asserts every branch step satisfies $P_n = P_t - P_v$ to $< 10^{-5}\text{ psi}$, remote head satisfies $P_{n,1} \ge 7.0\text{ psi}$, and total sprinkler flow is strictly lower than the $P_v$-ignored solve.
+5. **`GLD-13` — Iterative Per-Segment Pipe Auto-Sizer**:
+   * Starts with undersized `1"` unlocked edges (`isSizeLocked = false`) on a high-flow tree DAG (`autoSizeUnlockedEdges = true`) plus 1 locked `2"` edge (`isSizeLocked = true`); verifies convergence in $\le 10$ passes, all unlocked segments meet velocity limits ($\le 20 / 12 / 10\text{ ft/s}$), and the locked edge stays untouched at `2"`.
+6. **`GLD-14` — NFPA 14 / RA 9514 Combined Standpipe System**:
+   * (a) 2-standpipe fully sprinklered high-rise ($h = 60\text{ ft}$, OH1): $Q_{\text{sp}} = 750\text{ gpm}$ @ $100\text{ psi}$ top outlet + elevation & riser friction $\to$ standpipe governs pressure/pump (`governsOverSprinkler = true`, `WARN_STANDPIPE_NOT_INCLUDED_TIER1` absent).
+   * (b) 4-standpipe cap check: fully sprinklered caps at `1,000 gpm`; partially sprinklered caps at `1,250 gpm` and adds sprinkler + standpipe flow.
+7. **`GLD-15` — Multi-Test Municipal Lower Envelope, Pump NPSHa vs. NPSHr & NFPA 22 Cistern $L \times W \times H$**:
+   * (a) 2 municipal flow tests where test 2 is weaker than test 1: verifies $P_{\text{avail}}(Q) = \min(P_1(Q), P_2(Q))$ governs; invalid second test ($P_{R,2} \ge P_{S,2}$) returns `BLOCK_MUNICIPAL_PR_GTE_PS`.
+   * (b) Flooded suction vs. high suction lift: verifies exact $\text{NPSHa}_{\text{ft}}$ formula, triggers `WARN_NPSH_CAVITATION_RISK` when $\text{NPSHa} < \text{NPSHr} + 2.0\text{ ft}$, and `BLOCK_NPSH_NON_POSITIVE` when $\text{NPSHa} \le 0$.
+   * (c) Verifies NFPA 22 rectangular cistern $L:W = 2:1$ dimensions, freeboard $\max(10\%, 1\text{ ft})$, $1\text{ ft}$ dead zone, and vortex-plate width $\ge 2D$.
+8. **`GLD-16` — Extended Coverage (20×20 ft, 5-Head Min) & Residential (4-Head Compartment)**:
+   * (a) EC OH1 $20\times 20\text{ ft}$ ($K=11.2$): $A_s = 400\text{ ft}^2$, $N = \max(5, \lceil 1500/400 \rceil) = 5$ heads, $q_1 \ge 60\text{ gpm}$ (`BLOCK_SPACING_EXCEEDS_NFPA13_MAX` not triggered).
+   * (b) Residential wet LH (4-head compartment, $S=16, L=16$): $N = 4$, $q_1 = \max(0.10 \times 256, 13.0) = 25.6\text{ gpm}$, `100 gpm` hose, `30 min` duration; dry-pipe Residential returns `BLOCK_RESIDENTIAL_REQUIRES_WET_LH`.
+
+### 6.3 Tier 2 Playwright E2E Acceptance Criteria (`E2E-11` .. `E2E-14` — `L1-GRILL-ME`)
+
+All 4 new Tier 2 specs run alongside `E2E-01..E2E-10` across Chromium Desktop, WebKit Mobile (`iPhone 13`), and Firefox Desktop:
+
+| Gate ID | Spec File | Exact Automated Assertion |
+| :--- | :--- | :--- |
+| **`E2E-11`** | `e2e/11-tier2-graph-and-autosizer.spec.ts` | Cold load still passes `E2E-01` anti-cockpit cap; opens L2 $\to$ `"Tier 2 Exact-Network & Equipment Modules"` accordion $\to$ Network DAG sub-tab, clicks `"Seed Graph from Idealized Tree"`, adds an `ELBOW_90` fitting and selects `RPZ_BACKFLOW` valve curve, toggles `"Auto-Size Unlocked Pipes"`, and verifies `EXACT_TABLE` fitting source, `valve-curve` replacement of `+10 psi` heuristic, and instant hydraulic table update. |
+| **`E2E-12`** | `e2e/12-tier2-standpipe-and-npsh.spec.ts` | Sets elevation to `18 m` (high-rise), confirms `WARN_STANDPIPE_NOT_INCLUDED_TIER1` appears, then enables NFPA 14 Combined Standpipe (`2` standpipes) and asserts `WARN_STANDPIPE_NOT_INCLUDED_TIER1` clears and Standpipe Demand verdict renders; switches to Suction/NPSH & Cistern sub-tab, verifies NFPA 22 $L \times W \times H$ cistern dimensions render, then enters excessive suction lift (`-6 m`) and asserts `WARN_NPSH_CAVITATION_RISK` / cavitation alert. |
+| **`E2E-13`** | `e2e/13-tier2-darcy-pv-ec-residential.spec.ts` | Enables Propylene Glycol antifreeze (`65 gal`) with Hazen-Williams $\to$ asserts `BLOCK_ANTIFREEZE_REQUIRES_DARCY`, switches to Darcy-Weisbach $\to$ asserts `BLOCK` clears and solver updates; toggles Velocity Pressure $P_v$ $\to$ verifies `Pn < Pt` in Output Layer 3; switches to Extended Coverage `20×20 ft` and Residential `4`-head mode and verifies remote head counts (`5` and `4`). |
+| **`E2E-14`** | `e2e/14-tier2-v1-migration-and-multimun.spec.ts` | Imports a legacy `schemaVersion: 1` `.afss.json` payload, asserts clean `v1 -> v2` migration and byte-consistent hydraulic output, exports `.afss.json` verifying `schemaVersion: 2`, and adds a weaker second municipal flow test verifying lower-envelope pressure governs. |

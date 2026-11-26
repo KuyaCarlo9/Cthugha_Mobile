@@ -1,6 +1,7 @@
 import {
   formatValueForDisplay,
   ftToM,
+  galToM3,
   gpmToLpm,
   inToMm,
   psiToBar,
@@ -329,6 +330,34 @@ function buildReportLines(input: ProjectInput, result: AFSSResult, unitSystem: U
       `Hose Split: Inside ${formatDualFlow(demand.insideHoseGpm, unitSystem)} + Outside ${formatDualFlow(demand.outsideHoseGpm, unitSystem)} = Total ${formatDualFlow(demand.totalHoseGpm, unitSystem)} | Riser Base Demand: ${formatDualFlow(demand.riserBaseFlowGpm, unitSystem)} @ ${formatDualPressure(demand.systemDemandPressurePsi, unitSystem)} (Margin: ${formatDualPressure(demand.safetyMarginPsi, unitSystem)})`,
       { fontSize: 8.3, lineHeight: 12 },
     );
+
+    if (
+      input.frictionModel === "darcy-weisbach" ||
+      input.includeVelocityPressure ||
+      (remoteArea.sprinklerCurveMode && remoteArea.sprinklerCurveMode !== "STANDARD_SPRAY")
+    ) {
+      const frictionText =
+        input.frictionModel === "darcy-weisbach"
+          ? `Darcy-Weisbach (Colebrook-White) [Fluid: ${input.fluid?.presetId ?? "WATER_68F"} (${input.fluid?.fluidType ?? "WATER"}), Density: ${(input.fluid?.densityLbPerFt3 ?? 62.4).toFixed(1)} lb/ft3, Viscosity: ${(input.fluid?.dynamicViscosityCp ?? 1.0).toFixed(2)} cP, Antifreeze: ${(input.fluid?.antifreezeVolumeGal ?? 0).toFixed(1)} gal]`
+          : "Hazen-Williams";
+      const pvText = input.includeVelocityPressure
+        ? "ACTIVE (NFPA 13 §28.2.3 Normal Pressure Pn = Pt - Pv)"
+        : "IGNORED (Total Pressure Pt)";
+      const curveText =
+        remoteArea.sprinklerCurveMode && remoteArea.sprinklerCurveMode !== "STANDARD_SPRAY"
+          ? ` | Sprinkler Curve Mode: ${remoteArea.sprinklerCurveMode}`
+          : "";
+      push(`Friction Model: ${frictionText}`, {
+        font: "F2",
+        fontSize: 8.1,
+        lineHeight: 12,
+      });
+      push(`Velocity Pressure Pv: ${pvText}${curveText}`, {
+        font: "F2",
+        fontSize: 8.1,
+        lineHeight: 12,
+      });
+    }
   }
 
   // Guardrail Flags & Assumptions
@@ -376,8 +405,10 @@ function buildReportLines(input: ProjectInput, result: AFSSResult, unitSystem: U
   if (result.payload !== null) {
     addSectionTitle("5. NODE-BY-NODE HYDRAULIC CALCULATION TABLE");
     pushRawLine(
-      "Step | Grp | From -> To | q_add | Q_cum | Nom (ID) | C | Lt | Pf | Pe | V | Pt_up -> Pt_dn",
-      { font: "F2", fontSize: 7.1, lineHeight: 11 },
+      input.includeVelocityPressure
+        ? "Step | Grp | From -> To | q_add | Q_cum | Nom (ID) | C | Lt | Pf | Pe | V | Pv | Pn | Pt_up -> Pt_dn"
+        : "Step | Grp | From -> To | q_add | Q_cum | Nom (ID) | C | Lt | Pf | Pe | V | Pt_up -> Pt_dn",
+      { font: "F2", fontSize: input.includeVelocityPressure ? 6.5 : 7.1, lineHeight: 11 },
     );
 
     for (const step of result.payload.hydraulicSteps) {
@@ -392,7 +423,7 @@ function buildReportLines(input: ProjectInput, result: AFSSResult, unitSystem: U
           ? `${ftToM(step.velocityFtPerSec).toFixed(2)}m/s`
           : `${step.velocityFtPerSec.toFixed(2)}fps`;
 
-      const rowText = [
+      const rowParts = [
         `${step.stepIndex}`,
         step.group.slice(0, 4),
         `${step.fromNodeId} -> ${step.toNodeId}`,
@@ -404,11 +435,18 @@ function buildReportLines(input: ProjectInput, result: AFSSResult, unitSystem: U
         formatStepPressure(step.segmentFrictionLossPsi, unitSystem),
         formatStepPressure(step.elevationLossPsi, unitSystem),
         `${velStr}[${step.velocityStatus}]`,
+      ];
+      if (input.includeVelocityPressure) {
+        rowParts.push(`Pv=${formatStepPressure(step.velocityPressurePsi, unitSystem)}`);
+        rowParts.push(`Pn=${formatStepPressure(step.upstreamNormalPressurePsi, unitSystem)}`);
+      }
+      rowParts.push(
         `${formatStepPressure(step.upstreamTotalPressurePsi, unitSystem)} -> ${formatStepPressure(step.downstreamTotalPressurePsi, unitSystem)}`,
-      ].join(" | ");
+      );
+      const rowText = rowParts.join(" | ");
 
       pushRawLine(rowText, {
-        fontSize: 6.7,
+        fontSize: input.includeVelocityPressure ? 6.1 : 6.7,
         lineHeight: 10.5,
         colorRgb:
           step.velocityStatus === "WARN_32"
@@ -442,6 +480,109 @@ function buildReportLines(input: ProjectInput, result: AFSSResult, unitSystem: U
         lineHeight: 11,
         colorRgb: row.status !== "OK" ? [0.72, 0.35, 0.02] : undefined,
       });
+    }
+
+    // Tier 2 Report Sections (GM-30 .. GM-35)
+    const { standpipeDemand, valveLosses, npshEvaluation, cisternDimensions, autoSizerSummary } =
+      result.payload;
+
+    if (standpipeDemand) {
+      addSectionTitle("6A. COMBINED STANDPIPE DEMAND (NFPA 14 / RA 9514 §10.2.6.6)");
+      push(
+        `Class: ${standpipeDemand.standpipeClass} | Standpipes: ${standpipeDemand.standpipeCount} | Protection: ${standpipeDemand.fullySprinklered ? "Fully Sprinklered" : "Partially Sprinklered"} | Governing: ${standpipeDemand.governsOverSprinkler ? "STANDPIPE GOVERNS" : "SPRINKLER GOVERNS"}`,
+        { font: "F2", fontSize: 8.3, lineHeight: 12 },
+      );
+      push(
+        `Total Standpipe Flow: ${formatDualFlow(standpipeDemand.totalStandpipeFlowGpm, unitSystem)} | Top Outlet Residual: ${formatDualPressure(standpipeDemand.requiredTopOutletPressurePsi, unitSystem)} @ Elev ${formatDualLength(standpipeDemand.topOutletElevFt, unitSystem)}`,
+        { fontSize: 8.1, lineHeight: 12 },
+      );
+      push(
+        `Standpipe Static Loss: ${formatDualPressure(standpipeDemand.standpipeStaticLossPsi, unitSystem)} | Riser Friction Loss: ${formatDualPressure(standpipeDemand.standpipeFrictionLossPsi, unitSystem)} | Base Pressure Required: ${formatDualPressure(standpipeDemand.requiredBasePressurePsi, unitSystem)}`,
+        { fontSize: 8.1, lineHeight: 12 },
+      );
+      push(
+        `Combined Pump Demand: ${formatDualFlow(standpipeDemand.combinedPumpFlowGpm, unitSystem)} @ ${formatDualPressure(standpipeDemand.combinedDemandPressurePsi, unitSystem)} | Combined Duration: ${standpipeDemand.durationMinutes} min`,
+        { font: "F2", fontSize: 8.1, lineHeight: 12 },
+      );
+    }
+
+    if (valveLosses && (valveLosses.source === "VALVE_CURVE" || valveLosses.items.length > 0)) {
+      addSectionTitle("6B. MANUFACTURER VALVE & BACKFLOW CURVE BREAKDOWN");
+      push(
+        `Valve Loss Source: ${valveLosses.source} | Total Valve & Backflow Loss: ${formatDualPressure(valveLosses.totalValveLossPsi, unitSystem)}`,
+        { font: "F2", fontSize: 8.3, lineHeight: 12 },
+      );
+      pushRawLine("Location | Valve ID | Assembly | Nom Size | Flow | Loss", {
+        font: "F2",
+        fontSize: 7.3,
+        lineHeight: 11,
+      });
+      for (const item of valveLosses.items) {
+        pushRawLine(
+          `${item.location} | ${item.valveId} | ${item.label} | ${item.nominalIn}" | ${formatDualFlow(item.flowGpm, unitSystem)} | ${formatDualPressure(item.lossPsi, unitSystem)}`,
+          { fontSize: 7.0, lineHeight: 11 },
+        );
+      }
+    }
+
+    if (npshEvaluation || cisternDimensions) {
+      addSectionTitle("6C. PUMP SUCTION NPSHa vs. NPSHr & NFPA 22 CISTERN DIMENSIONS");
+      if (npshEvaluation) {
+        push(
+          `NPSHa vs. NPSHr (@ 150% Rated Flow): NPSHa ${formatDualLength(npshEvaluation.npshAvailableFt, unitSystem)} vs. NPSHr ${formatDualLength(npshEvaluation.npshRequiredFt, unitSystem)} | Margin: ${formatDualLength(npshEvaluation.npshMarginFt, unitSystem)} | Cavitation Risk: ${npshEvaluation.cavitationRisk ? "YES (WARN)" : "NO (OK)"}`,
+          {
+            font: "F2",
+            fontSize: 8.2,
+            lineHeight: 12,
+            colorRgb: npshEvaluation.cavitationRisk ? [0.72, 0.35, 0.02] : undefined,
+          },
+        );
+        push(
+          `Suction Static Head: ${formatDualLength(npshEvaluation.staticHeadFt, unitSystem)} | Suction Friction Loss: ${formatDualLength(npshEvaluation.suctionFrictionLossFt, unitSystem)}`,
+          { fontSize: 8.0, lineHeight: 11.5, indent: 8 },
+        );
+      }
+      if (cisternDimensions) {
+        push(
+          `NFPA 22 Cistern L x W x H (Effective): ${formatDualLength(cisternDimensions.lengthFt, unitSystem)} x ${formatDualLength(cisternDimensions.widthFt, unitSystem)} x ${formatDualLength(cisternDimensions.effectiveDepthFt, unitSystem)} | Total Interior Height: ${formatDualLength(cisternDimensions.totalDepthFt, unitSystem)} | Aspect Ratio: ${cisternDimensions.aspectRatio.toFixed(2)}:1`,
+          { font: "F2", fontSize: 8.2, lineHeight: 12 },
+        );
+        push(
+          `Freeboard: ${formatDualLength(cisternDimensions.freeboardFt, unitSystem)} | Dead Zone: ${formatDualLength(cisternDimensions.deadZoneFt, unitSystem)} | Vortex Plate Min Width: ${cisternDimensions.vortexPlateMinWidthIn.toFixed(1)} in. (${inToMm(cisternDimensions.vortexPlateMinWidthIn).toFixed(0)} mm)`,
+          { fontSize: 8.0, lineHeight: 11.5, indent: 8 },
+        );
+        push(
+          `Cistern Volumes: Effective ${Math.round(cisternDimensions.effectiveVolumeGal).toLocaleString("en-US")} US Gal (${galToM3(cisternDimensions.effectiveVolumeGal).toFixed(1)} m3) | Gross ${Math.round(cisternDimensions.grossVolumeGal).toLocaleString("en-US")} US Gal (${galToM3(cisternDimensions.grossVolumeGal).toFixed(1)} m3)`,
+          { fontSize: 8.0, lineHeight: 11.5, indent: 8 },
+        );
+      }
+    }
+
+    if (autoSizerSummary) {
+      addSectionTitle("6D. ITERATIVE PIPE AUTO-SIZER SUMMARY");
+      push(
+        `Auto-Sizer: ${autoSizerSummary.enabled ? "ENABLED" : "DISABLED"} | Iterations: ${autoSizerSummary.iterations} | Convergence: ${autoSizerSummary.converged ? "CONVERGED" : "NOT CONVERGED"} | Resized Edges: ${autoSizerSummary.resizedEdges.length}`,
+        { font: "F2", fontSize: 8.3, lineHeight: 12 },
+      );
+      if (autoSizerSummary.resizedEdges.length > 0) {
+        pushRawLine("Edge ID | Group | From -> To Size | Velocity", {
+          font: "F2",
+          fontSize: 7.3,
+          lineHeight: 11,
+        });
+        for (const edge of autoSizerSummary.resizedEdges) {
+          pushRawLine(
+            `${edge.edgeId} | ${edge.group} | ${edge.fromNominalIn}" -> ${edge.toNominalIn}" | ${formatDualVelocity(edge.velocityFtPerSec, unitSystem)}`,
+            { fontSize: 7.0, lineHeight: 11 },
+          );
+        }
+      } else {
+        push("Resized Edges: None (all unlocked segments already satisfied velocity limits).", {
+          fontSize: 8.0,
+          lineHeight: 11.5,
+          indent: 8,
+        });
+      }
     }
   }
 

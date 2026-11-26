@@ -24,11 +24,18 @@ const REQUIRED_L0_FILES: readonly string[] = [
   "src/engine/hydraulics.ts",
   "src/engine/equipment.ts",
   "src/engine/validator.ts",
+  "src/engine/valves.ts",
+  "src/engine/graphSolver.ts",
+  "src/engine/autoSizer.ts",
+  "src/engine/standpipe.ts",
+  "src/engine/npshAndTank.ts",
   "src/data/standards/nfpa13-2022.json",
+  "src/data/standards/nfpa14-2019.json",
   "src/data/standards/nfpa20-2022.json",
   "src/data/standards/nfpa22-2023.json",
   "src/data/standards/ra9514-rirr-2019.json",
   "tests/golden/tier1-golden.spec.ts",
+  "tests/golden/tier2-golden.spec.ts",
 ];
 
 const IGNORED_DIRS = new Set([
@@ -167,7 +174,7 @@ function verifyMasterPlanLedgerAndErrata(errors: string[]): {
 
   const content = fs.readFileSync(MASTER_PLAN_PATH, "utf8");
 
-  for (let i = 1; i <= 28; i++) {
+  for (let i = 1; i <= 36; i++) {
     const id = `GM-${String(i).padStart(2, "0")}`;
     const rowRegex = new RegExp(`\\|\\s*\\*\\*${id}\\*\\*\\s*\\|`);
     if (rowRegex.test(content)) {
@@ -210,9 +217,13 @@ function verifyUnlockTokenAndGitTags(
 ): {
   tokenStatus: string;
   v1TagExists: boolean;
+  v2TagExists: boolean;
 } {
   const v1TagOutput = runGitCommand('git tag -l "v1.0.0"');
   const v1TagExists = v1TagOutput.split(/\r?\n/).some((t) => t.trim() === "v1.0.0");
+
+  const v2TagOutput = runGitCommand('git tag -l "v2.0.0"');
+  const v2TagExists = v2TagOutput.split(/\r?\n/).some((t) => t.trim() === "v2.0.0");
 
   let unlockPayload: UnlockTokenPayload | null = null;
   if (fs.existsSync(UNLOCK_TOKEN_ABS_PATH)) {
@@ -249,6 +260,12 @@ function verifyUnlockTokenAndGitTags(
         if (v1TagExists) {
           errors.push(
             'Post-Release Bootstrap Lockout Violation (GM-15 / §3.3): BOOTSTRAP-T1 token cannot be active after git tag "v1.0.0" exists.',
+          );
+        }
+      } else if (scopeOrBootstrap === "BOOTSTRAP-T2" || bootstrapTier === "2") {
+        if (v2TagExists) {
+          errors.push(
+            'Post-Release Bootstrap Lockout Violation (GM-15 / §3.3): BOOTSTRAP-T2 token cannot be active after git tag "v2.0.0" exists.',
           );
         }
       } else if (bootstrapTier) {
@@ -307,7 +324,7 @@ function verifyUnlockTokenAndGitTags(
     }
   }
 
-  return { tokenStatus, v1TagExists };
+  return { tokenStatus, v1TagExists, v2TagExists };
 }
 
 function main(): void {
@@ -327,7 +344,7 @@ function main(): void {
     classified[level].push(file);
   }
 
-  // 2. Verify MASTER_PLAN.md Decision Ledger (GM-01..GM-28) & Errata (ERR-01..ERR-06)
+  // 2. Verify MASTER_PLAN.md Decision Ledger (GM-01..GM-36) & Errata (ERR-01..ERR-06)
   const { gmFound, errFound } = verifyMasterPlanLedgerAndErrata(errors);
 
   // 3. Verify all required L0-LOCKED files exist
@@ -335,7 +352,11 @@ function main(): void {
 
   // 4. Verify git tags & unlock-token.json rules
   const changedFiles = getModifiedAndUntrackedFiles();
-  const { tokenStatus, v1TagExists } = verifyUnlockTokenAndGitTags(errors, new Set(gmFound), changedFiles);
+  const { tokenStatus, v1TagExists, v2TagExists } = verifyUnlockTokenAndGitTags(
+    errors,
+    new Set(gmFound),
+    changedFiles,
+  );
 
   // 5. Print Detailed 4-Axis Governance Report
   console.log("======================================================================");
@@ -343,11 +364,14 @@ function main(): void {
   console.log("======================================================================");
   console.log(`Workspace Root      : ${ROOT_DIR}`);
   console.log(`MASTER_PLAN.md      : ${fs.existsSync(MASTER_PLAN_PATH) ? "PRESENT" : "MISSING"}`);
-  console.log(`Decision Ledger     : ${gmFound.length}/28 (GM-01..GM-28)`);
+  console.log(`Decision Ledger     : ${gmFound.length}/36 (GM-01..GM-36)`);
   console.log(`Transcript Errata   : ${errFound.length}/6  (ERR-01..ERR-06)`);
   console.log(`Required L0 Files   : ${verifiedL0Files.length}/${REQUIRED_L0_FILES.length} verified`);
   console.log(
-    `Git Tag v1.0.0      : ${v1TagExists ? "TAGGED (Bootstrap Closed)" : "NOT TAGGED (Pre-Release)"}`,
+    `Git Tag v1.0.0      : ${v1TagExists ? "TAGGED (BOOTSTRAP-T1 Closed)" : "NOT TAGGED (Pre-Release)"}`,
+  );
+  console.log(
+    `Git Tag v2.0.0      : ${v2TagExists ? "TAGGED (BOOTSTRAP-T2 Closed)" : "NOT TAGGED (Pre-Release)"}`,
   );
   console.log(`Unlock Token State  : ${tokenStatus}`);
   console.log("----------------------------------------------------------------------");

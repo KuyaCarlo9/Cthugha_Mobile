@@ -1,6 +1,7 @@
 # ==============================================================================
-# CTHUGHA — Automatic Fire Sprinkler System (AFSS) Calculator
-# 4-Axis Edit-Access Governance CODEOWNERS (MASTER_PLAN.md §3.1, GM-14, GM-16, GM-28)
+# CTHUGHA — Automatic Fire Sprinkler System (AFSS) Calculator (Tier 1 & Tier 2)
+# 4-Axis Edit-Access Governance CODEOWNERS (MASTER_PLAN.md §3.1 & §6; GM-01..GM-36)
+# Governance Rules: GM-14, GM-15, GM-16, GM-28 | Tier 2 Scope: GM-29..GM-36
 # ==============================================================================
 
 # Default fallback owner (L2-GUARDED per GM-28)
@@ -8,6 +9,8 @@
 
 # ------------------------------------------------------------------------------
 # L0-LOCKED: Physics Engine, Pinned Standards & Golden Test Suite (GM-14, GM-15, GM-16)
+# Covers all Tier 1 & Tier 2 L0 paths (incl. src/data/standards/nfpa14-2019.json,
+# tests/golden/tier2-golden.spec.ts, and Tier 2 src/engine/** solver modules)
 # Requires explicit user UNLOCK L0 token + red-first golden test + 100% golden & property gates
 # ------------------------------------------------------------------------------
 /src/engine/                        @pme-architecture-board @cthugha-l0-guardians
@@ -15,8 +18,10 @@
 /tests/golden/                      @pme-architecture-board @cthugha-l0-guardians
 
 # ------------------------------------------------------------------------------
-# L1-GRILL-ME: Contracts, Catalogs, Governance, Scripts & E2E Release Gates (GM-14, GM-16, GM-28)
-# Requires /grill-me clarification turn + GM-xx Decision Ledger entry in MASTER_PLAN.md
+# L1-GRILL-ME: Contracts, Catalogs, Governance, Scripts & E2E Release Gates (GM-14, GM-16, GM-28..GM-36)
+# Covers all Tier 1 & Tier 2 L1 paths (incl. src/data/catalogs/valves.json,
+# src/data/catalogs/fluids.json, Tier 2 schema contracts & E2E gates)
+# Requires /grill-me clarification turn + GM-xx Decision Ledger entry in MASTER_PLAN.md (GM-01..GM-36)
 # ------------------------------------------------------------------------------
 /MASTER_PLAN.md                     @pme-architecture-board @cthugha-maintainers
 /CODEOWNERS                         @pme-architecture-board @cthugha-maintainers

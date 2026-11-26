@@ -23,10 +23,10 @@ Every path in the CTHUGHA repository is governed by the **4-Axis Edit-Access Gov
    ```text
    UNLOCK L0 <path1,path2,...|BOOTSTRAP-T1|BOOTSTRAP-T2|BOOTSTRAP-T3|BOOTSTRAP-T4> GM-<number>
    ```
-3. **Bootstrap Lockout After `v1.0.0`**:
-   * `UNLOCK L0 BOOTSTRAP-T1 GM-15` is valid **only** prior to the `v1.0.0` git release tag (`git tag -l "v1.0.0"` must be empty).
-   * Before tagging `v1.0.0`, `.agents/unlock-token.json` must be cleared or deactivated (`"active": false`).
-   * Once `v1.0.0` is tagged, `scripts/check-governance.ts` permanently rejects `BOOTSTRAP-T1`.
+3. **Bootstrap Lockout After Release Tags (`v1.0.0` & `v2.0.0`)**:
+   * `UNLOCK L0 BOOTSTRAP-T1 GM-15` is valid **only** prior to the `v1.0.0` git release tag (`git tag -l "v1.0.0"` must be empty). Once `v1.0.0` is tagged, `scripts/check-governance.ts` permanently rejects `BOOTSTRAP-T1`.
+   * `UNLOCK L0 BOOTSTRAP-T2 GM-15` is valid **only** prior to the `v2.0.0` git release tag (`git tag -l "v2.0.0"` must be empty). Once `v2.0.0` is tagged, `scripts/check-governance.ts` permanently rejects `BOOTSTRAP-T2`.
+   * Before tagging each Tier release (`v1.0.0`, `v2.0.0`, etc.), `.agents/unlock-token.json` must be cleared or deactivated (`"active": false`).
 4. **Post-Release `L0_PATCH_OPEN` Co-Modification Rule**:
    * After `v1.0.0`, any `UNLOCK L0` patch modifying `/src/engine/**` or `/src/data/standards/**` must enumerate the exact target paths and co-modify `/tests/golden/**` (red-before-green test update).
 5. **Engine Purity Invariant (`scripts/check-engine-purity.ts`)**:
@@ -37,8 +37,8 @@ Every path in the CTHUGHA repository is governed by the **4-Axis Edit-Access Gov
 
 ## 3. `/grill-me` `L1-GRILL-ME` Ritual (`GM-14`)
 
-1. Before modifying any `L1-GRILL-ME` file (`/src/schema/**`, `/src/data/catalogs/**`, `/scripts/**`, `/e2e/**`, `MASTER_PLAN.md`, `.agents/rules/**`, `.github/workflows/**`, `CODEOWNERS`), align design decisions with the user via `/grill-me` (or follow an explicit user specification tied to `MASTER_PLAN.md` Decision Ledger entries `GM-01`..`GM-28`).
-2. Ensure every locked decision is recorded in `MASTER_PLAN.md` §0.1 (`GM-01`..`GM-28`) and every source transcript discrepancy is recorded in `MASTER_PLAN.md` §0.2 (`ERR-01`..`ERR-06`).
+1. Before modifying any `L1-GRILL-ME` file (`/src/schema/**`, `/src/data/catalogs/**`, `/scripts/**`, `/e2e/**`, `MASTER_PLAN.md`, `.agents/rules/**`, `.github/workflows/**`, `CODEOWNERS`), align design decisions with the user via `/grill-me` (or follow an explicit user specification tied to `MASTER_PLAN.md` Decision Ledger entries `GM-01`..`GM-36`).
+2. Ensure every locked decision is recorded in `MASTER_PLAN.md` §0.1 (`GM-01`..`GM-36`) and every source transcript discrepancy is recorded in `MASTER_PLAN.md` §0.2 (`ERR-01`..`ERR-06`).
 3. Note: `.agents/unlock-token.json` is classified as a **transient** governance artifact and is excluded from `L1-GRILL-ME` diff triggering so token cleanup never deadlocks.
 
 ---
@@ -57,7 +57,7 @@ npm run check:engine-purity
 # 3. TypeScript Strict Typecheck
 npm run typecheck
 
-# 4. L0 Golden Benchmark Suite (GLD-01..GLD-08)
+# 4. L0 Golden Benchmark Suite (GLD-01..GLD-16)
 npm run test:golden
 
 # 5. L2 Unit Test Suite (Schema, Store, Formatters, Migrations)
@@ -69,6 +69,6 @@ npm run test:property
 # 7. Production Bundle Build
 npm run build
 
-# 8. L1 Playwright E2E Release Gates (E2E-01..E2E-10)
+# 8. L1 Playwright E2E Release Gates (E2E-01..E2E-14)
 npm run test:e2e
 ```

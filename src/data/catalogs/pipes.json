@@ -1,6 +1,6 @@
 {
-  "catalogVersion": "1.0.0",
-  "source": "ASTM A53/A795, ASTM A135, ASTM F442, ASME B36.10M",
+  "catalogVersion": "2.0.0",
+  "source": "ASTM A53/A795, ASTM A135, ASTM F442, ASTM B88 (Copper K/L/M), AWWA C151/C104 (Ductile Iron), AWWA C906 (HDPE DR11), ASME B36.10M",
   "materials": {
     "BLACK_STEEL_SCH40": {
       "id": "BLACK_STEEL_SCH40",
@@ -8,6 +8,7 @@
       "roughnessIn": 0.0018,
       "maxNominalIn": "10",
       "wetOnly": false,
+      "undergroundOnly": false,
       "allowedHazards": ["LH", "OH1", "OH2", "EH1", "EH2"],
       "internalDiametersIn": {
         "1": 1.049,
@@ -40,6 +41,7 @@
       "roughnessIn": 0.0018,
       "maxNominalIn": "10",
       "wetOnly": false,
+      "undergroundOnly": false,
       "allowedHazards": ["LH", "OH1", "OH2", "EH1", "EH2"],
       "internalDiametersIn": {
         "1": 1.097,
@@ -72,6 +74,7 @@
       "roughnessIn": 0.0018,
       "maxNominalIn": "10",
       "wetOnly": false,
+      "undergroundOnly": false,
       "allowedHazards": ["LH", "OH1", "OH2", "EH1", "EH2"],
       "internalDiametersIn": {
         "1": 1.049,
@@ -104,6 +107,7 @@
       "roughnessIn": 0.00006,
       "maxNominalIn": "3",
       "wetOnly": true,
+      "undergroundOnly": false,
       "allowedHazards": ["LH", "OH1", "OH2"],
       "warnHazards": ["OH1", "OH2"],
       "blockedHazards": ["EH1", "EH2"],
@@ -122,6 +126,151 @@
         "2": 50,
         "2-1/2": 65,
         "3": 80
+      }
+    },
+    "COPPER_TYPE_K": {
+      "id": "COPPER_TYPE_K",
+      "label": "Copper Tube Type K (ASTM B88)",
+      "roughnessIn": 0.00006,
+      "maxNominalIn": "8",
+      "wetOnly": false,
+      "undergroundOnly": false,
+      "allowedHazards": ["LH", "OH1", "OH2", "EH1", "EH2"],
+      "internalDiametersIn": {
+        "1": 0.995,
+        "1-1/4": 1.245,
+        "1-1/2": 1.481,
+        "2": 1.959,
+        "2-1/2": 2.435,
+        "3": 2.907,
+        "4": 3.857,
+        "6": 5.741,
+        "8": 7.583
+      },
+      "dnMm": {
+        "1": 25,
+        "1-1/4": 32,
+        "1-1/2": 40,
+        "2": 50,
+        "2-1/2": 65,
+        "3": 80,
+        "4": 100,
+        "6": 150,
+        "8": 200
+      }
+    },
+    "COPPER_TYPE_L": {
+      "id": "COPPER_TYPE_L",
+      "label": "Copper Tube Type L (ASTM B88)",
+      "roughnessIn": 0.00006,
+      "maxNominalIn": "8",
+      "wetOnly": false,
+      "undergroundOnly": false,
+      "allowedHazards": ["LH", "OH1", "OH2", "EH1", "EH2"],
+      "internalDiametersIn": {
+        "1": 1.025,
+        "1-1/4": 1.265,
+        "1-1/2": 1.505,
+        "2": 1.985,
+        "2-1/2": 2.465,
+        "3": 2.945,
+        "4": 3.905,
+        "6": 5.845,
+        "8": 7.725
+      },
+      "dnMm": {
+        "1": 25,
+        "1-1/4": 32,
+        "1-1/2": 40,
+        "2": 50,
+        "2-1/2": 65,
+        "3": 80,
+        "4": 100,
+        "6": 150,
+        "8": 200
+      }
+    },
+    "COPPER_TYPE_M": {
+      "id": "COPPER_TYPE_M",
+      "label": "Copper Tube Type M (ASTM B88)",
+      "roughnessIn": 0.00006,
+      "maxNominalIn": "8",
+      "wetOnly": false,
+      "undergroundOnly": false,
+      "allowedHazards": ["LH", "OH1", "OH2", "EH1", "EH2"],
+      "internalDiametersIn": {
+        "1": 1.055,
+        "1-1/4": 1.291,
+        "1-1/2": 1.527,
+        "2": 2.009,
+        "2-1/2": 2.495,
+        "3": 2.981,
+        "4": 3.935,
+        "6": 5.881,
+        "8": 7.785
+      },
+      "dnMm": {
+        "1": 25,
+        "1-1/4": 32,
+        "1-1/2": 40,
+        "2": 50,
+        "2-1/2": 65,
+        "3": 80,
+        "4": 100,
+        "6": 150,
+        "8": 200
+      }
+    },
+    "DUCTILE_IRON_CL": {
+      "id": "DUCTILE_IRON_CL",
+      "label": "Cement-Lined Ductile Iron Class 52 (AWWA C151 / C104)",
+      "roughnessIn": 0.00048,
+      "minNominalIn": "3",
+      "maxNominalIn": "10",
+      "wetOnly": false,
+      "undergroundOnly": false,
+      "allowedHazards": ["LH", "OH1", "OH2", "EH1", "EH2"],
+      "internalDiametersIn": {
+        "3": 3.16,
+        "4": 4.1,
+        "6": 6.16,
+        "8": 8.27,
+        "10": 10.34
+      },
+      "dnMm": {
+        "3": 80,
+        "4": 100,
+        "6": 150,
+        "8": 200,
+        "10": 250
+      }
+    },
+    "HDPE_DR11": {
+      "id": "HDPE_DR11",
+      "label": "HDPE DR 11 Underground Fire Main (AWWA C906)",
+      "roughnessIn": 0.00006,
+      "minNominalIn": "2",
+      "maxNominalIn": "10",
+      "wetOnly": true,
+      "undergroundOnly": true,
+      "allowedHazards": ["LH", "OH1", "OH2", "EH1", "EH2"],
+      "internalDiametersIn": {
+        "2": 1.943,
+        "2-1/2": 2.353,
+        "3": 2.864,
+        "4": 3.682,
+        "6": 5.42,
+        "8": 7.056,
+        "10": 8.796
+      },
+      "dnMm": {
+        "2": 50,
+        "2-1/2": 65,
+        "3": 80,
+        "4": 100,
+        "6": 150,
+        "8": 200,
+        "10": 250
       }
     }
   },

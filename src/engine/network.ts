@@ -33,23 +33,49 @@ export interface MaterializedNetwork {
 
 const NOMINAL_SIZE_ORDER = pipesCatalog.nominalSizeOrder as NominalPipeSize[];
 
-const CPVC_MAX_INDEX = NOMINAL_SIZE_ORDER.indexOf("3");
+function getMaterialAvailableSizes(materialId: PipeMaterialId): NominalPipeSize[] {
+  const material = pipesCatalog.materials[materialId];
+  const ids = material.internalDiametersIn as Record<string, number | undefined>;
+  return NOMINAL_SIZE_ORDER.filter((sz) => typeof ids[sz] === "number");
+}
 
-function clampToMaterialMaxSize(materialId: PipeMaterialId, nominalIn: NominalPipeSize): NominalPipeSize {
-  if (materialId === "CPVC_SDR13_5") {
-    const idx = NOMINAL_SIZE_ORDER.indexOf(nominalIn);
-    if (idx > CPVC_MAX_INDEX) {
-      return "3";
-    }
+function clampToMaterialSizeRange(materialId: PipeMaterialId, nominalIn: NominalPipeSize): NominalPipeSize {
+  const available = getMaterialAvailableSizes(materialId);
+  if (available.length === 0) {
+    return nominalIn;
   }
-  return nominalIn;
+  const targetIdx = NOMINAL_SIZE_ORDER.indexOf(nominalIn);
+  const minAvail = available[0];
+  const maxAvail = available[available.length - 1];
+  const minIdx = NOMINAL_SIZE_ORDER.indexOf(minAvail);
+  const maxIdx = NOMINAL_SIZE_ORDER.indexOf(maxAvail);
+
+  if (targetIdx >= 0 && targetIdx < minIdx) {
+    return minAvail;
+  }
+  if (targetIdx > maxIdx) {
+    return maxAvail;
+  }
+  if (available.includes(nominalIn)) {
+    return nominalIn;
+  }
+  return available.find((sz) => NOMINAL_SIZE_ORDER.indexOf(sz) >= targetIdx) ?? maxAvail;
 }
 
 export function getActualPipeIdIn(materialId: PipeMaterialId, nominalIn: NominalPipeSize): number {
-  const effectiveSize = clampToMaterialMaxSize(materialId, nominalIn);
+  const effectiveSize = clampToMaterialSizeRange(materialId, nominalIn);
   const material = pipesCatalog.materials[materialId];
-  const ids = material.internalDiametersIn as Record<string, number>;
-  return ids[effectiveSize] ?? ids["3"];
+  const ids = material.internalDiametersIn as Record<string, number | undefined>;
+  const direct = ids[effectiveSize];
+  if (typeof direct === "number") {
+    return direct;
+  }
+  const available = getMaterialAvailableSizes(materialId);
+  if (available.length > 0) {
+    return ids[available[available.length - 1]] as number;
+  }
+  const sch40 = pipesCatalog.materials.BLACK_STEEL_SCH40.internalDiametersIn as Record<string, number>;
+  return sch40[nominalIn] ?? 4.026;
 }
 
 export function resolveCFactor(input: ProjectInput): number {
@@ -78,42 +104,41 @@ export function seedBranchNominalSize(
   override?: NominalPipeSize,
 ): NominalPipeSize {
   if (override !== undefined) {
-    return clampToMaterialMaxSize(materialId, override);
+    return clampToMaterialSizeRange(materialId, override);
   }
 
   // NFPA 13 Chapter 27 Pipe Schedule tables (Tables 27.2.2.1.1 & 27.2.3.1.1) per §4.2 Stage 2.2
   if (hazard === "LH") {
-    if (cumulativeHeads <= 1) return clampToMaterialMaxSize(materialId, "1");
-    if (cumulativeHeads <= 2) return clampToMaterialMaxSize(materialId, "1-1/4");
-    if (cumulativeHeads <= 5) return clampToMaterialMaxSize(materialId, "1-1/2");
+    if (cumulativeHeads <= 1) return clampToMaterialSizeRange(materialId, "1");
+    if (cumulativeHeads <= 2) return clampToMaterialSizeRange(materialId, "1-1/4");
+    if (cumulativeHeads <= 5) return clampToMaterialSizeRange(materialId, "1-1/2");
     const lhSchedule = nfpa13Data.pipeScheduleMaxHeads.LH.filter((row) => row.maxHeads <= 10);
     for (const row of lhSchedule) {
       if (cumulativeHeads <= row.maxHeads) {
-        return clampToMaterialMaxSize(materialId, row.nominalIn as NominalPipeSize);
+        return clampToMaterialSizeRange(materialId, row.nominalIn as NominalPipeSize);
       }
     }
   } else if (hazard === "OH1" || hazard === "OH2") {
-    if (cumulativeHeads <= 1) return clampToMaterialMaxSize(materialId, "1");
-    if (cumulativeHeads <= 2) return clampToMaterialMaxSize(materialId, "1-1/4");
-    if (cumulativeHeads <= 5) return clampToMaterialMaxSize(materialId, "1-1/2");
+    if (cumulativeHeads <= 1) return clampToMaterialSizeRange(materialId, "1");
+    if (cumulativeHeads <= 2) return clampToMaterialSizeRange(materialId, "1-1/4");
+    if (cumulativeHeads <= 5) return clampToMaterialSizeRange(materialId, "1-1/2");
     const ohSchedule = nfpa13Data.pipeScheduleMaxHeads.OH.filter((row) => row.maxHeads <= 20);
     for (const row of ohSchedule) {
       if (cumulativeHeads <= row.maxHeads) {
-        return clampToMaterialMaxSize(materialId, row.nominalIn as NominalPipeSize);
+        return clampToMaterialSizeRange(materialId, row.nominalIn as NominalPipeSize);
       }
     }
   }
 
-  // Fallback for EH1/EH2 or overflow head counts: smallest catalog size with V <= 20.0 ft/s
-  const maxIdx = materialId === "CPVC_SDR13_5" ? CPVC_MAX_INDEX : NOMINAL_SIZE_ORDER.length - 1;
-  for (let i = 0; i <= maxIdx; i++) {
-    const candidate = NOMINAL_SIZE_ORDER[i];
+  // Fallback for EH1/EH2 or overflow head counts: smallest available catalog size with V <= 20.0 ft/s
+  const available = getMaterialAvailableSizes(materialId);
+  for (const candidate of available) {
     const idIn = getActualPipeIdIn(materialId, candidate);
     if (computeVelocityFps(estFlowGpm, idIn) <= 20.0) {
       return candidate;
     }
   }
-  return NOMINAL_SIZE_ORDER[maxIdx];
+  return available[available.length - 1] ?? "3";
 }
 
 export function seedMainNominalSize(
@@ -124,20 +149,21 @@ export function seedMainNominalSize(
   override?: NominalPipeSize,
 ): NominalPipeSize {
   if (override !== undefined) {
-    return clampToMaterialMaxSize(materialId, override);
+    return clampToMaterialSizeRange(materialId, override);
   }
 
   const minIdx = Math.max(0, NOMINAL_SIZE_ORDER.indexOf(minNominalIn));
-  const maxIdx = materialId === "CPVC_SDR13_5" ? CPVC_MAX_INDEX : NOMINAL_SIZE_ORDER.length - 1;
+  const available = getMaterialAvailableSizes(materialId);
+  const candidates = available.filter((sz) => NOMINAL_SIZE_ORDER.indexOf(sz) >= minIdx);
+  const searchPool = candidates.length > 0 ? candidates : available;
 
-  for (let i = minIdx; i <= maxIdx; i++) {
-    const candidate = NOMINAL_SIZE_ORDER[i];
+  for (const candidate of searchPool) {
     const idIn = getActualPipeIdIn(materialId, candidate);
     if (computeVelocityFps(flowGpm, idIn) <= maxVelocityFps) {
       return candidate;
     }
   }
-  return NOMINAL_SIZE_ORDER[maxIdx];
+  return searchPool[searchPool.length - 1] ?? "3";
 }
 
 export function materializeNetwork(input: ProjectInput, geom: RemoteAreaGeometry): MaterializedNetwork {

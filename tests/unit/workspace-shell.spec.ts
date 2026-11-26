@@ -94,7 +94,10 @@ describe("Workspace Shell Components (TopBar, SplitWorkspace, App)", () => {
     });
 
     expect(screen.getByTestId("split-workspace-mobile")).toBeInTheDocument();
-    expect(screen.getByTestId("mobile-sticky-verdict-bar")).toBeInTheDocument();
+    const stickyBar = screen.getByTestId("mobile-sticky-verdict-bar");
+    expect(stickyBar).toBeInTheDocument();
+    expect(stickyBar.style.minWidth).toBe("0");
+    expect(stickyBar.style.overflowWrap).toBe("anywhere");
     expect(screen.getByTestId("mobile-tab-inputs")).toBeInTheDocument();
     expect(screen.getByTestId("mobile-tab-verdict")).toBeInTheDocument();
     expect(screen.getByTestId("mobile-pane-inputs")).toBeInTheDocument();

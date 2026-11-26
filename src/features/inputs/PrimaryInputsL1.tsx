@@ -115,12 +115,13 @@ export function PrimaryInputsL1() {
 
         {/* Control 2: System Pipe Type */}
         <div data-testid="l1-control-2" className="space-y-1.5">
-          <label htmlFor="l1-system-type-group" className="block text-sm font-medium text-slate-800">
+          <span id="l1-system-type-label" className="block text-sm font-medium text-slate-800">
             System Pipe Type
-          </label>
+          </span>
           <div
             id="l1-system-type-group"
             role="radiogroup"
+            aria-labelledby="l1-system-type-label"
             aria-label="System Pipe Type"
             data-testid="toggle-system-type"
             onKeyDown={handleSystemTypeKeyDown}
@@ -270,12 +271,13 @@ export function PrimaryInputsL1() {
 
         {/* Control 7: Water Supply Mode */}
         <div data-testid="l1-control-7" className="space-y-2">
-          <label htmlFor="l1-supply-mode-group" className="block text-sm font-medium text-slate-800">
+          <span id="l1-supply-mode-label" className="block text-sm font-medium text-slate-800">
             Water Supply Mode
-          </label>
+          </span>
           <div
             id="l1-supply-mode-group"
             role="radiogroup"
+            aria-labelledby="l1-supply-mode-label"
             aria-label="Water Supply Mode"
             data-testid="toggle-supply-mode"
             onKeyDown={handleSupplyModeKeyDown}

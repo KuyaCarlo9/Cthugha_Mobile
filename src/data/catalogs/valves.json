@@ -1,0 +1,334 @@
+{
+  "catalogVersion": "2.0.0",
+  "source": "Representative UL/FM-listed manufacturer hydraulic friction loss curves (Watts/Ames/Viking/Tyco class, GM-30)",
+  "assemblies": {
+    "RPZ_BACKFLOW": {
+      "id": "RPZ_BACKFLOW",
+      "label": "RPZ Backflow Preventer Assembly (UL/FM Class)",
+      "category": "BACKFLOW",
+      "source": "valve-curve",
+      "curvesByNominalIn": {
+        "2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 50, "lossPsi": 11.0 },
+          { "flowGpm": 100, "lossPsi": 13.5 },
+          { "flowGpm": 160, "lossPsi": 18.0 },
+          { "flowGpm": 250, "lossPsi": 28.0 }
+        ],
+        "2-1/2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 10.5 },
+          { "flowGpm": 200, "lossPsi": 13.0 },
+          { "flowGpm": 300, "lossPsi": 17.5 },
+          { "flowGpm": 450, "lossPsi": 26.5 }
+        ],
+        "3": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 10.0 },
+          { "flowGpm": 250, "lossPsi": 12.6 },
+          { "flowGpm": 400, "lossPsi": 16.8 },
+          { "flowGpm": 600, "lossPsi": 25.0 }
+        ],
+        "4": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 9.5 },
+          { "flowGpm": 250, "lossPsi": 11.2 },
+          { "flowGpm": 500, "lossPsi": 13.8 },
+          { "flowGpm": 750, "lossPsi": 18.5 },
+          { "flowGpm": 1000, "lossPsi": 25.0 }
+        ],
+        "6": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 250, "lossPsi": 8.8 },
+          { "flowGpm": 500, "lossPsi": 10.2 },
+          { "flowGpm": 1000, "lossPsi": 12.8 },
+          { "flowGpm": 1500, "lossPsi": 17.2 },
+          { "flowGpm": 2000, "lossPsi": 23.5 }
+        ],
+        "8": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 500, "lossPsi": 8.2 },
+          { "flowGpm": 1000, "lossPsi": 9.8 },
+          { "flowGpm": 2000, "lossPsi": 13.4 },
+          { "flowGpm": 3000, "lossPsi": 19.2 }
+        ],
+        "10": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 1000, "lossPsi": 7.8 },
+          { "flowGpm": 2000, "lossPsi": 9.6 },
+          { "flowGpm": 3500, "lossPsi": 13.8 },
+          { "flowGpm": 5000, "lossPsi": 20.0 }
+        ]
+      }
+    },
+    "DCVA_BACKFLOW": {
+      "id": "DCVA_BACKFLOW",
+      "label": "Double Check Valve Assembly (DCVA, UL/FM Class)",
+      "category": "BACKFLOW",
+      "source": "valve-curve",
+      "curvesByNominalIn": {
+        "2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 50, "lossPsi": 5.0 },
+          { "flowGpm": 100, "lossPsi": 6.8 },
+          { "flowGpm": 160, "lossPsi": 10.2 },
+          { "flowGpm": 250, "lossPsi": 17.5 }
+        ],
+        "2-1/2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 4.8 },
+          { "flowGpm": 200, "lossPsi": 6.5 },
+          { "flowGpm": 300, "lossPsi": 9.5 },
+          { "flowGpm": 450, "lossPsi": 16.0 }
+        ],
+        "3": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 4.5 },
+          { "flowGpm": 250, "lossPsi": 6.2 },
+          { "flowGpm": 400, "lossPsi": 9.2 },
+          { "flowGpm": 600, "lossPsi": 15.0 }
+        ],
+        "4": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 4.2 },
+          { "flowGpm": 250, "lossPsi": 5.4 },
+          { "flowGpm": 500, "lossPsi": 7.6 },
+          { "flowGpm": 750, "lossPsi": 11.5 },
+          { "flowGpm": 1000, "lossPsi": 16.5 }
+        ],
+        "6": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 250, "lossPsi": 3.8 },
+          { "flowGpm": 500, "lossPsi": 4.9 },
+          { "flowGpm": 1000, "lossPsi": 7.0 },
+          { "flowGpm": 1500, "lossPsi": 10.4 },
+          { "flowGpm": 2000, "lossPsi": 15.0 }
+        ],
+        "8": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 500, "lossPsi": 3.5 },
+          { "flowGpm": 1000, "lossPsi": 4.8 },
+          { "flowGpm": 2000, "lossPsi": 7.8 },
+          { "flowGpm": 3000, "lossPsi": 12.2 }
+        ],
+        "10": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 1000, "lossPsi": 3.4 },
+          { "flowGpm": 2000, "lossPsi": 4.9 },
+          { "flowGpm": 3500, "lossPsi": 8.0 },
+          { "flowGpm": 5000, "lossPsi": 12.8 }
+        ]
+      }
+    },
+    "WET_ALARM_CHECK": {
+      "id": "WET_ALARM_CHECK",
+      "label": "Wet Pipe Alarm Check Valve (UL/FM Class)",
+      "category": "RISER_VALVE",
+      "source": "valve-curve",
+      "curvesByNominalIn": {
+        "2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 50, "lossPsi": 0.9 },
+          { "flowGpm": 100, "lossPsi": 2.4 },
+          { "flowGpm": 200, "lossPsi": 6.8 }
+        ],
+        "2-1/2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 1.3 },
+          { "flowGpm": 200, "lossPsi": 3.6 },
+          { "flowGpm": 350, "lossPsi": 8.4 }
+        ],
+        "3": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 0.9 },
+          { "flowGpm": 250, "lossPsi": 2.9 },
+          { "flowGpm": 500, "lossPsi": 8.2 }
+        ],
+        "4": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 0.6 },
+          { "flowGpm": 250, "lossPsi": 1.8 },
+          { "flowGpm": 500, "lossPsi": 4.5 },
+          { "flowGpm": 750, "lossPsi": 8.2 },
+          { "flowGpm": 1000, "lossPsi": 13.0 }
+        ],
+        "6": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 250, "lossPsi": 0.7 },
+          { "flowGpm": 500, "lossPsi": 1.6 },
+          { "flowGpm": 1000, "lossPsi": 4.1 },
+          { "flowGpm": 1500, "lossPsi": 7.6 },
+          { "flowGpm": 2000, "lossPsi": 12.2 }
+        ],
+        "8": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 500, "lossPsi": 0.8 },
+          { "flowGpm": 1000, "lossPsi": 2.0 },
+          { "flowGpm": 2000, "lossPsi": 5.4 },
+          { "flowGpm": 3000, "lossPsi": 10.2 }
+        ],
+        "10": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 1000, "lossPsi": 1.0 },
+          { "flowGpm": 2000, "lossPsi": 2.8 },
+          { "flowGpm": 3500, "lossPsi": 6.4 },
+          { "flowGpm": 5000, "lossPsi": 11.5 }
+        ]
+      }
+    },
+    "DRY_PIPE_VALVE": {
+      "id": "DRY_PIPE_VALVE",
+      "label": "Dry Pipe Valve Assembly (UL/FM Class)",
+      "category": "RISER_VALVE",
+      "source": "valve-curve",
+      "curvesByNominalIn": {
+        "2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 50, "lossPsi": 1.2 },
+          { "flowGpm": 100, "lossPsi": 3.2 },
+          { "flowGpm": 200, "lossPsi": 9.0 }
+        ],
+        "2-1/2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 1.8 },
+          { "flowGpm": 200, "lossPsi": 4.8 },
+          { "flowGpm": 350, "lossPsi": 11.0 }
+        ],
+        "3": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 1.2 },
+          { "flowGpm": 250, "lossPsi": 3.8 },
+          { "flowGpm": 500, "lossPsi": 10.5 }
+        ],
+        "4": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 0.9 },
+          { "flowGpm": 250, "lossPsi": 2.4 },
+          { "flowGpm": 500, "lossPsi": 5.8 },
+          { "flowGpm": 750, "lossPsi": 10.6 },
+          { "flowGpm": 1000, "lossPsi": 16.5 }
+        ],
+        "6": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 250, "lossPsi": 0.9 },
+          { "flowGpm": 500, "lossPsi": 2.2 },
+          { "flowGpm": 1000, "lossPsi": 5.4 },
+          { "flowGpm": 1500, "lossPsi": 9.8 },
+          { "flowGpm": 2000, "lossPsi": 15.6 }
+        ],
+        "8": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 500, "lossPsi": 1.0 },
+          { "flowGpm": 1000, "lossPsi": 2.6 },
+          { "flowGpm": 2000, "lossPsi": 6.8 },
+          { "flowGpm": 3000, "lossPsi": 12.8 }
+        ],
+        "10": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 1000, "lossPsi": 1.3 },
+          { "flowGpm": 2000, "lossPsi": 3.5 },
+          { "flowGpm": 3500, "lossPsi": 8.0 },
+          { "flowGpm": 5000, "lossPsi": 14.4 }
+        ]
+      }
+    },
+    "BUTTERFLY_OSY_CONTROL": {
+      "id": "BUTTERFLY_OSY_CONTROL",
+      "label": "Butterfly / OS&Y Control Valve (UL/FM Class)",
+      "category": "CONTROL_VALVE",
+      "source": "valve-curve",
+      "curvesByNominalIn": {
+        "2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 0.5 },
+          { "flowGpm": 250, "lossPsi": 2.2 }
+        ],
+        "2-1/2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 150, "lossPsi": 0.5 },
+          { "flowGpm": 350, "lossPsi": 2.0 }
+        ],
+        "3": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 250, "lossPsi": 0.6 },
+          { "flowGpm": 500, "lossPsi": 2.1 }
+        ],
+        "4": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 0.1 },
+          { "flowGpm": 250, "lossPsi": 0.3 },
+          { "flowGpm": 500, "lossPsi": 0.9 },
+          { "flowGpm": 750, "lossPsi": 1.8 },
+          { "flowGpm": 1000, "lossPsi": 3.0 }
+        ],
+        "6": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 500, "lossPsi": 0.3 },
+          { "flowGpm": 1000, "lossPsi": 0.9 },
+          { "flowGpm": 2000, "lossPsi": 2.9 }
+        ],
+        "8": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 1000, "lossPsi": 0.4 },
+          { "flowGpm": 2000, "lossPsi": 1.2 },
+          { "flowGpm": 3000, "lossPsi": 2.5 }
+        ],
+        "10": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 1500, "lossPsi": 0.4 },
+          { "flowGpm": 3500, "lossPsi": 1.5 },
+          { "flowGpm": 5000, "lossPsi": 2.8 }
+        ]
+      }
+    },
+    "BASKET_STRAINER": {
+      "id": "BASKET_STRAINER",
+      "label": "Fire Line Basket Strainer (UL/FM Class)",
+      "category": "STRAINER",
+      "source": "valve-curve",
+      "curvesByNominalIn": {
+        "2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 1.6 },
+          { "flowGpm": 250, "lossPsi": 6.5 }
+        ],
+        "2-1/2": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 150, "lossPsi": 1.5 },
+          { "flowGpm": 350, "lossPsi": 5.8 }
+        ],
+        "3": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 250, "lossPsi": 1.8 },
+          { "flowGpm": 500, "lossPsi": 6.2 }
+        ],
+        "4": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 100, "lossPsi": 0.4 },
+          { "flowGpm": 250, "lossPsi": 1.1 },
+          { "flowGpm": 500, "lossPsi": 2.8 },
+          { "flowGpm": 750, "lossPsi": 5.4 },
+          { "flowGpm": 1000, "lossPsi": 9.0 }
+        ],
+        "6": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 500, "lossPsi": 0.9 },
+          { "flowGpm": 1000, "lossPsi": 2.6 },
+          { "flowGpm": 2000, "lossPsi": 8.4 }
+        ],
+        "8": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 1000, "lossPsi": 1.1 },
+          { "flowGpm": 2000, "lossPsi": 3.4 },
+          { "flowGpm": 3000, "lossPsi": 7.0 }
+        ],
+        "10": [
+          { "flowGpm": 0, "lossPsi": 0.0 },
+          { "flowGpm": 1500, "lossPsi": 1.2 },
+          { "flowGpm": 3500, "lossPsi": 4.2 },
+          { "flowGpm": 5000, "lossPsi": 8.2 }
+        ]
+      }
+    }
+  }
+}

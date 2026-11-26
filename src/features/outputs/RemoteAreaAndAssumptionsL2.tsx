@@ -1,10 +1,16 @@
 import { RotateCcw } from "lucide-react";
 import { formatValueForDisplay } from "../../engine/units";
-import type { AFSSResult, AssumptionRecord, Nfpa20NominalPipeSize } from "../../schema/afss.schema";
+import type {
+  AFSSResult,
+  AssumptionRecord,
+  Nfpa20NominalPipeSize,
+  ProjectInput,
+} from "../../schema/afss.schema";
 import { useAFSSStore } from "../../store/useAFSSStore";
 import {
   type DisplayUnitSystem,
   type InputReadiness,
+  formatDiameter,
   formatFlow,
   formatLength,
   formatPipeNominal,
@@ -15,6 +21,8 @@ export interface RemoteAreaAndAssumptionsL2Props {
   inputReadiness?: InputReadiness;
   lastResult?: AFSSResult | null;
   displayUnitSystem?: DisplayUnitSystem;
+  projectInput?: ProjectInput;
+  isTier2DrawerOpen?: boolean;
   onResetAssumption?: (assumptionId: string) => void;
 }
 
@@ -105,10 +113,14 @@ export function RemoteAreaAndAssumptionsL2(props: RemoteAreaAndAssumptionsL2Prop
   const storeInputReadiness = useAFSSStore((s) => s.inputReadiness);
   const storeLastResult = useAFSSStore((s) => s.lastResult);
   const storeDisplayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
+  const storeProjectInput = useAFSSStore((s) => s.projectInput);
+  const storeIsTier2DrawerOpen = useAFSSStore((s) => s.isTier2DrawerOpen);
 
   const inputReadiness = props.inputReadiness ?? storeInputReadiness;
   const lastResult = props.lastResult !== undefined ? props.lastResult : storeLastResult;
   const displayUnitSystem = props.displayUnitSystem ?? storeDisplayUnitSystem;
+  const projectInput = props.projectInput ?? storeProjectInput;
+  const isTier2DrawerOpen = props.isTier2DrawerOpen ?? storeIsTier2DrawerOpen;
   const handleReset = props.onResetAssumption ?? resetAssumptionInStore;
 
   const isSuppressed =
@@ -117,7 +129,18 @@ export function RemoteAreaAndAssumptionsL2(props: RemoteAreaAndAssumptionsL2Prop
     lastResult.status === "BLOCK" ||
     lastResult.payload === null;
 
-  const ra = !isSuppressed ? lastResult.payload!.remoteArea : null;
+  const payload = !isSuppressed ? lastResult.payload : null;
+  const ra = payload ? payload.remoteArea : null;
+  const standpipe = payload?.standpipeDemand;
+  const npsh = payload?.npshEvaluation;
+  const cistern = payload?.cisternDimensions;
+  const showNpshCistern =
+    payload !== null &&
+    (npsh !== undefined || cistern !== undefined) &&
+    (projectInput.suction !== undefined || isTier2DrawerOpen);
+  const showValveAutoSizer =
+    payload !== null &&
+    (payload.valveLosses?.source === "VALVE_CURVE" || Boolean(payload.autoSizerSummary?.enabled));
 
   const activeModifiers: string[] = [];
   if (ra) {
@@ -219,6 +242,257 @@ export function RemoteAreaAndAssumptionsL2(props: RemoteAreaAndAssumptionsL2Prop
           <div style={{ fontSize: "13px", color: "#64748b" }}>—</div>
         )}
       </section>
+
+      {/* Tier 2 Combined Standpipe Demand Verdict Strip */}
+      {standpipe ? (
+        <section
+          data-testid="tier2-standpipe-verdict"
+          aria-label="Tier 2 Combined Standpipe Demand Verdict"
+          style={{
+            backgroundColor: "#ffffff",
+            border: standpipe.governsOverSprinkler ? "1px solid #0284c7" : "1px solid #cbd5e1",
+            borderRadius: "10px",
+            padding: "14px 16px",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "8px",
+              marginBottom: "10px",
+            }}
+          >
+            <div style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
+              Combined Standpipe Demand (NFPA 14 / RA 9514)
+            </div>
+            <span
+              style={{
+                fontSize: "11px",
+                fontWeight: 700,
+                padding: "2px 8px",
+                borderRadius: "9999px",
+                backgroundColor: standpipe.governsOverSprinkler ? "#e0f2fe" : "#f1f5f9",
+                color: standpipe.governsOverSprinkler ? "#0369a1" : "#334155",
+              }}
+            >
+              {standpipe.governsOverSprinkler ? "Standpipe Governs" : "Sprinkler Governs"}
+            </span>
+          </div>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+              gap: "10px",
+              fontSize: "12px",
+            }}
+          >
+            <div>
+              <div style={{ color: "#64748b", fontWeight: 600 }}>Standpipe Flow</div>
+              <div style={{ color: "#0f172a", fontWeight: 700, fontSize: "14px" }}>
+                {formatFlow(standpipe.totalStandpipeFlowGpm, displayUnitSystem)}
+              </div>
+              <div style={{ color: "#475569", fontSize: "11px" }}>
+                {standpipe.standpipeClass === "CLASS_III" ? "Class III" : "Class I"} ·{" "}
+                {standpipe.standpipeCount} standpipe(s)
+              </div>
+            </div>
+            <div>
+              <div style={{ color: "#64748b", fontWeight: 600 }}>Top Outlet Residual</div>
+              <div style={{ color: "#0f172a", fontWeight: 700, fontSize: "14px" }}>
+                {formatPressure(standpipe.requiredTopOutletPressurePsi, displayUnitSystem)}
+              </div>
+              <div style={{ color: "#475569", fontSize: "11px" }}>
+                Elev: {formatLength(standpipe.topOutletElevFt, displayUnitSystem)}
+              </div>
+            </div>
+            <div>
+              <div style={{ color: "#64748b", fontWeight: 600 }}>Required Base Pressure</div>
+              <div style={{ color: "#0f172a", fontWeight: 700, fontSize: "14px" }}>
+                {formatPressure(standpipe.requiredBasePressurePsi, displayUnitSystem)}
+              </div>
+              <div style={{ color: "#475569", fontSize: "11px" }}>
+                {standpipe.fullySprinklered ? "Fully Sprinklered (Max)" : "Partially Sprinklered (Sum)"}
+              </div>
+            </div>
+            <div>
+              <div style={{ color: "#64748b", fontWeight: 600 }}>Combined Governing Demand</div>
+              <div style={{ color: "#0f172a", fontWeight: 700, fontSize: "14px" }}>
+                {formatFlow(standpipe.combinedPumpFlowGpm, displayUnitSystem)} @{" "}
+                {formatPressure(standpipe.combinedDemandPressurePsi, displayUnitSystem)}
+              </div>
+              <div style={{ color: "#475569", fontSize: "11px" }}>
+                Duration: {standpipe.durationMinutes} min
+              </div>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      {/* Tier 2 Suction NPSH & NFPA 22 Rectangular Cistern Verdict Strip */}
+      {showNpshCistern ? (
+        <section
+          data-testid="tier2-npsh-cistern-verdict"
+          aria-label="Tier 2 Suction NPSH and Cistern Dimensions Verdict"
+          style={{
+            backgroundColor: "#ffffff",
+            border: npsh?.cavitationRisk ? "1px solid #f59e0b" : "1px solid #cbd5e1",
+            borderRadius: "10px",
+            padding: "14px 16px",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "8px",
+              marginBottom: "10px",
+            }}
+          >
+            <div style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
+              Pump Suction NPSH &amp; NFPA 22 Cistern Geometry
+            </div>
+            {npsh ? (
+              <span
+                style={{
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  padding: "2px 8px",
+                  borderRadius: "9999px",
+                  backgroundColor: npsh.cavitationRisk ? "#fef3c7" : "#dcfce7",
+                  color: npsh.cavitationRisk ? "#92400e" : "#166534",
+                }}
+              >
+                {npsh.cavitationRisk ? "Cavitation Risk" : "NPSH Adequate"}
+              </span>
+            ) : null}
+          </div>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(165px, 1fr))",
+              gap: "10px",
+              fontSize: "12px",
+            }}
+          >
+            {npsh ? (
+              <>
+                <div>
+                  <div style={{ color: "#64748b", fontWeight: 600 }}>NPSHa vs. NPSHr</div>
+                  <div style={{ color: "#0f172a", fontWeight: 700, fontSize: "14px" }}>
+                    {formatLength(npsh.npshAvailableFt, displayUnitSystem)} vs.{" "}
+                    {formatLength(npsh.npshRequiredFt, displayUnitSystem)}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ color: "#64748b", fontWeight: 600 }}>NPSH Margin</div>
+                  <div
+                    style={{
+                      color: npsh.cavitationRisk ? "#b45309" : "#15803d",
+                      fontWeight: 700,
+                      fontSize: "14px",
+                    }}
+                  >
+                    {npsh.npshMarginFt >= 0 ? "+" : ""}
+                    {formatLength(npsh.npshMarginFt, displayUnitSystem)}
+                  </div>
+                  <div style={{ color: "#475569", fontSize: "11px" }}>
+                    {npsh.cavitationRisk ? "Below 2.0 ft (0.61 m) margin" : "Meets ≥ 2.0 ft (0.61 m) margin"}
+                  </div>
+                </div>
+              </>
+            ) : null}
+            {cistern ? (
+              <>
+                <div>
+                  <div style={{ color: "#64748b", fontWeight: 600 }}>Cistern L × W × H_total</div>
+                  <div style={{ color: "#0f172a", fontWeight: 700, fontSize: "14px" }}>
+                    {formatLength(cistern.lengthFt, displayUnitSystem)} ×{" "}
+                    {formatLength(cistern.widthFt, displayUnitSystem)} ×{" "}
+                    {formatLength(cistern.totalDepthFt, displayUnitSystem)}
+                  </div>
+                  <div style={{ color: "#475569", fontSize: "11px" }}>
+                    Ratio {cistern.aspectRatio.toFixed(1)}:1 · Eff. depth{" "}
+                    {formatLength(cistern.effectiveDepthFt, displayUnitSystem)}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ color: "#64748b", fontWeight: 600 }}>Freeboard &amp; Vortex Plate</div>
+                  <div style={{ color: "#0f172a", fontWeight: 700, fontSize: "14px" }}>
+                    FB {formatLength(cistern.freeboardFt, displayUnitSystem)} · Vortex ≥{" "}
+                    {formatDiameter(cistern.vortexPlateMinWidthIn, displayUnitSystem)}
+                  </div>
+                  <div style={{ color: "#475569", fontSize: "11px" }}>
+                    Dead zone {formatLength(cistern.deadZoneFt, displayUnitSystem)} (NFPA 22 §14.2.13)
+                  </div>
+                </div>
+              </>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Tier 2 Manufacturer Valve Curve & Pipe Auto-Sizer Verdict Strip */}
+      {showValveAutoSizer && payload ? (
+        <section
+          data-testid="tier2-valve-autosizer-verdict"
+          aria-label="Tier 2 Valve Curve and Auto-Sizer Verdict"
+          style={{
+            backgroundColor: "#ffffff",
+            border: "1px solid #cbd5e1",
+            borderRadius: "10px",
+            padding: "14px 16px",
+          }}
+        >
+          <div style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a", marginBottom: "10px" }}>
+            Valve ΔP Curves &amp; Iterative Pipe Auto-Sizer
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontSize: "12px" }}>
+            {payload.valveLosses?.source === "VALVE_CURVE" ? (
+              <div>
+                <div style={{ fontWeight: 600, color: "#334155", marginBottom: "4px" }}>
+                  Manufacturer Valve Loss (VALVE_CURVE):{" "}
+                  <strong style={{ color: "#0f172a" }}>
+                    {formatPressure(payload.valveLosses.totalValveLossPsi, displayUnitSystem)}
+                  </strong>
+                </div>
+                {payload.valveLosses.items.length > 0 ? (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                    {payload.valveLosses.items.map((item, idx) => (
+                      <span
+                        key={`${item.location}-${item.valveId}-${idx}`}
+                        style={{
+                          backgroundColor: "#f8fafc",
+                          border: "1px solid #cbd5e1",
+                          borderRadius: "6px",
+                          padding: "3px 8px",
+                          color: "#334155",
+                        }}
+                      >
+                        {item.label} ({formatPipeNominal(item.nominalIn, displayUnitSystem)}):{" "}
+                        <strong>{formatPressure(item.lossPsi, displayUnitSystem)}</strong>
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {payload.autoSizerSummary?.enabled ? (
+              <div style={{ color: "#334155" }}>
+                <strong>Auto-Sizer:</strong>{" "}
+                {payload.autoSizerSummary.converged ? "Converged" : "Did Not Converge"} in{" "}
+                {payload.autoSizerSummary.iterations} pass(es) ·{" "}
+                {payload.autoSizerSummary.resizedEdges.length} edge(s) resized
+              </div>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
       {/* Explicit Assumptions, Heuristics & Overrides Disclosure Strip */}
       <section

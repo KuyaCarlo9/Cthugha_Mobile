@@ -1,6 +1,9 @@
+import fluidsCatalog from "../data/catalogs/fluids.json";
 import heuristicsCatalog from "../data/catalogs/heuristics.json";
 import pipesCatalog from "../data/catalogs/pipes.json";
+import valvesCatalog from "../data/catalogs/valves.json";
 import nfpa13Data from "../data/standards/nfpa13-2022.json";
+import nfpa14Data from "../data/standards/nfpa14-2019.json";
 import nfpa20Data from "../data/standards/nfpa20-2022.json";
 import nfpa22Data from "../data/standards/nfpa22-2023.json";
 import ra9514Data from "../data/standards/ra9514-rirr-2019.json";
@@ -13,13 +16,21 @@ import {
   ProjectInputSchema,
 } from "../schema/afss.schema";
 import {
+  AUTO_SIZER_VELOCITY_CAPS_FPS,
+  autoSizeGraphTree,
+  type AutoSizeGraphTreeResult,
+  type AutoSizerSummary,
+} from "./autoSizer";
+import {
   evaluateFirePumpTotalPressureAtFlow,
+  evaluateMunicipalLowerEnvelopeAtFlow,
   municipalSupplyPressureAtFlow,
   NFPA20_STANDARD_PUMPS,
   sizeEquipmentAndCurves,
   type CurvesPayload,
   type DemandPayload,
   type EquipmentPayload,
+  type MunicipalFlowTestPoint,
   type Nfpa20PumpTableRow,
   type SizeEquipmentResult,
 } from "./equipment";
@@ -28,6 +39,17 @@ import {
   computeRemoteAreaGeometry,
   type RemoteAreaGeometry,
 } from "./geometry";
+import {
+  computeAdjustedFittingsEquivLengthFt,
+  isLegacyTier1PartialGraph,
+  resolveEdgeCFactor,
+  resolveMaterialActualIdIn,
+  resolveMaterialRoughnessIn,
+  solveGeneralTreeDag,
+  validateTreeDagTopology,
+  type GraphTreeHydraulicsResult,
+  type TreeDagValidationResult,
+} from "./graphSolver";
 import {
   darcyWeisbachLossPsi,
   elevationLossPsi,
@@ -56,6 +78,24 @@ import {
   seedMainNominalSize,
   type MaterializedNetwork,
 } from "./network";
+import {
+  computeNfpa22CisternDimensions,
+  evaluatePumpSuctionNpsh,
+  GAL_PER_FT3,
+  lookupGenericNpshrFt,
+  NFPA20_SUCTION_SCH40_ID_IN,
+  parseNominalPipeSizeIn,
+  type CisternDimensionsResult,
+  type ComputeCisternDimensionsParams,
+  type EvaluatePumpSuctionNpshParams,
+  type NpshEvaluationResult,
+} from "./npshAndTank";
+import {
+  computeCombinedStandpipeDemand,
+  type CombinedStandpipeDemandResult,
+  type CombinedStandpipeParams,
+  type StandpipeDemandPayload,
+} from "./standpipe";
 import {
   barPerMToPsiPerFt,
   barToPsi,
@@ -93,8 +133,15 @@ import {
   roundTankVolumeM3,
 } from "./units";
 import { validatePostSolve, validatePreSolve, type PostSolveValidationContext } from "./validator";
+import {
+  createValveLossItem,
+  evaluateRiserValves,
+  getValveLabel,
+  lookupValveLossPsi,
+  type RiserValveEvaluationResult,
+} from "./valves";
 
-export const ENGINE_VERSION = "1.0.0";
+export const ENGINE_VERSION = "2.0.0";
 
 // ============================================================================
 // Pure Deterministic 64-bit Hex Hash (No Node crypto dependency)
@@ -137,10 +184,13 @@ export function computeDeterministicHash64(data: unknown): string {
 
 const STANDARDS_EDITION_HASH = computeDeterministicHash64({
   nfpa13: nfpa13Data,
+  nfpa14: nfpa14Data,
   nfpa20: nfpa20Data,
   nfpa22: nfpa22Data,
   ra9514: ra9514Data,
   pipes: pipesCatalog,
+  valves: valvesCatalog,
+  fluids: fluidsCatalog,
   heuristics: heuristicsCatalog,
 });
 
@@ -159,6 +209,7 @@ function buildAssumptions(
   input: ProjectInput,
   cFactorUsed: number,
   safetyMarginPsi: number,
+  valveLosses?: TreeHydraulicsResult["valveLosses"],
 ): AssumptionRecord[] {
   const hazSpec = getSafeHazardSpec(input.hazardClass);
   const assumptions: AssumptionRecord[] = [];
@@ -201,7 +252,7 @@ function buildAssumptions(
     citationOrReason: "NFPA 13 (2022) Table 7.2.2.1",
   });
 
-  // 4. Hazen-Williams C-Factor
+  // 4. Hazen-Williams C-Factor (or Darcy-Weisbach Fluid Model)
   const isCFactorOverridden = input.cFactorOverride !== undefined;
   assumptions.push({
     id: "HAZEN_WILLIAMS_C",
@@ -215,9 +266,25 @@ function buildAssumptions(
       : "NFPA 13 (2022) Table 28.2.4.8.1",
   });
 
+  if (input.frictionModel === "darcy-weisbach") {
+    const rho = input.fluid?.densityLbPerFt3 ?? 62.4;
+    const mu = input.fluid?.dynamicViscosityCp ?? 1.0;
+    assumptions.push({
+      id: "FRICTION_MODEL_DARCY",
+      kind: "CODE_DEFAULT",
+      label: "Darcy-Weisbach Friction & Fluid Static Head Model",
+      rawValueUS: null,
+      unitCategory: "ENUM_TEXT",
+      textValue: `Darcy-Weisbach (ρ=${rho.toFixed(1)} lb/ft³, μ=${mu.toFixed(1)} cP)`,
+      citationOrReason: "NFPA 13 (2022) §28.2.2.1.3 Colebrook-White & fluid-density static head (GM-32)",
+    });
+  }
+
   // 5. Total Hose Stream Allowance
   const isHoseOverridden = input.totalHoseAllowanceGpmOverride !== undefined;
-  const totalHoseVal = input.totalHoseAllowanceGpmOverride ?? hazSpec.totalHoseAllowanceGpm;
+  const totalHoseVal =
+    input.totalHoseAllowanceGpmOverride ??
+    (input.sprinklerCurveMode === "RESIDENTIAL" ? 100 : hazSpec.totalHoseAllowanceGpm);
   assumptions.push({
     id: "TOTAL_HOSE_ALLOWANCE",
     kind: isHoseOverridden ? "USER_OVERRIDE" : "CODE_DEFAULT",
@@ -231,7 +298,9 @@ function buildAssumptions(
 
   // 6. Water Supply Duration
   const isDurationOverridden = input.durationMinutesOverride !== undefined;
-  const durationVal = input.durationMinutesOverride ?? hazSpec.defaultDurationMinutes;
+  const durationVal =
+    input.durationMinutesOverride ??
+    (input.sprinklerCurveMode === "RESIDENTIAL" ? 30 : hazSpec.defaultDurationMinutes);
   assumptions.push({
     id: "WATER_SUPPLY_DURATION",
     kind: isDurationOverridden ? "USER_OVERRIDE" : "CODE_DEFAULT",
@@ -257,19 +326,32 @@ function buildAssumptions(
       : heuristicsCatalog.defaults.fittingMultiplier.label,
   });
 
-  // 8. Riser & Valve Loss Allowance (Heuristic / Override)
-  const defaultValveLoss = heuristicsCatalog.defaults.riserValveLossPsi.value;
-  const isValveLossOverridden = Math.abs(input.heuristics.riserValveLossPsi - defaultValveLoss) > 1e-9;
-  assumptions.push({
-    id: "RISER_VALVE_ALLOWANCE",
-    kind: isValveLossOverridden ? "USER_OVERRIDE" : "HEURISTIC",
-    label: "Riser & Valve Assembly Loss Allowance",
-    rawValueUS: input.heuristics.riserValveLossPsi,
-    unitCategory: "PRESSURE_PSI",
-    citationOrReason: isValveLossOverridden
-      ? `User override (+${input.heuristics.riserValveLossPsi.toFixed(1)} psi vs. default +${defaultValveLoss.toFixed(1)} psi heuristic)`
-      : heuristicsCatalog.defaults.riserValveLossPsi.label,
-  });
+  // 8. Riser & Valve Loss Allowance (Manufacturer Valve Curve vs. Tier 1 Flat Heuristic, GM-30)
+  if (valveLosses && valveLosses.source === "VALVE_CURVE") {
+    const valveIdsSummary = valveLosses.items.map((item) => item.valveId).join(", ");
+    assumptions.push({
+      id: "RISER_VALVE_ALLOWANCE",
+      kind: "CODE_DEFAULT",
+      label: "Riser & Backflow Valve Curve Loss (valve-curve)",
+      rawValueUS: valveLosses.totalValveLossPsi,
+      unitCategory: "PRESSURE_PSI",
+      textValue: `valve-curve (${valveIdsSummary})`,
+      citationOrReason: `Manufacturer UL/FM valve-curve ΔP(Q) interpolation (${valveIdsSummary}, GM-30)`,
+    });
+  } else {
+    const defaultValveLoss = heuristicsCatalog.defaults.riserValveLossPsi.value;
+    const isValveLossOverridden = Math.abs(input.heuristics.riserValveLossPsi - defaultValveLoss) > 1e-9;
+    assumptions.push({
+      id: "RISER_VALVE_ALLOWANCE",
+      kind: isValveLossOverridden ? "USER_OVERRIDE" : "HEURISTIC",
+      label: "Riser & Valve Assembly Loss Allowance",
+      rawValueUS: input.heuristics.riserValveLossPsi,
+      unitCategory: "PRESSURE_PSI",
+      citationOrReason: isValveLossOverridden
+        ? `User override (+${input.heuristics.riserValveLossPsi.toFixed(1)} psi vs. default +${defaultValveLoss.toFixed(1)} psi heuristic)`
+        : heuristicsCatalog.defaults.riserValveLossPsi.label,
+    });
+  }
 
   // 9. Safety Margin Cushion (Heuristic / Override)
   const isSafetyMarginOverridden = input.heuristics.safetyMarginMode === "FIXED_PSI";
@@ -294,8 +376,11 @@ function buildAssumptions(
     textValue:
       input.network.kind === "idealized-tree"
         ? "End-fed branch line & end-fed cross main tree"
-        : "Explicit tree graph network",
-    citationOrReason: "Tier 1 conservative end-fed tree synthesis heuristic (GM-12)",
+        : "Explicit tree DAG graph network",
+    citationOrReason:
+      input.network.kind === "idealized-tree"
+        ? "Tier 1 conservative end-fed tree synthesis heuristic (GM-12)"
+        : "Tier 2 exact post-order Tree DAG hydraulic network solver (GM-33)",
   });
 
   // 11. Pipe Group Overrides if present
@@ -350,7 +435,10 @@ function buildAssumptions(
   return assumptions;
 }
 
-function buildCitationsUsed(input: ProjectInput): AFSSResult["citationsUsed"] {
+function buildCitationsUsed(
+  input: ProjectInput,
+  options?: { hasCisternDimensions?: boolean },
+): AFSSResult["citationsUsed"] {
   const citations: AFSSResult["citationsUsed"] = [
     {
       standard: nfpa13Data.edition,
@@ -402,6 +490,54 @@ function buildCitationsUsed(input: ProjectInput): AFSSResult["citationsUsed"] {
     });
   }
 
+  if (input.frictionModel === "darcy-weisbach") {
+    citations.push({
+      standard: nfpa13Data.edition,
+      clause: "§28.2.2.1.3 & §8.6",
+      description:
+        "Darcy-Weisbach Colebrook-White pipe friction loss and fluid-density static head for antifreeze systems (> 40 gal).",
+      verified: nfpa13Data.verified,
+    });
+  }
+
+  if (input.includeVelocityPressure) {
+    citations.push({
+      standard: nfpa13Data.edition,
+      clause: "§28.2.3",
+      description:
+        "Velocity pressure (Pv = 0.001123 * Q^2 / d^4) and normal pressure (Pn = Pt - Pv) iterative orifice discharge calculation.",
+      verified: nfpa13Data.verified,
+    });
+  }
+
+  if (input.sprinklerCurveMode === "EXTENDED_COVERAGE") {
+    citations.push({
+      standard: nfpa13Data.edition,
+      clause: nfpa13Data.extendedCoverage.clause,
+      description:
+        "Extended Coverage (EC) sprinkler spacing up to 20x20 ft (400 ft²), 5-head minimum remote area, and minimum listed head flows.",
+      verified: nfpa13Data.verified,
+    });
+  } else if (input.sprinklerCurveMode === "RESIDENTIAL") {
+    citations.push({
+      standard: nfpa13Data.edition,
+      clause: nfpa13Data.residential.clause,
+      description:
+        "Residential sprinkler compartment design (up to 4 heads, 0.10 gpm/ft² / 13 gpm minimum, 100 gpm hose, 30-min duration).",
+      verified: nfpa13Data.verified,
+    });
+  }
+
+  if (input.standpipe?.enabled && input.standpipe.standpipeCount > 0) {
+    citations.push({
+      standard: nfpa14Data.edition,
+      clause: "§7.8.1, §7.10.1.1, §7.10.1.1.5, §7.10.1.3.1 & §9.2",
+      description:
+        "Class I / III combined standpipe flow demand (500 gpm first + 250 gpm additional, 1,000/1,250 gpm cap, 100 psi top outlet, 30-min min duration).",
+      verified: nfpa14Data.verified,
+    });
+  }
+
   citations.push(
     {
       standard: nfpa20Data.edition,
@@ -416,14 +552,25 @@ function buildCitationsUsed(input: ProjectInput): AFSSResult["citationsUsed"] {
       description: nfpa22Data.rules.effectiveVolumeDescription,
       verified: nfpa22Data.verified,
     },
-    {
-      standard: ra9514Data.edition,
-      clause: "Rule 10 Division 6 (§10.2.6.6 & §10.2.6.7)",
-      description:
-        "Philippine Fire Code automatic sprinkler system, water supply reserve, and >= 15.0 m high-rise standpipe threshold.",
-      verified: ra9514Data.verified,
-    },
   );
+
+  if (options?.hasCisternDimensions) {
+    citations.push({
+      standard: nfpa22Data.edition,
+      clause: "§14.2.13",
+      description:
+        "Concrete fire water cistern freeboard, suction dead zone, and anti-vortex plate sizing (>= 2D suction diameter).",
+      verified: nfpa22Data.verified,
+    });
+  }
+
+  citations.push({
+    standard: ra9514Data.edition,
+    clause: "Rule 10 Division 6 (§10.2.6.6 & §10.2.6.7)",
+    description:
+      "Philippine Fire Code automatic sprinkler system, water supply reserve, and >= 15.0 m high-rise standpipe threshold.",
+    verified: ra9514Data.verified,
+  });
 
   return citations;
 }
@@ -436,7 +583,6 @@ export function solve(rawInput: ProjectInput): AFSSResult {
   const input = ProjectInputSchema.parse(rawInput);
   const inputHash = computeDeterministicHash64(input);
   const cFactorUsed = resolveHazenWilliamsCFactor(input);
-  const citationsUsed = buildCitationsUsed(input);
 
   // Stage 0: Pre-Solve Hard BLOCK Validation
   const preFlags = validatePreSolve(input);
@@ -446,9 +592,10 @@ export function solve(rawInput: ProjectInput): AFSSResult {
     const initialSafetyMargin =
       input.heuristics.safetyMarginMode === "FIXED_PSI" ? input.heuristics.customSafetyMarginPsi : 10.0;
     const assumptions = buildAssumptions(input, cFactorUsed, initialSafetyMargin);
+    const citationsUsed = buildCitationsUsed(input);
 
     const blockedResult: AFSSResult = {
-      schemaVersion: 1,
+      schemaVersion: input.schemaVersion,
       engineVersion: ENGINE_VERSION,
       standardsEditionHash: STANDARDS_EDITION_HASH,
       inputHash,
@@ -469,10 +616,10 @@ export function solve(rawInput: ProjectInput): AFSSResult {
   // Stage 2: Idealized Tree / Graph Network Materialization
   const network = materializeNetwork(input, geom);
 
-  // Stage 3: Node-to-Node Hydraulic Walk
+  // Stage 3: Node-to-Node Hydraulic Walk (Idealized Tree, Legacy Partial Graph, General Tree DAG, or Auto-Sizer)
   const hydraulics = solveTreeHydraulics(input, geom, network);
 
-  // Stage 4: System Demand, Municipal Supply Curve & Equipment Sizing
+  // Stage 4: System Demand, Multi-Test Municipal, Combined Standpipe, Equipment, NPSH & Cistern Sizing
   const equipAndCurves = sizeEquipmentAndCurves(input, hydraulics);
 
   // Stage 5: Post-Solve Validation (Post-solve BLOCKs & WARNs)
@@ -485,6 +632,7 @@ export function solve(rawInput: ProjectInput): AFSSResult {
     equipment: equipAndCurves.equipment,
     hydraulicSteps: hydraulics.hydraulicSteps,
     pipeSchedule: equipAndCurves.pipeSchedule,
+    npshEvaluation: equipAndCurves.npshEvaluation,
   });
 
   const allFlags = [...preFlags, ...postFlags];
@@ -492,10 +640,18 @@ export function solve(rawInput: ProjectInput): AFSSResult {
   const hasWarn = allFlags.some((f) => f.severity === "WARN");
   const status: AFSSResult["status"] = hasBlock ? "BLOCK" : hasWarn ? "WARN" : "OK";
 
-  const assumptions = buildAssumptions(input, cFactorUsed, equipAndCurves.demand.safetyMarginPsi);
+  const assumptions = buildAssumptions(
+    input,
+    cFactorUsed,
+    equipAndCurves.demand.safetyMarginPsi,
+    hydraulics.valveLosses,
+  );
+  const citationsUsed = buildCitationsUsed(input, {
+    hasCisternDimensions: equipAndCurves.cisternDimensions !== undefined,
+  });
 
   const result: AFSSResult = {
-    schemaVersion: 1,
+    schemaVersion: input.schemaVersion,
     engineVersion: ENGINE_VERSION,
     standardsEditionHash: STANDARDS_EDITION_HASH,
     inputHash,
@@ -523,12 +679,20 @@ export function solve(rawInput: ProjectInput): AFSSResult {
               activeBranchLines: geom.activeBranchLines,
               remoteHeadFlowGpm: hydraulics.remoteHeadFlowGpm,
               remoteHeadPressurePsi: hydraulics.remoteHeadPressurePsi,
+              sprinklerCurveMode: geom.sprinklerCurveMode,
             },
             demand: equipAndCurves.demand,
             equipment: equipAndCurves.equipment,
             curves: equipAndCurves.curves,
             hydraulicSteps: hydraulics.hydraulicSteps,
             pipeSchedule: equipAndCurves.pipeSchedule,
+            ...(equipAndCurves.standpipeDemand ? { standpipeDemand: equipAndCurves.standpipeDemand } : {}),
+            ...(equipAndCurves.npshEvaluation ? { npshEvaluation: equipAndCurves.npshEvaluation } : {}),
+            ...(equipAndCurves.cisternDimensions
+              ? { cisternDimensions: equipAndCurves.cisternDimensions }
+              : {}),
+            ...(hydraulics.valveLosses ? { valveLosses: hydraulics.valveLosses } : {}),
+            ...(hydraulics.autoSizerSummary ? { autoSizerSummary: hydraulics.autoSizerSummary } : {}),
           },
   };
 
@@ -602,11 +766,50 @@ export {
   type RemoteAreaGeometryLike,
   type SynthesizedNetworkLike,
   type TreeHydraulicsResult,
+  // valves.ts
+  createValveLossItem,
+  getValveLabel,
+  lookupValveLossPsi,
+  evaluateRiserValves,
+  type RiserValveEvaluationResult,
+  // graphSolver.ts
+  resolveMaterialActualIdIn,
+  resolveMaterialRoughnessIn,
+  resolveEdgeCFactor,
+  computeAdjustedFittingsEquivLengthFt,
+  validateTreeDagTopology,
+  isLegacyTier1PartialGraph,
+  solveGeneralTreeDag,
+  type TreeDagValidationResult,
+  type GraphTreeHydraulicsResult,
+  // autoSizer.ts
+  AUTO_SIZER_VELOCITY_CAPS_FPS,
+  autoSizeGraphTree,
+  type AutoSizerSummary,
+  type AutoSizeGraphTreeResult,
+  // standpipe.ts
+  computeCombinedStandpipeDemand,
+  type StandpipeDemandPayload,
+  type CombinedStandpipeParams,
+  type CombinedStandpipeDemandResult,
+  // npshAndTank.ts
+  GAL_PER_FT3,
+  NFPA20_SUCTION_SCH40_ID_IN,
+  lookupGenericNpshrFt,
+  evaluatePumpSuctionNpsh,
+  parseNominalPipeSizeIn,
+  computeNfpa22CisternDimensions,
+  type NpshEvaluationResult,
+  type CisternDimensionsResult,
+  type EvaluatePumpSuctionNpshParams,
+  type ComputeCisternDimensionsParams,
   // equipment.ts
   NFPA20_STANDARD_PUMPS,
   municipalSupplyPressureAtFlow,
+  evaluateMunicipalLowerEnvelopeAtFlow,
   evaluateFirePumpTotalPressureAtFlow,
   sizeEquipmentAndCurves,
+  type MunicipalFlowTestPoint,
   type Nfpa20PumpTableRow,
   type DemandPayload,
   type EquipmentPayload,

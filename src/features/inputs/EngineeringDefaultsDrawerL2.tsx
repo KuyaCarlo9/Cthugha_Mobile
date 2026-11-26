@@ -3,6 +3,7 @@ import type { DurationMinutes, InsideHoseGpm, KFactor, PipeMaterialId } from "..
 import { useAFSSStore } from "../../store/useAFSSStore";
 import { ExpertOverridesL3 } from "./ExpertOverridesL3";
 import { getHazardDefaults, isQrEligibleCombination } from "./hazardDefaults";
+import { Tier2ModulesDrawer } from "./Tier2ModulesDrawer";
 import { UnitNumericInput } from "./UnitNumericInput";
 
 const K_FACTORS: KFactor[] = [5.6, 8.0, 11.2, 14.0, 16.8];
@@ -13,6 +14,11 @@ const PIPE_MATERIALS: Array<{ id: PipeMaterialId; label: string }> = [
   { id: "BLACK_STEEL_SCH10", label: "Black Steel Schedule 10" },
   { id: "GALV_STEEL_SCH40", label: "Galvanized Steel Schedule 40" },
   { id: "CPVC_SDR13_5", label: "CPVC SDR 13.5 (Wet LH/Listed OH)" },
+  { id: "COPPER_TYPE_K", label: "Copper Tube Type K (ASTM B88)" },
+  { id: "COPPER_TYPE_L", label: "Copper Tube Type L (ASTM B88)" },
+  { id: "COPPER_TYPE_M", label: "Copper Tube Type M (ASTM B88)" },
+  { id: "DUCTILE_IRON_CL", label: "Cement-Lined Ductile Iron Class 52 (AWWA C151/C104)" },
+  { id: "HDPE_DR11", label: "HDPE DR 11 Underground Fire Main (AWWA C906)" },
 ];
 
 export function EngineeringDefaultsDrawerL2() {
@@ -698,6 +704,7 @@ export function EngineeringDefaultsDrawerL2() {
             </button>
           </div>
 
+          <Tier2ModulesDrawer />
           <ExpertOverridesL3 />
         </div>
       ) : null}
