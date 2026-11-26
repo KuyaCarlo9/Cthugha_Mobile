@@ -8,9 +8,12 @@ export function TopBar() {
   const projectInput = useAFSSStore((s) => s.projectInput);
   const displayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
   const lastResult = useAFSSStore((s) => s.lastResult);
+  const workspaceMode = useAFSSStore((s) => s.workspaceMode);
   const setDisplayUnitSystem = useAFSSStore((s) => s.setDisplayUnitSystem);
   const setProjectMeta = useAFSSStore((s) => s.setProjectMeta);
   const loadProjectInput = useAFSSStore((s) => s.loadProjectInput);
+  const setWorkspaceMode = useAFSSStore((s) => s.setWorkspaceMode);
+  const openIn25DCanvas = useAFSSStore((s) => s.openIn25DCanvas);
 
   const [isPmePopoverOpen, setIsPmePopoverOpen] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
@@ -360,8 +363,63 @@ export function TopBar() {
           ) : null}
         </div>
 
-        {/* Unit System Toggle, JSON Export/Import & PDF Export */}
+        {/* Unit System Toggle, Workspace Mode Toggle, JSON Export/Import & PDF Export */}
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
+          {/* 2-Way Workspace Mode Toggle */}
+          <div
+            role="radiogroup"
+            aria-label="Workspace View Mode"
+            data-testid="toggle-workspace-mode"
+            style={{
+              display: "inline-flex",
+              backgroundColor: "#1e293b",
+              border: "1px solid #334155",
+              borderRadius: "8px",
+              padding: "2px",
+            }}
+          >
+            <button
+              type="button"
+              // biome-ignore lint/a11y/useSemanticElements: Segmented radio group uses button[role="radio"] matching unit toggle
+              role="radio"
+              aria-checked={workspaceMode === "FORM_AND_VERDICT"}
+              data-testid="workspace-mode-form"
+              onClick={() => setWorkspaceMode("FORM_AND_VERDICT")}
+              style={{
+                padding: "4px 10px",
+                fontSize: "12px",
+                fontWeight: 700,
+                borderRadius: "6px",
+                border: "none",
+                cursor: "pointer",
+                backgroundColor: workspaceMode === "FORM_AND_VERDICT" ? "#0369a1" : "transparent",
+                color: "#ffffff",
+              }}
+            >
+              Form &amp; Verdict
+            </button>
+            <button
+              type="button"
+              // biome-ignore lint/a11y/useSemanticElements: Segmented radio group uses button[role="radio"] matching unit toggle
+              role="radio"
+              aria-checked={workspaceMode === "CANVAS_25D"}
+              data-testid="workspace-mode-canvas"
+              onClick={() => openIn25DCanvas()}
+              style={{
+                padding: "4px 10px",
+                fontSize: "12px",
+                fontWeight: 700,
+                borderRadius: "6px",
+                border: "none",
+                cursor: "pointer",
+                backgroundColor: workspaceMode === "CANVAS_25D" ? "#0369a1" : "transparent",
+                color: "#ffffff",
+              }}
+            >
+              2.5D Layout Canvas
+            </button>
+          </div>
+
           {/* SI / US Unit System Segmented Toggle */}
           <div
             role="radiogroup"
@@ -390,7 +448,7 @@ export function TopBar() {
                 borderRadius: "6px",
                 border: "none",
                 cursor: "pointer",
-                backgroundColor: displayUnitSystem === "SI" ? "#0284c7" : "transparent",
+                backgroundColor: displayUnitSystem === "SI" ? "#0369a1" : "transparent",
                 color: "#ffffff",
               }}
             >
@@ -410,7 +468,7 @@ export function TopBar() {
                 borderRadius: "6px",
                 border: "none",
                 cursor: "pointer",
-                backgroundColor: displayUnitSystem === "US" ? "#0284c7" : "transparent",
+                backgroundColor: displayUnitSystem === "US" ? "#0369a1" : "transparent",
                 color: "#ffffff",
               }}
             >

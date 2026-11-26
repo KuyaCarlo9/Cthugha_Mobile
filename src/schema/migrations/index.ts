@@ -1,33 +1,39 @@
 import { type ProjectInput, ProjectInputSchema } from "../afss.schema";
 import { migrateProjectInputV1ToV2, migrateV1ToV2Preview, type ProjectInputV2Preview } from "./v1-to-v2";
+import { migrateProjectInputV2ToV3 } from "./v2-to-v3";
 
-export const CURRENT_SCHEMA_VERSION = 2 as const;
+export const CURRENT_SCHEMA_VERSION = 3 as const;
 
 export type SchemaVersionMigrator = (payload: Record<string, unknown>) => unknown;
 
 export interface ParseAndMigrateOptions {
   /**
-   * When true, preserves `schemaVersion: 1` after Zod validation instead of
-   * upgrading to `schemaVersion: 2`.
+   * When true, preserves `schemaVersion: 1` after Zod validation instead of upgrading to v3.
    */
   preserveV1?: boolean;
+  /**
+   * When true, preserves `schemaVersion: 2` (or upgrades `v1 -> v2`) instead of upgrading to v3.
+   */
+  preserveV2?: boolean;
 }
 
 /**
- * Deterministic version-dispatch table for schema migrations (GM-25, GM-29).
+ * Deterministic version-dispatch table for schema migrations (GM-25, GM-29, GM-42).
  * Maps a payload's `schemaVersion` integer to a pure canonical normalizer/migrator.
  */
 export const SCHEMA_VERSION_DISPATCH_TABLE: Readonly<Record<number, SchemaVersionMigrator>> = Object.freeze({
   1: (payload: Record<string, unknown>): ProjectInput =>
-    migrateProjectInputV1ToV2(ProjectInputSchema.parse(payload)),
-  2: (payload: Record<string, unknown>): ProjectInput => ProjectInputSchema.parse(payload),
+    migrateProjectInputV2ToV3(migrateProjectInputV1ToV2(ProjectInputSchema.parse(payload))),
+  2: (payload: Record<string, unknown>): ProjectInput =>
+    migrateProjectInputV2ToV3(ProjectInputSchema.parse(payload)),
+  3: (payload: Record<string, unknown>): ProjectInput => ProjectInputSchema.parse(payload),
 });
 
 /**
  * Parses and migrates a raw JSON payload (or JSON string) into a validated
- * canonical `ProjectInput` (`schemaVersion: 2` by default, US Customary units).
- * Legacy `schemaVersion: 1` payloads are deterministically upgraded via
- * `migrateProjectInputV1ToV2` unless `{ preserveV1: true }` is passed.
+ * canonical `ProjectInput` (`schemaVersion: 3` by default, US Customary units).
+ * Legacy `schemaVersion: 1` and `schemaVersion: 2` payloads deterministically upgrade
+ * via `v1 -> v2 -> v3` unless `preserveV1` or `preserveV2` is passed.
  */
 export function parseAndMigrateProjectInput(
   rawJson: unknown,
@@ -67,8 +73,19 @@ export function parseAndMigrateProjectInput(
   if (rawVersion === 1 && options?.preserveV1) {
     return ProjectInputSchema.parse(normalizedPayload);
   }
+  if (rawVersion === 1 && options?.preserveV2) {
+    return migrateProjectInputV1ToV2(ProjectInputSchema.parse(normalizedPayload));
+  }
+  if (rawVersion === 2 && options?.preserveV2) {
+    return ProjectInputSchema.parse(normalizedPayload);
+  }
 
   return ProjectInputSchema.parse(migrator(normalizedPayload));
 }
 
-export { migrateProjectInputV1ToV2, migrateV1ToV2Preview, type ProjectInputV2Preview };
+export {
+  migrateProjectInputV1ToV2,
+  migrateProjectInputV2ToV3,
+  migrateV1ToV2Preview,
+  type ProjectInputV2Preview,
+};

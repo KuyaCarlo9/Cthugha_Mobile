@@ -3,6 +3,8 @@ import pipesCatalog from "../data/catalogs/pipes.json";
 import nfpa13Data from "../data/standards/nfpa13-2022.json";
 import type {
   AutoSizerResizedEdge,
+  CanvasEquipmentSummary,
+  DetectedEdgeFittings,
   FittingCount,
   GraphEdge,
   GraphNode,
@@ -11,6 +13,7 @@ import type {
   NominalPipeSize,
   PipeMaterialId,
   ProjectInput,
+  ReducerCallout,
   SprinklerCurveMode,
   ValveLossBreakdownItem,
 } from "../schema/afss.schema";
@@ -857,6 +860,9 @@ export interface TreeHydraulicsResult {
     converged: boolean;
     resizedEdges: AutoSizerResizedEdge[];
   };
+  reducerCallouts?: ReducerCallout[];
+  autoDetectedFittings?: DetectedEdgeFittings[];
+  canvasEquipmentSummary?: CanvasEquipmentSummary;
 }
 
 function computeFallbackRemoteAreaGeometry(input: ProjectInput): RemoteAreaGeometryLike {

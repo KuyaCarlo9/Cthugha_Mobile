@@ -5,9 +5,9 @@
 
 ---
 
-## 0. Decision Ledger (`GM-01` .. `GM-36`), Source Transcript Errata (`ERR-01` .. `ERR-06`) & Audit Log
+## 0. Decision Ledger (`GM-01` .. `GM-42`), Source Transcript Errata (`ERR-01` .. `ERR-06`) & Audit Log
 
-### 0.1 Decision Ledger (`GM-01` .. `GM-36`)
+### 0.1 Decision Ledger (`GM-01` .. `GM-42`)
 
 | ID | Topic | Locked Decision |
 | :--- | :--- | :--- |
@@ -47,6 +47,12 @@
 | **GM-34** | Multi-Test Municipal Supply, NPSHa vs. NPSHr & NFPA 22 Cistern $L\times W\times H$ | Multi-test municipal supply evaluates conservative lower envelope $P_{\text{avail}}(Q) = \min_i P_{\text{supply},i}(Q)$ across primary + `additionalFlowTests[]` (`BLOCK` if any test has $P_R \ge P_S$). NPSHa at $150\%$ rated pump flow: $\text{NPSHa}_{\text{ft}} = (P_{\text{atm}} - P_{\text{vapor}})\times 2.31 + h_{\text{static,ft}} - h_{f,\text{suction,ft}}$, compared against NFPA 20 generic `NPSHr` table (or override) + $2.0\text{ ft}$ safety margin (`WARN_NPSH_CAVITATION_RISK` when $\text{NPSHa} < \text{NPSHr} + 2.0\text{ ft}$, `BLOCK_NPSH_NON_POSITIVE` when $\text{NPSHa} \le 0$). NFPA 22 concrete cistern auto-dimensioning: default rectangular $L:W = 2:1$, effective depth $H_{\text{eff}} = 3.0\text{ m}$ ($9.8425\text{ ft}$, overridable), freeboard $= \max(10\% H_{\text{eff}}, 1.0\text{ ft})$, dead zone $= 1.0\text{ ft}$ below suction centerline, vortex plate width $\ge 2 D_{\text{suction}}$ (NFPA 22 §14.2.13). |
 | **GM-35** | Extended Coverage (EC) & Residential Sprinkler Curves | Add `sprinklerCurveMode: 'STANDARD_SPRAY' \| 'EXTENDED_COVERAGE' \| 'RESIDENTIAL'`. `EXTENDED_COVERAGE` (NFPA 13 Table 11.2.2.1.2 & §19.2.3.2.5): allows spacing up to `20×20 ft` (`400 ft²`) for LH & OH1/OH2 (LH $K \ge 5.6$, OH $K \ge 11.2$), enforces $\ge 5$ operating sprinklers ($\max(5, \lceil A_d/A_s \rceil)$), and enforces listed minimum head flow by spacing/hazard (LH 20×20 $\ge 40\text{ gpm}$, OH1 20×20 $\ge 60\text{ gpm}$, OH2 20×20 $\ge 80\text{ gpm}$, $P_1 \ge 7\text{ psi}$). `RESIDENTIAL` (NFPA 13 §19.4.1 / §19.4.2): wet LH dwelling units, designs up to $N = \min(4, \max(1, N_{\text{comp}}))$ sprinklers in compartment, min density $0.10\text{ gpm/ft}^2$ and min listed flow $\ge 13\text{ gpm}$ at $\ge 7\text{ psi}$, $100\text{ gpm}$ hose, $30\text{ min}$ duration. |
 | **GM-36** | Tier 2 Anti-Cockpit UX Placement & Tier 1 L2 Polish Fixes | Preserve Tier 1 cold-load invariants (`<= 7` L1 control groups, `0` conditional fields, collapsed L2 drawer, `0` `table td` cells on cold load). Place Tier 2 features inside a collapsed `"Tier 2 Exact-Network & Equipment Modules"` accordion inside L2 with 5 sub-tabs (Network DAG Table Editor, Combined Standpipe, Suction/NPSH & Cistern $L\times W\times H$, Fluid/Darcy & $P_v$, Sprinkler Curve & Multi-Test Municipal). Surface active Tier 2 verdicts in Output Layer 2/3 & PDF only when enabled. Include 4 Tier 1 L2 fixes: favicon link in `index.html`, `<label htmlFor>` -> `aria-labelledby` in `PrimaryInputsL1.tsx`, `SupplyDemandChartL2.tsx` Y-axis scaling + SVG `<clipPath>`, and `SplitWorkspace.tsx` narrow mobile sticky bar wrapping. |
+| **GM-37** | 2.5D Canvas Rendering Engine | Native interactive React SVG (`<svg>` with pan/zoom `viewBox`, zero new npm dependencies, crisp vector zoom, full DOM `data-testid` & Playwright/axe inspectability). No 3D WebGL / Three.js. |
+| **GM-38** | Snap-to-Grid Precision & 3D Length Sync | Adaptive unit-matched snap grid (`0.50 m` default / `0.25 m` fine in SI; `1.0 ft` default / `0.5 ft` fine in Imperial; toggleable freehand) + auto-sync edge straight length to 3D Euclidean $\sqrt{\Delta x^2 + \Delta y^2 + \Delta z^2}$ when drawing/moving nodes (per-edge `use3DGeometryLength` flag). |
+| **GM-39** | Optional Client-Side Floorplan Underlay | Optional client-side image underlay (`PNG`/`JPG`/`SVG` with 2-point real-world scale calibration, X/Y offset, and opacity slider — 100% offline, zero extra npm bundle weight; transient session state). |
+| **GM-40** | Automatic Node-Angle & Diameter-Change Detector | 3D vector angle thresholds at nodes (`< 22.5°` straight, `22.5°–67.5°` `ELBOW_45`, `> 67.5°` `ELBOW_90`; degree $\ge 3$ junction assigns `TEE_THROUGH` to collinear incoming $< 45^\circ$ and `TEE_BRANCH` to side inlets $\ge 45^\circ$) + diameter-step `REDUCER` detection (`CONCENTRIC` default, `ECCENTRIC` on horizontal suction/air-trap transitions) active whenever `edge.autoDetectFittings = true`. |
+| **GM-41** | Sprinkler Recommender Matrix | Full NFPA 13 Table 7.2.4.1 & occupancy matrix driven by hazard class, ceiling height, system type, optional `maxAmbientCeilingTempF` ($\le 100^\circ\text{F} \to 155^\circ\text{F}$ Ordinary, $101\text{–}150^\circ\text{F} \to 200^\circ\text{F}$ Intermediate, $151\text{–}225^\circ\text{F} \to 286^\circ\text{F}$ High, $> 225^\circ\text{F} \to 360^\circ\text{F}$ Extra High), and optional `ceilingConstruction` (`FINISHED_SUSPENDED -> PENDENT`, `EXPOSED_UNOBSTRUCTED` or `dry -> UPRIGHT`, `CORRIDOR_NARROW` on LH/OH1 `-> SIDEWALL`), including `CMSA`/`ESFR` Tier 4 advisory rows when `STORAGE_OVER_12FT` or ceiling $> 30\text{ ft}$ while keeping KPIs `BLOCK`ed (`payload: null`) per `GM-20`. |
+| **GM-42** | Workspace Integration, Visual Equipment Nodes & Schema v3 | Preserve default cold-load `Form & Verdict` view (`<= 7` L1 control groups, `0` conditional fields, collapsed L2 drawer, `0` `table td` cells so `E2E-01..14` stay green) + add TopBar mode switcher (`Form & Verdict` \| `2.5D Layout Canvas`) + `"Open in 2.5D Canvas"` button in Tier 2 Network DAG tab; extend `GraphNode.kind` with `"PUMP_ROOM"` & `"CISTERN"` synced to Dashboard/PDF; bump `SchemaVersionSchema` to `1 \| 2 \| 3` with deterministic `v1 -> v2 -> v3` migration (`v2-to-v3.ts`). |
 
 ---
 
@@ -1185,3 +1191,52 @@ All 4 new Tier 2 specs run alongside `E2E-01..E2E-10` across Chromium Desktop, W
 | **`E2E-12`** | `e2e/12-tier2-standpipe-and-npsh.spec.ts` | Sets elevation to `18 m` (high-rise), confirms `WARN_STANDPIPE_NOT_INCLUDED_TIER1` appears, then enables NFPA 14 Combined Standpipe (`2` standpipes) and asserts `WARN_STANDPIPE_NOT_INCLUDED_TIER1` clears and Standpipe Demand verdict renders; switches to Suction/NPSH & Cistern sub-tab, verifies NFPA 22 $L \times W \times H$ cistern dimensions render, then enters excessive suction lift (`-6 m`) and asserts `WARN_NPSH_CAVITATION_RISK` / cavitation alert. |
 | **`E2E-13`** | `e2e/13-tier2-darcy-pv-ec-residential.spec.ts` | Enables Propylene Glycol antifreeze (`65 gal`) with Hazen-Williams $\to$ asserts `BLOCK_ANTIFREEZE_REQUIRES_DARCY`, switches to Darcy-Weisbach $\to$ asserts `BLOCK` clears and solver updates; toggles Velocity Pressure $P_v$ $\to$ verifies `Pn < Pt` in Output Layer 3; switches to Extended Coverage `20×20 ft` and Residential `4`-head mode and verifies remote head counts (`5` and `4`). |
 | **`E2E-14`** | `e2e/14-tier2-v1-migration-and-multimun.spec.ts` | Imports a legacy `schemaVersion: 1` `.afss.json` payload, asserts clean `v1 -> v2` migration and byte-consistent hydraulic output, exports `.afss.json` verifying `schemaVersion: 2`, and adds a weaker second municipal flow test verifying lower-envelope pressure governs. |
+
+
+---
+
+## 7. Tier 3 — 2.5D Interactive Top-View Layout Canvas Specification (`GM-37` .. `GM-42`)
+
+> [!IMPORTANT]
+> **Tier 3 Scope Boundary (`UNLOCK L0 BOOTSTRAP-T3 GM-15`)**: Tier 3 implements the interactive native React SVG 2.5D top-view layout canvas (`{x, y, z}` nodes), automatic 3D Euclidean length & elevation head synchronization with vertical riser/drop badges (`↑ +...` / `↓ -...`), Automatic Node-Angle Elbow/Tee & Diameter-Change Concentric/Eccentric Reducer Detector (`GM-40`), live on-canvas pipe labels / flow arrows / reducer callouts, Real-Time Spatial Red-Flag Engine (`SPATIAL_HEAD_TOO_CLOSE`, `SPATIAL_HEAD_SPACING_EXCEEDS_MAX`, `SPATIAL_WALL_CLEARANCE_TOO_CLOSE`, `SPATIAL_WALL_CLEARANCE_EXCEEDS_HALF_MAX`, `SPATIAL_HEAD_OUTSIDE_BOUNDARY`, `SPATIAL_COVERAGE_AREA_EXCEEDS_MAX`, `SPATIAL_CEILING_HEIGHT_EXCEEDS_CMDA`, `SPATIAL_CEILING_HEIGHT_EXCEEDS_QR`), Full NFPA 13 Sprinkler Recommender Matrix (`GM-41`), visual standpipe landing valve (`STANDPIPE_OUTLET`), pump room (`PUMP_ROOM`), and cistern (`CISTERN`) footprint nodes synced to Dashboard & PDF, and deterministic `v1 -> v2 -> v3` schema migrations. **Strictly excluded from Tier 3**: 3D WebGL/Three.js rendering, Tier 4 Hardy Cross gridded/looped solver, high-piled `> 12 ft` ESFR/CMSA hydraulic solver, BOQ / material take-off, cloud accounts, and permit-grade banner unlock (`positioningBanner` remains `"PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL"`).
+
+### 7.1 Tier 3 Spatial Physics & Recommender Equations (`L0-LOCKED`)
+
+1. **3D Segment Length & Vertical Riser/Drop Sync (`src/engine/spatialDetector.ts`, `GM-38`)**:
+   * For every edge $e = (u \to v)$:
+     $$L_{3\text{D}} = \sqrt{(x_v - x_u)^2 + (y_v - y_u)^2 + (z_v - z_u)^2}, \quad \Delta z = z_u - z_v$$
+   * When `edge.use3DGeometryLength === true`, the solver uses $L_{\text{straight}} = \max(0.01, L_{3\text{D}})$ dynamically. Elevation static head preserves Tier 1–2 behavior ($0.433 \cdot \Delta z$ in Hazen-Williams; $(\rho / 144.0) \cdot \Delta z$ in Darcy-Weisbach). Vertical transitions ($|\Delta z| \ge 0.1\text{ ft}$) populate `canvasEquipmentSummary.riserDropEdges[]` and render `↑` / `↓` badges on canvas.
+
+2. **Automatic Node-Angle & Diameter-Change Detector (`src/engine/spatialDetector.ts`, `GM-40`)**:
+   * Unit 3D direction vector along edge $u \to v$: $\hat{\mathbf{d}} = \frac{(x_v - x_u,\, y_v - y_u,\, z_v - z_u)}{L_{3\text{D}}}$.
+   * At each node $v$ with 1 incoming edge $e_{\text{in}}$ and 1 outgoing edge $e_{\text{out}}$, deflection angle $\theta = \arccos(\text{clamp}(\hat{\mathbf{d}}_{\text{in}} \cdot \hat{\mathbf{d}}_{\text{out}}, -1, 1)) \times \frac{180}{\pi}$:
+     * $\theta < 22.5^\circ$: straight run (no elbow).
+     * $22.5^\circ \le \theta \le 67.5^\circ$: `ELBOW_45` assigned to downstream edge $e_{\text{out}}$ when `e_out.autoDetectFittings === true`.
+     * $\theta > 67.5^\circ$: `ELBOW_90` assigned to downstream edge $e_{\text{out}}$ when `e_out.autoDetectFittings === true`.
+   * At each tree junction node $v$ with incoming edges $e_1, \dots, e_k$ ($k \ge 2$) and outgoing edge $e_{\text{out}}$:
+     * Each incoming edge whose deflection relative to $\hat{\mathbf{d}}_{\text{out}}$ is $< 45^\circ$ receives `TEE_THROUGH` on $e_{\text{out}}$ (capped to at most 1 collinear through run per junction, excess treated as `TEE_BRANCH`); each side inlet $\ge 45^\circ$ adds `TEE_BRANCH` to $e_{\text{out}}$.
+   * Whenever $D_{\text{nom}}(e_{\text{in}}) \ne D_{\text{nom}}(e_{\text{out}})$, emit a `ReducerCallout` (`fromNominalIn -> toNominalIn`): `"ECCENTRIC"` on horizontal air-trap/suction transitions (connecting `SUPPLY`/`PUMP_ROOM`/`CISTERN` or at $z = 0$ horizontal main entry), otherwise `"CONCENTRIC"`. Add `REDUCER` to $e_{\text{out}}$ when `e_out.autoDetectFittings === true`.
+
+3. **Real-Time Spatial Red-Flag Engine (`src/engine/spatialValidator.ts`)**:
+   * Checks active `SPRINKLER` nodes and optional `boundaries[]` polygons:
+     * **`SPATIAL_HEAD_TOO_CLOSE`**: Pairwise head-to-head distance $< 6.0\text{ ft}$ (NFPA 13 §10.2.5.4.1 / Cold Soldering rule).
+     * **`SPATIAL_HEAD_SPACING_EXCEEDS_MAX`**: Nearest connected/adjacent head distance $> S_{\max}$ ($15\text{ ft}$ LH/OH, $12\text{ ft}$ EH, $20\text{ ft}$ EC/Residential).
+     * **`SPATIAL_WALL_CLEARANCE_TOO_CLOSE`**: Minimum wall distance $< 4\text{ in}$ ($0.3333\text{ ft}$, NFPA 13 §10.2.5.2.1).
+     * **`SPATIAL_WALL_CLEARANCE_EXCEEDS_HALF_MAX`**: Wall distance $> S_{\max}/2$ (NFPA 13 §10.2.5.1).
+     * **`SPATIAL_HEAD_OUTSIDE_BOUNDARY`**: Sprinkler $(x, y)$ lies outside every defined `RoomPolygon` boundary.
+     * **`SPATIAL_COVERAGE_AREA_EXCEEDS_MAX`**: Estimated per-head protection area $A_s > A_{s,\max}$.
+     * **`SPATIAL_CEILING_HEIGHT_EXCEEDS_CMDA`** / **`SPATIAL_CEILING_HEIGHT_EXCEEDS_QR`**: Room polygon ceiling height $> 30\text{ ft}$ ($> 20\text{ ft}$ when QR active).
+   * Any non-empty `spatialViolations[]` triggers `WARN_SPATIAL_RED_FLAGS` (`severity: 'WARN'`), preserving KPI numbers while alerting the engineer on Canvas, Dashboard, and PDF.
+
+4. **Sprinkler Recommender Matrix (`src/engine/sprinklerRecommender.ts`, `GM-41`)**:
+   * Populates `sprinklerRecommendation` using NFPA 13 Table 7.2.4.1 ambient temperature ratings ($\le 100^\circ\text{F} \to 155^\circ\text{F}$ `ORDINARY`, $101\text{–}150^\circ\text{F} \to 200^\circ\text{F}$ `INTERMEDIATE`, $151\text{–}225^\circ\text{F} \to 286^\circ\text{F}$ `HIGH`, $> 225^\circ\text{F} \to 360^\circ\text{F}$ `EXTRA_HIGH`), ceiling orientation (`FINISHED_SUSPENDED -> PENDENT`, `EXPOSED_UNOBSTRUCTED` or `dry -> UPRIGHT`, `CORRIDOR_NARROW` on wet LH/OH1 `-> SIDEWALL`), and occupancy/height type + K-factor selection (`LH -> QUICK_RESPONSE K=5.6`, `OH1 -> STANDARD_SPRAY K=5.6`, `OH2 -> STANDARD_SPRAY K=8.0`, `EH1/EH2 -> STANDARD_SPRAY K=8.0/11.2`, `STORAGE_OVER_12FT` or ceiling $> 30\text{ ft} ->$ `CMSA`/`ESFR` with `tier4Advisory: true`).
+
+### 7.2 Tier 3 Golden & Playwright E2E Gates (`GLD-17` .. `GLD-22`, `E2E-15` .. `E2E-18`)
+
+* **`GLD-17`**: 3D Euclidean length $\sqrt{12^2+9^2+20^2} = 25\text{ ft}$ + vertical riser/drop static heads (`Hazen-Williams` & `Darcy`) + `riserDropEdges[]`.
+* **`GLD-18`**: Node-angle $90^\circ$ elbow, $45^\circ$ elbow, straight run $< 22.5^\circ$, and `TEE_THROUGH` / `TEE_BRANCH` detector impact on `EXACT_TABLE` hydraulics.
+* **`GLD-19`**: Concentric & Eccentric diameter-step reducer detection (`2" -> 1-1/2"`).
+* **`GLD-20`**: Real-Time Spatial Red-Flag Engine violations (spacing `< 6 ft` / `> S_max`, wall `< 4 in` / `> S_max/2`, outside boundary, ceiling `> 30 ft` / `> 20 ft`) & zero-violation clean grid.
+* **`GLD-21`**: Full Sprinkler Recommender Matrix across hazard, ambient temperature (`95/135/190/260°F`), ceiling construction (`Suspended/Exposed/Corridor`), `Dry`, and `Storage > 12 ft` (`ESFR`/`CMSA` advisory while `solve()` stays `BLOCK`).
+* **`GLD-22`**: Visual `STANDPIPE_OUTLET`, `PUMP_ROOM`, and `CISTERN` equipment nodes synced into `canvasEquipmentSummary` alongside live hydraulics.
+* **`E2E-15`..`E2E-18`**: Interactive SVG 2.5D canvas & 3D `z` elevation badges (`E2E-15`), live auto-detected fittings & reducer callouts (`E2E-16`), real-time red-flag spacing/wall alerts (`E2E-17`), and Sprinkler Recommender + visual equipment nodes + PDF export + `@axe-core/playwright` (`E2E-18`) across Chromium Desktop, WebKit Mobile (`iPhone 13`), and Firefox Desktop.

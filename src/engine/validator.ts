@@ -11,6 +11,7 @@ import { computeRemoteAreaGeometry } from "./geometry";
 import { isLegacyTier1PartialGraph, validateTreeDagTopology } from "./graphSolver";
 import type { RemoteAreaGeometryLike, TreeHydraulicsResult } from "./hydraulics";
 import type { NpshEvaluationResult } from "./npshAndTank";
+import type { SpatialViolationItem } from "./spatialValidator";
 
 // ============================================================================
 // NFPA 13 (2022) Spacing & Duration Bounds for Validation
@@ -363,6 +364,7 @@ export interface PostSolveValidationContext {
   hydraulicSteps?: HydraulicStepRow[];
   pipeSchedule?: PipeScheduleRow[];
   npshEvaluation?: NpshEvaluationResult;
+  spatialViolations?: SpatialViolationItem[];
 }
 
 /**
@@ -392,6 +394,7 @@ export function validatePostSolve(
   let hydraulicSteps: HydraulicStepRow[] = [];
   let remoteArea: RemoteAreaGeometryLike | undefined;
   let npshEvaluation: NpshEvaluationResult | undefined;
+  let spatialViolations: SpatialViolationItem[] = [];
 
   if ("schemaVersion" in arg1 && "hazardClass" in arg1) {
     input = arg1;
@@ -417,6 +420,7 @@ export function validatePostSolve(
     equipment = arg1.equipment ?? arg1.equipmentResult?.equipment;
     hydraulicSteps = arg1.hydraulicSteps ?? arg1.hydraulics?.hydraulicSteps ?? [];
     npshEvaluation = arg1.npshEvaluation ?? arg1.equipmentResult?.npshEvaluation;
+    spatialViolations = arg1.spatialViolations ?? [];
   }
 
   const flags: GuardrailFlag[] = [];
@@ -682,6 +686,20 @@ export function validatePostSolve(
       citation: "NFPA 13 (2022) Chapter 19 & Chapter 28 (Audit Traceability GM-20)",
       remediation:
         "Document engineering justification for all overridden parameters in the PME submittal notes, or reset fields to Auto.",
+    });
+  }
+
+  // 12. Real-Time Spatial Red-Flag Violations (Tier 3 GM-37..GM-42)
+  if (spatialViolations.length > 0) {
+    const uniqueCodes = Array.from(new Set(spatialViolations.map((v) => v.ruleCode)));
+    flags.push({
+      code: "WARN_SPATIAL_RED_FLAGS",
+      severity: "WARN",
+      title: `2.5D Spatial Layout Red Flag(s) Detected (${spatialViolations.length})`,
+      message: `${spatialViolations.length} spatial code violation(s) detected on the 2.5D layout (${uniqueCodes.join(", ")}). See Spatial Red-Flag panel for per-element remediation.`,
+      citation: "NFPA 13 (2022) §10.2.5 (Spacing, Wall Clearance, Boundary & Ceiling Height)",
+      remediation:
+        "Reposition flagged sprinkler nodes or adjust room zone boundaries / ceiling height until zero spatial red flags remain.",
     });
   }
 

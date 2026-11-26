@@ -1265,6 +1265,44 @@ button[data-testid="btn-reset-suction"]:disabled,
   }
 }
 
+/* Tier 3: 2.5D Interactive Top-View Layout Canvas & Responsive Rules */
+[data-testid="canvas-25d-workspace"] {
+  min-width: 0;
+}
+
+[data-testid="canvas-toolbar"] {
+  min-width: 0;
+}
+
+[data-testid="canvas-25d-svg"] {
+  touch-action: none;
+  user-select: none;
+}
+
+svg [data-testid^="canvas-node-"]:focus-visible circle,
+svg [data-testid^="canvas-node-"]:focus-visible rect,
+svg [data-testid^="canvas-edge-"]:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 2px;
+  stroke: #0284c7;
+  stroke-width: 2.5;
+}
+
+@media (max-width: 899px) {
+  [data-testid="canvas-25d-workspace"] {
+    padding: 8px;
+  }
+
+  [data-testid="canvas-25d-svg"] {
+    height: 400px !important;
+    min-height: 360px !important;
+  }
+
+  [data-testid="canvas-toolbar"] {
+    gap: 6px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .transition-colors {
     transition: none;

@@ -332,5 +332,27 @@
     "standardPressureRatingPsi": 175.0,
     "highPressureRatingPsi": 250.0,
     "antifreezeMaxHazenWilliamsGal": 40.0
+  },
+  "temperatureRatings": {
+    "clause": "Table 7.2.4.1",
+    "bands": [
+      { "maxAmbientTempF": 100, "ratingF": 155, "temperatureClass": "ORDINARY", "bulbColor": "Red/Orange" },
+      {
+        "maxAmbientTempF": 150,
+        "ratingF": 200,
+        "temperatureClass": "INTERMEDIATE",
+        "bulbColor": "Yellow/Green"
+      },
+      { "maxAmbientTempF": 225, "ratingF": 286, "temperatureClass": "HIGH", "bulbColor": "Blue" },
+      { "maxAmbientTempF": 300, "ratingF": 360, "temperatureClass": "EXTRA_HIGH", "bulbColor": "Mauve" }
+    ]
+  },
+  "spatialRules": {
+    "clause": "§10.2.5.1, §10.2.5.2.1 & §10.2.5.4.1",
+    "minHeadSpacingFt": 6.0,
+    "minWallClearanceFt": 0.3333333333333333,
+    "maxWallClearanceRatio": 0.5,
+    "cmdaCeilingMaxFt": 30.0,
+    "qrCeilingMaxFt": 20.0
   }
 }

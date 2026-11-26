@@ -1,3 +1,4 @@
+import { recommendSprinkler } from "../engine/index";
 import {
   formatValueForDisplay,
   ftToM,
@@ -583,6 +584,112 @@ function buildReportLines(input: ProjectInput, result: AFSSResult, unitSystem: U
           indent: 8,
         });
       }
+    }
+
+    // Tier 2->3 payload-dependent sections end here
+  }
+
+  // Tier 3 Report Sections (GM-37 .. GM-42)
+  const sprinklerRecommendation = result.payload?.sprinklerRecommendation ?? recommendSprinkler(input);
+  addSectionTitle("6E. SPRINKLER RECOMMENDER MATRIX (NFPA 13 TABLE 7.2.4.1)");
+  const tempC = Math.round(((sprinklerRecommendation.temperatureRatingF - 32) * 5) / 9);
+  push(
+    `Recommended: ${sprinklerRecommendation.recommendedType} | K-${sprinklerRecommendation.recommendedKFactor} | Temp Rating: ${sprinklerRecommendation.temperatureRatingF}°F / ${tempC}°C (${sprinklerRecommendation.temperatureClass ?? "ORDINARY"}) | Orientation: ${sprinklerRecommendation.orientation}${sprinklerRecommendation.tier4Advisory ? " | [Tier 4 Advisory]" : ""}`,
+    { font: "F2", fontSize: 8.2, lineHeight: 12 },
+  );
+  if (sprinklerRecommendation.rationale) {
+    push(`Rationale: ${sprinklerRecommendation.rationale}`, {
+      fontSize: 7.9,
+      lineHeight: 11.5,
+    });
+  }
+
+  const spatialViolations = result.payload?.spatialViolations;
+  const reducerCallouts = result.payload?.reducerCallouts;
+  const autoDetectedFittings = result.payload?.autoDetectedFittings;
+  const canvasEquipmentSummary = result.payload?.canvasEquipmentSummary;
+
+  const hasTier3LayoutData =
+    input.network.kind === "graph" ||
+    (reducerCallouts !== undefined && reducerCallouts.length > 0) ||
+    (autoDetectedFittings !== undefined && autoDetectedFittings.length > 0) ||
+    canvasEquipmentSummary !== undefined;
+
+  if (hasTier3LayoutData) {
+    addSectionTitle("6F. 2.5D SPATIAL LAYOUT, VERTICAL RISERS/DROPS, REDUCERS & EQUIPMENT NODES");
+    if (input.network.kind === "graph") {
+      push(
+        `Graph Topology: ${input.network.nodes.length} nodes | ${input.network.edges.length} edges | Room Boundaries: ${input.network.boundaries?.length ?? 0}`,
+        { font: "F2", fontSize: 8.1, lineHeight: 11.5 },
+      );
+    }
+
+    if (canvasEquipmentSummary) {
+      push(
+        `Standpipe Outlets: ${canvasEquipmentSummary.standpipeOutletIds.join(", ") || "None"} | Pump Room Nodes: ${canvasEquipmentSummary.pumpRoomNodeIds.join(", ") || "None"} | Cistern Nodes: ${canvasEquipmentSummary.cisternNodeIds.join(", ") || "None"}`,
+        { font: "F2", fontSize: 8.0, lineHeight: 11.5 },
+      );
+      push(`3D Riser/Drop Segments: ${canvasEquipmentSummary.riserDropEdges.length}`, {
+        fontSize: 8.0,
+        lineHeight: 11.5,
+      });
+      for (const rd of canvasEquipmentSummary.riserDropEdges) {
+        pushRawLine(
+          `  ${rd.edgeId}: ${rd.fromNodeId} -> ${rd.toNodeId} | dZ=${formatDualLength(rd.deltaZFt, unitSystem)} | L3D=${formatDualLength(rd.length3DFt, unitSystem)}`,
+          { fontSize: 7.0, lineHeight: 11 },
+        );
+      }
+    }
+
+    if (reducerCallouts && reducerCallouts.length > 0) {
+      push(`Detected Reducers (${reducerCallouts.length}):`, {
+        font: "F2",
+        fontSize: 8.0,
+        lineHeight: 11.5,
+      });
+      for (const rc of reducerCallouts) {
+        pushRawLine(`  ${rc.nodeId} (${rc.fromEdgeId} -> ${rc.toEdgeId}): ${rc.label} [${rc.kind}]`, {
+          fontSize: 7.0,
+          lineHeight: 11,
+        });
+      }
+    }
+
+    if (autoDetectedFittings && autoDetectedFittings.length > 0) {
+      const nonEmpty = autoDetectedFittings.filter((d) => d.fittings.length > 0);
+      if (nonEmpty.length > 0) {
+        push(`Auto-Detected Node Fittings (${nonEmpty.length} edge(s)):`, {
+          font: "F2",
+          fontSize: 8.0,
+          lineHeight: 11.5,
+        });
+        for (const det of nonEmpty) {
+          const fitSummary = det.fittings.map((f) => `${f.type} x${f.count}`).join(", ");
+          const angleStr = det.angleDeg !== undefined ? ` @ ${det.angleDeg.toFixed(1)} deg` : "";
+          pushRawLine(`  ${det.edgeId}${angleStr}: ${fitSummary}`, {
+            fontSize: 7.0,
+            lineHeight: 11,
+          });
+        }
+      }
+    }
+  }
+
+  if (spatialViolations && spatialViolations.length > 0) {
+    addSectionTitle("6G. REAL-TIME SPATIAL RED-FLAG AUDIT");
+    push(`Spatial Red Flags: ${spatialViolations.length} violation(s) flagged.`, {
+      font: "F2",
+      fontSize: 8.2,
+      lineHeight: 12,
+      colorRgb: [0.72, 0.35, 0.02],
+    });
+    for (const v of spatialViolations) {
+      push(`[${v.ruleCode}] ${v.elementId}: ${v.message}${v.citation ? ` (${v.citation})` : ""}`, {
+        fontSize: 7.8,
+        lineHeight: 11,
+        indent: 8,
+        colorRgb: [0.72, 0.35, 0.02],
+      });
     }
   }
 

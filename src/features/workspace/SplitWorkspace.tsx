@@ -1,6 +1,9 @@
 import { AlertTriangle, CheckCircle2, Info, ShieldAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAFSSStore } from "../../store/useAFSSStore";
+import { CanvasInspector } from "../canvas/CanvasInspector";
+import { CanvasToolbar } from "../canvas/CanvasToolbar";
+import { LayoutCanvas25D } from "../canvas/LayoutCanvas25D";
 import { EngineeringDefaultsDrawerL2 } from "../inputs/EngineeringDefaultsDrawerL2";
 import { PrimaryInputsL1 } from "../inputs/PrimaryInputsL1";
 import { EngineeringProofTabsL3 } from "../outputs/EngineeringProofTabsL3";
@@ -34,6 +37,7 @@ export function SplitWorkspace() {
   const missingFields = useAFSSStore((s) => s.missingFields);
   const lastResult = useAFSSStore((s) => s.lastResult);
   const displayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
+  const workspaceMode = useAFSSStore((s) => s.workspaceMode);
 
   useEffect(() => {
     const handleResize = () => {
@@ -42,6 +46,36 @@ export function SplitWorkspace() {
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
   }, []);
+
+  if (workspaceMode === "CANVAS_25D") {
+    return (
+      <div
+        data-testid="canvas-25d-workspace"
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "12px",
+          maxWidth: "1600px",
+          margin: "0 auto",
+          padding: isMobile ? "12px" : "16px",
+        }}
+      >
+        <GuardrailBanner />
+        <CanvasToolbar />
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1fr) 340px",
+            alignItems: "start",
+            gap: "14px",
+          }}
+        >
+          <LayoutCanvas25D />
+          <CanvasInspector />
+        </div>
+      </div>
+    );
+  }
 
   const renderMobileStickySummaryBar = () => {
     if (inputReadiness === "AWAITING_REQUIRED_INPUT") {
@@ -300,7 +334,7 @@ export function SplitWorkspace() {
                 fontWeight: 700,
                 border: "none",
                 cursor: "pointer",
-                backgroundColor: activeMobileTab === "INPUTS" ? "#0284c7" : "#0f172a",
+                backgroundColor: activeMobileTab === "INPUTS" ? "#0369a1" : "#0f172a",
                 color: "#ffffff",
               }}
             >
@@ -317,7 +351,7 @@ export function SplitWorkspace() {
                 fontWeight: 700,
                 border: "none",
                 cursor: "pointer",
-                backgroundColor: activeMobileTab === "VERDICT" ? "#0284c7" : "#0f172a",
+                backgroundColor: activeMobileTab === "VERDICT" ? "#0369a1" : "#0f172a",
                 color: "#ffffff",
               }}
             >

@@ -551,7 +551,7 @@ export function sizeEquipmentAndCurves(
   const suctionNominalForCistern: Nfpa20NominalPipeSize =
     input.suction?.suctionNominalIn ?? recommendedSuctionNominalIn;
   const cisternDimensions: CisternDimensionsResult | undefined =
-    tankEffectiveVolumeGal > 0 && (input.suction !== undefined || input.schemaVersion === 2)
+    tankEffectiveVolumeGal > 0 && (input.suction !== undefined || input.schemaVersion >= 2)
       ? computeNfpa22CisternDimensions({
           effectiveVolumeGal: tankEffectiveVolumeGal,
           suctionNominalIn: suctionNominalForCistern,

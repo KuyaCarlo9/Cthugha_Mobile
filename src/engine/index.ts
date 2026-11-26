@@ -50,6 +50,8 @@ import {
   type GraphTreeHydraulicsResult,
   type TreeDagValidationResult,
 } from "./graphSolver";
+
+export const ENGINE_VERSION = "3.0.0";
 import {
   darcyWeisbachLossPsi,
   elevationLossPsi,
@@ -90,6 +92,21 @@ import {
   type EvaluatePumpSuctionNpshParams,
   type NpshEvaluationResult,
 } from "./npshAndTank";
+import {
+  compute3DSegmentLengthFt,
+  computeDeflectionAngleDeg,
+  detectGraphFittingsAndReducers,
+  type SpatialDetectionResult,
+  type Vector3D,
+} from "./spatialDetector";
+import {
+  isPointInPolygon,
+  minDistanceToPolygonWallsFt,
+  pointToSegmentDistanceFt,
+  type SpatialViolationItem,
+  validateSpatialLayout,
+} from "./spatialValidator";
+import { recommendSprinkler, type SprinklerRecommendationResult } from "./sprinklerRecommender";
 import {
   computeCombinedStandpipeDemand,
   type CombinedStandpipeDemandResult,
@@ -140,8 +157,6 @@ import {
   lookupValveLossPsi,
   type RiserValveEvaluationResult,
 } from "./valves";
-
-export const ENGINE_VERSION = "2.0.0";
 
 // ============================================================================
 // Pure Deterministic 64-bit Hex Hash (No Node crypto dependency)
@@ -565,6 +580,14 @@ function buildCitationsUsed(
   }
 
   citations.push({
+    standard: nfpa13Data.edition,
+    clause: "Table 7.2.4.1 & §10.2.5",
+    description:
+      "Sprinkler temperature rating classifications (155°F–360°F), head spacing (>= 6 ft, <= S_max), and wall clearance (4 in. to S/2).",
+    verified: nfpa13Data.verified,
+  });
+
+  citations.push({
     standard: ra9514Data.edition,
     clause: "Rule 10 Division 6 (§10.2.6.6 & §10.2.6.7)",
     description:
@@ -619,6 +642,13 @@ export function solve(rawInput: ProjectInput): AFSSResult {
   // Stage 3: Node-to-Node Hydraulic Walk (Idealized Tree, Legacy Partial Graph, General Tree DAG, or Auto-Sizer)
   const hydraulics = solveTreeHydraulics(input, geom, network);
 
+  // Stage 3b: Tier 3 Real-Time Spatial Red-Flag Audit & Sprinkler Recommender Matrix
+  const spatialViolations =
+    input.network.kind === "graph"
+      ? validateSpatialLayout(input, input.network.nodes, input.network.edges, input.network.boundaries)
+      : undefined;
+  const sprinklerRecommendation = recommendSprinkler(input);
+
   // Stage 4: System Demand, Multi-Test Municipal, Combined Standpipe, Equipment, NPSH & Cistern Sizing
   const equipAndCurves = sizeEquipmentAndCurves(input, hydraulics);
 
@@ -633,6 +663,7 @@ export function solve(rawInput: ProjectInput): AFSSResult {
     hydraulicSteps: hydraulics.hydraulicSteps,
     pipeSchedule: equipAndCurves.pipeSchedule,
     npshEvaluation: equipAndCurves.npshEvaluation,
+    spatialViolations,
   });
 
   const allFlags = [...preFlags, ...postFlags];
@@ -693,6 +724,15 @@ export function solve(rawInput: ProjectInput): AFSSResult {
               : {}),
             ...(hydraulics.valveLosses ? { valveLosses: hydraulics.valveLosses } : {}),
             ...(hydraulics.autoSizerSummary ? { autoSizerSummary: hydraulics.autoSizerSummary } : {}),
+            sprinklerRecommendation,
+            ...(spatialViolations !== undefined ? { spatialViolations } : {}),
+            ...(hydraulics.reducerCallouts ? { reducerCallouts: hydraulics.reducerCallouts } : {}),
+            ...(hydraulics.autoDetectedFittings
+              ? { autoDetectedFittings: hydraulics.autoDetectedFittings }
+              : {}),
+            ...(hydraulics.canvasEquipmentSummary
+              ? { canvasEquipmentSummary: hydraulics.canvasEquipmentSummary }
+              : {}),
           },
   };
 
@@ -819,4 +859,19 @@ export {
   validatePreSolve,
   validatePostSolve,
   type PostSolveValidationContext,
+  // spatialDetector.ts
+  compute3DSegmentLengthFt,
+  computeDeflectionAngleDeg,
+  detectGraphFittingsAndReducers,
+  type Vector3D,
+  type SpatialDetectionResult,
+  // spatialValidator.ts
+  pointToSegmentDistanceFt,
+  minDistanceToPolygonWallsFt,
+  isPointInPolygon,
+  validateSpatialLayout,
+  type SpatialViolationItem,
+  // sprinklerRecommender.ts
+  recommendSprinkler,
+  type SprinklerRecommendationResult,
 };

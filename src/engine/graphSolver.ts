@@ -2,6 +2,8 @@ import fluidsCatalog from "../data/catalogs/fluids.json";
 import pipesCatalog from "../data/catalogs/pipes.json";
 import nfpa13Data from "../data/standards/nfpa13-2022.json";
 import type {
+  CanvasEquipmentSummary,
+  DetectedEdgeFittings,
   FittingCount,
   GraphEdge,
   GraphNode,
@@ -10,6 +12,7 @@ import type {
   NominalPipeSize,
   PipeMaterialId,
   ProjectInput,
+  ReducerCallout,
   ValveLossBreakdownItem,
 } from "../schema/afss.schema";
 import {
@@ -24,6 +27,7 @@ import {
   type TreeHydraulicsResult,
 } from "./hydraulics";
 import { materializeNetwork } from "./network";
+import { compute3DSegmentLengthFt, detectGraphFittingsAndReducers } from "./spatialDetector";
 import { createValveLossItem, evaluateRiserValves, getValveLabel, lookupValveLossPsi } from "./valves";
 
 const NOMINAL_SIZE_ORDER = pipesCatalog.nominalSizeOrder as NominalPipeSize[];
@@ -57,6 +61,9 @@ export interface GraphTreeHydraulicsResult extends TreeHydraulicsResult {
     items: ValveLossBreakdownItem[];
   };
   edgeVelocities: Record<string, number>;
+  reducerCallouts?: ReducerCallout[];
+  autoDetectedFittings?: DetectedEdgeFittings[];
+  canvasEquipmentSummary?: CanvasEquipmentSummary;
 }
 
 // ============================================================================
@@ -308,9 +315,26 @@ export function validateTreeDagTopology(nodes: GraphNode[], edges: GraphEdge[]):
     inEdges.get(edge.toNodeId)!.push(edge);
   }
 
-  // Every node must have out-degree <= 1 (out-degree > 1 indicates a looped/gridded branch)
+  // Exclude standalone visual equipment footprints (PUMP_ROOM, CISTERN, or unpiped STANDPIPE_OUTLET
+  // when a piped hydraulic tree already exists) so placing canvas equipment markers never breaks DAG checks.
+  const connectedDischargeCount = nodes.filter(
+    (n) => (inEdges.get(n.id)!.length > 0 || outEdges.get(n.id)!.length > 0) && isDischargeNodeKind(n.kind),
+  ).length;
+  const hydraulicNodes = nodes.filter((n) => {
+    const isIsolated = inEdges.get(n.id)!.length === 0 && outEdges.get(n.id)!.length === 0;
+    if (!isIsolated) return true;
+    if (n.kind === "PUMP_ROOM" || n.kind === "CISTERN") return false;
+    if (n.kind === "STANDPIPE_OUTLET" && connectedDischargeCount >= 1) return false;
+    return true;
+  });
+
+  if (hydraulicNodes.length < 2) {
+    return { ok: false, reason: "Tree graph must contain at least 2 connected hydraulic nodes." };
+  }
+
+  // Every hydraulic node must have out-degree <= 1 (out-degree > 1 indicates a looped/gridded branch)
   const roots: GraphNode[] = [];
-  for (const node of nodes) {
+  for (const node of hydraulicNodes) {
     const outDeg = outEdges.get(node.id)!.length;
     if (outDeg > 1) {
       return {
@@ -346,7 +370,7 @@ export function validateTreeDagTopology(nodes: GraphNode[], edges: GraphEdge[]):
   // Verify acyclicity via Kahn's topological pass
   const inDegree = new Map<string, number>();
   const kahnQueue: string[] = [];
-  for (const node of nodes) {
+  for (const node of hydraulicNodes) {
     const deg = inEdges.get(node.id)!.length;
     inDegree.set(node.id, deg);
     if (deg === 0) {
@@ -368,14 +392,14 @@ export function validateTreeDagTopology(nodes: GraphNode[], edges: GraphEdge[]):
     }
   }
 
-  if (processedCount !== nodes.length) {
+  if (processedCount !== hydraulicNodes.length) {
     return {
       ok: false,
       reason: "Graph contains a directed cycle and is not a valid tree DAG.",
     };
   }
 
-  // Verify every node reaches the unique root via reverse DFS along incoming edges
+  // Verify every hydraulic node reaches the unique root via reverse DFS along incoming edges
   const visited = new Set<string>([rootNode.id]);
   const stack: string[] = [rootNode.id];
   while (stack.length > 0) {
@@ -388,8 +412,8 @@ export function validateTreeDagTopology(nodes: GraphNode[], edges: GraphEdge[]):
     }
   }
 
-  if (visited.size !== nodes.length) {
-    const unreachable = nodes
+  if (visited.size !== hydraulicNodes.length) {
+    const unreachable = hydraulicNodes
       .filter((n) => !visited.has(n.id))
       .map((n) => n.id)
       .join(", ");
@@ -400,7 +424,9 @@ export function validateTreeDagTopology(nodes: GraphNode[], edges: GraphEdge[]):
   }
 
   // Require at least 1 active discharge leaf (SPRINKLER, STANDPIPE_OUTLET, or HYDRANT)
-  const hasDischargeLeaf = nodes.some((n) => inEdges.get(n.id)!.length === 0 && isDischargeNodeKind(n.kind));
+  const hasDischargeLeaf = hydraulicNodes.some(
+    (n) => inEdges.get(n.id)!.length === 0 && isDischargeNodeKind(n.kind),
+  );
   if (!hasDischargeLeaf) {
     return {
       ok: false,
@@ -722,10 +748,13 @@ export function solveGeneralTreeDag(
 ): GraphTreeHydraulicsResult {
   let nodes: GraphNode[];
   let edges: GraphEdge[];
+  let spatialDetection: ReturnType<typeof detectGraphFittingsAndReducers> | undefined;
 
   if (input.network.kind === "graph") {
     nodes = input.network.nodes;
-    edges = overrideEdges ?? input.network.edges;
+    const rawEdges = overrideEdges ?? input.network.edges;
+    spatialDetection = detectGraphFittingsAndReducers(nodes, rawEdges);
+    edges = spatialDetection.effectiveEdges;
   } else {
     const materialized = resolveMaterializedIdealizedGraph(input, geom);
     nodes = materialized.nodes;
@@ -737,12 +766,20 @@ export function solveGeneralTreeDag(
     throw new Error(`Invalid Tree DAG topology: ${topo.reason}`);
   }
 
+  // Exclude unpiped standalone visual equipment markers so they do not pollute node maps
+  const activeEdgeNodes = new Set<string>();
+  for (const e of edges) {
+    activeEdgeNodes.add(e.fromNodeId);
+    activeEdgeNodes.add(e.toNodeId);
+  }
+  const activeNodes = nodes.filter((n) => activeEdgeNodes.has(n.id));
+
   const rootNodeId = topo.rootNodeId;
-  const nodeById = new Map<string, GraphNode>(nodes.map((n) => [n.id, n]));
+  const nodeById = new Map<string, GraphNode>(activeNodes.map((n) => [n.id, n]));
   const inEdgesByNode = new Map<string, Array<{ edge: GraphEdge; index: number }>>();
   const outEdgeByNode = new Map<string, GraphEdge>();
 
-  for (const node of nodes) {
+  for (const node of activeNodes) {
     inEdgesByNode.set(node.id, []);
   }
   edges.forEach((edge, index) => {
@@ -1307,5 +1344,12 @@ export function solveGeneralTreeDag(
     },
     valveLosses,
     edgeVelocities,
+    ...(spatialDetection
+      ? {
+          reducerCallouts: spatialDetection.reducerCallouts,
+          autoDetectedFittings: spatialDetection.detectedFittings,
+          canvasEquipmentSummary: spatialDetection.canvasEquipmentSummary,
+        }
+      : {}),
   };
 }

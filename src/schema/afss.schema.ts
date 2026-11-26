@@ -1,7 +1,14 @@
 import { z } from "zod";
 
-export const SchemaVersionSchema = z.union([z.literal(1), z.literal(2)]);
+export const SchemaVersionSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]);
 export type SchemaVersion = z.infer<typeof SchemaVersionSchema>;
+
+export const CeilingConstructionSchema = z.enum([
+  "FINISHED_SUSPENDED",
+  "EXPOSED_UNOBSTRUCTED",
+  "CORRIDOR_NARROW",
+]);
+export type CeilingConstruction = z.infer<typeof CeilingConstructionSchema>;
 
 export const HazardClassSchema = z.enum([
   "LH",
@@ -100,10 +107,21 @@ export const FittingCountSchema = z.object({
 });
 export type FittingCount = z.infer<typeof FittingCountSchema>;
 
-// Tier 2 / Tier 3 Graph Node, Edge & Boundary Schemas (GM-25, GM-30, GM-33)
+// Tier 2 / Tier 3 Graph Node, Edge & Boundary Schemas (GM-25, GM-30, GM-33, GM-42)
 export const GraphNodeSchema = z.object({
   id: z.string().min(1),
-  kind: z.enum(["SPRINKLER", "JUNCTION", "RISER_TOP", "RISER_BASE", "SUPPLY", "STANDPIPE_OUTLET", "HYDRANT"]),
+  kind: z.enum([
+    "SPRINKLER",
+    "JUNCTION",
+    "RISER_TOP",
+    "RISER_BASE",
+    "SUPPLY",
+    "STANDPIPE_OUTLET",
+    "HYDRANT",
+    "PUMP_ROOM",
+    "CISTERN",
+  ]),
+  label: z.string().optional(),
   xFt: z.number().finite(),
   yFt: z.number().finite(),
   zFt: z.number().finite(),
@@ -124,6 +142,7 @@ export const GraphEdgeSchema = z.object({
   materialId: PipeMaterialIdSchema,
   isSizeLocked: z.boolean().default(false),
   autoDetectFittings: z.boolean().default(false),
+  use3DGeometryLength: z.boolean().optional(),
   fittings: z.array(FittingCountSchema).default([]),
   valveCurveId: z.string().optional(),
   customValveLossPsi: z.number().nonnegative().max(100).optional(),
@@ -244,6 +263,8 @@ export const ProjectInputSchema = z.object({
   isQuickResponse: z.boolean().default(false),
   isSlopedCeilingOver2In12: z.boolean().default(false),
   ceilingHeightFt: z.number().positive().max(200).optional(), // Required when isQuickResponse=true
+  maxAmbientCeilingTempF: z.number().min(32).max(400).optional(), // Tier 3 Recommender Matrix (GM-41)
+  ceilingConstruction: CeilingConstructionSchema.optional(), // Tier 3 Recommender Matrix (GM-41)
   network: NetworkSpecSchema,
   supply: WaterSupplySpecSchema,
   // Input Level 2 & 3 Overrides & Heuristics
@@ -392,6 +413,40 @@ export const AutoSizerResizedEdgeSchema = z.object({
   velocityFtPerSec: z.number().nonnegative(),
 });
 export type AutoSizerResizedEdge = z.infer<typeof AutoSizerResizedEdgeSchema>;
+
+export const ReducerCalloutSchema = z.object({
+  nodeId: z.string(),
+  fromEdgeId: z.string(),
+  toEdgeId: z.string(),
+  fromNominalIn: NominalPipeSizeSchema,
+  toNominalIn: NominalPipeSizeSchema,
+  kind: z.enum(["CONCENTRIC", "ECCENTRIC"]),
+  label: z.string(),
+});
+export type ReducerCallout = z.infer<typeof ReducerCalloutSchema>;
+
+export const DetectedEdgeFittingsSchema = z.object({
+  edgeId: z.string(),
+  fittings: z.array(FittingCountSchema),
+  angleDeg: z.number().nonnegative().optional(),
+});
+export type DetectedEdgeFittings = z.infer<typeof DetectedEdgeFittingsSchema>;
+
+export const CanvasEquipmentSummarySchema = z.object({
+  standpipeOutletIds: z.array(z.string()),
+  pumpRoomNodeIds: z.array(z.string()),
+  cisternNodeIds: z.array(z.string()),
+  riserDropEdges: z.array(
+    z.object({
+      edgeId: z.string(),
+      fromNodeId: z.string(),
+      toNodeId: z.string(),
+      deltaZFt: z.number(),
+      length3DFt: z.number(),
+    }),
+  ),
+});
+export type CanvasEquipmentSummary = z.infer<typeof CanvasEquipmentSummarySchema>;
 
 export const AFSSResultSchema = z.object({
   schemaVersion: SchemaVersionSchema,
@@ -545,7 +600,10 @@ export const AFSSResultSchema = z.object({
           recommendedType: z.enum(["STANDARD_SPRAY", "QUICK_RESPONSE", "EXTENDED_COVERAGE", "CMSA", "ESFR"]),
           recommendedKFactor: KFactorSchema,
           temperatureRatingF: z.number(),
+          temperatureClass: z.enum(["ORDINARY", "INTERMEDIATE", "HIGH", "EXTRA_HIGH"]).optional(),
           orientation: z.enum(["PENDENT", "UPRIGHT", "SIDEWALL"]),
+          rationale: z.string().optional(),
+          tier4Advisory: z.boolean().optional(),
         })
         .optional(),
       spatialViolations: z
@@ -554,9 +612,16 @@ export const AFSSResultSchema = z.object({
             elementId: z.string(),
             ruleCode: z.string(),
             message: z.string(),
+            severity: z.enum(["WARN", "ERROR"]).optional(),
+            citation: z.string().optional(),
+            actualValueFt: z.number().optional(),
+            limitValueFt: z.number().optional(),
           }),
         )
         .optional(),
+      reducerCallouts: z.array(ReducerCalloutSchema).optional(),
+      autoDetectedFittings: z.array(DetectedEdgeFittingsSchema).optional(),
+      canvasEquipmentSummary: CanvasEquipmentSummarySchema.optional(),
     })
     .nullable(),
 });

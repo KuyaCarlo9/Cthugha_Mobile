@@ -3,9 +3,15 @@ import fluidsCatalog from "../data/catalogs/fluids.json";
 import pipesCatalog from "../data/catalogs/pipes.json";
 import nfpa13Data from "../data/standards/nfpa13-2022.json";
 import ra9514Data from "../data/standards/ra9514-rirr-2019.json";
-import { computeRemoteAreaGeometry, materializeNetwork, solve } from "../engine/index";
+import {
+  compute3DSegmentLengthFt,
+  computeRemoteAreaGeometry,
+  materializeNetwork,
+  solve,
+} from "../engine/index";
 import {
   type AFSSResult,
+  type CeilingConstruction,
   type DurationMinutes,
   type FittingCount,
   type FlowTestPoint,
@@ -13,6 +19,7 @@ import {
   type FluidPresetId,
   type FluidSpec,
   type GraphEdge,
+  type GraphNode,
   type HazardClass,
   type InsideHoseGpm,
   type KFactor,
@@ -20,6 +27,7 @@ import {
   type PipeMaterialId,
   type ProjectInput,
   ProjectInputSchema,
+  type RoomPolygon,
   type SprinklerCurveMode,
   type StandpipeSpec,
   type SuctionAndTankSpec,
@@ -34,6 +42,25 @@ export type DisplayUnitSystem = "SI" | "US";
 export type InputReadiness = "READY" | "AWAITING_REQUIRED_INPUT";
 export type MobileTab = "INPUTS" | "VERDICT";
 export type Tier2Tab = "NETWORK" | "STANDPIPE" | "SUCTION" | "FLUID" | "CURVES";
+export type WorkspaceMode = "FORM_AND_VERDICT" | "CANVAS_25D";
+export type CanvasTool =
+  | "SELECT"
+  | "ADD_SPRINKLER"
+  | "ADD_JUNCTION"
+  | "DRAW_PIPE"
+  | "ADD_STANDPIPE"
+  | "ADD_PUMP_ROOM"
+  | "ADD_CISTERN";
+export type CanvasSnapMode = "STANDARD" | "FINE" | "FREE";
+
+export interface CanvasUnderlayState {
+  name: string;
+  dataUrl: string;
+  opacity: number;
+  scaleFtPerPx: number;
+  offsetXFt: number;
+  offsetYFt: number;
+}
 
 export interface IdealizedExtent {
   highestSprinklerElevFt: number;
@@ -68,6 +95,15 @@ export interface AFSSStoreState {
   lastIdealizedExtent: IdealizedExtent;
   isRirrModalOpen: boolean;
   overrideCount: number;
+  workspaceMode: WorkspaceMode;
+  canvasTool: CanvasTool;
+  selectedCanvasNodeId: string | null;
+  selectedCanvasEdgeId: string | null;
+  canvasSnapMode: CanvasSnapMode;
+  canvasShowFlowArrows: boolean;
+  canvasShowPipeLabels: boolean;
+  canvasShowSpatialFlags: boolean;
+  canvasUnderlay: CanvasUnderlayState | null;
 
   // Primary Actions (per specification)
   setDisplayUnitSystem: (sys: DisplayUnitSystem) => void;
@@ -145,6 +181,41 @@ export interface AFSSStoreState {
   updateMunicipalFlowTest: (index: number, patch: Partial<FlowTestPoint>) => void;
   removeAdditionalFlowTest: (index: number) => void;
   removeMunicipalFlowTest: (index: number) => void;
+
+  // Tier 3 2.5D Layout Canvas & Recommender Matrix Actions (GM-37..GM-42)
+  setWorkspaceMode: (mode: WorkspaceMode) => void;
+  openIn25DCanvas: () => void;
+  setCanvasTool: (tool: CanvasTool) => void;
+  setSelectedCanvasNodeId: (nodeId: string | null) => void;
+  setSelectedCanvasEdgeId: (edgeId: string | null) => void;
+  setCanvasSnapMode: (mode: CanvasSnapMode) => void;
+  setCanvasOverlayToggles: (
+    patch: Partial<{
+      canvasShowFlowArrows: boolean;
+      canvasShowPipeLabels: boolean;
+      canvasShowSpatialFlags: boolean;
+    }>,
+  ) => void;
+  setCanvasUnderlay: (underlay: CanvasUnderlayState | null) => void;
+  addCanvasNode: (node: Omit<GraphNode, "id"> & { id?: string }) => string | null;
+  moveCanvasNode: (nodeId: string, xFt: number, yFt: number, zFt?: number) => void;
+  updateCanvasNode: (nodeId: string, patch: Partial<GraphNode>) => void;
+  deleteCanvasNode: (nodeId: string) => void;
+  addCanvasEdge: (fromNodeId: string, toNodeId: string, partial?: Partial<GraphEdge>) => string | null;
+  deleteCanvasEdge: (edgeId: string) => void;
+  updateCanvasBoundary: (
+    boundaryId: string,
+    patch: {
+      label?: string;
+      originXFt?: number;
+      originYFt?: number;
+      widthFt?: number;
+      heightFt?: number;
+      ceilingHeightFt?: number;
+    },
+  ) => void;
+  setMaxAmbientCeilingTempF: (tempF?: number) => void;
+  setCeilingConstruction: (construction?: CeilingConstruction) => void;
 
   // Compatibility aliases
   setSupplyMode: (mode: "PUMP_AND_TANK" | "MUNICIPAL") => void;
@@ -352,6 +423,8 @@ export function computeOverrideCount(input: ProjectInput): number {
   ) {
     count++;
   }
+  if (input.maxAmbientCeilingTempF !== undefined) count++;
+  if (input.ceilingConstruction !== undefined) count++;
 
   return count;
 }
@@ -773,6 +846,15 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           activeTier2Tab: "NETWORK",
           lastIdealizedExtent: extractIdealizedExtent(defaultInput),
           isRirrModalOpen: false,
+          workspaceMode: "FORM_AND_VERDICT",
+          canvasTool: "SELECT",
+          selectedCanvasNodeId: null,
+          selectedCanvasEdgeId: null,
+          canvasSnapMode: "STANDARD",
+          canvasShowFlowArrows: true,
+          canvasShowPipeLabels: true,
+          canvasShowSpatialFlags: true,
+          canvasUnderlay: null,
         },
       };
     });
@@ -809,6 +891,15 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
     lastIdealizedExtent: initial.lastIdealizedExtent,
     isRirrModalOpen: false,
     overrideCount: initial.overrideCount,
+    workspaceMode: "FORM_AND_VERDICT",
+    canvasTool: "SELECT",
+    selectedCanvasNodeId: null,
+    selectedCanvasEdgeId: null,
+    canvasSnapMode: "STANDARD",
+    canvasShowFlowArrows: true,
+    canvasShowPipeLabels: true,
+    canvasShowSpatialFlags: true,
+    canvasUnderlay: null,
 
     // Pure view projection toggle: never mutates projectInput or lastResult (GM-03, E2E-04)
     setDisplayUnitSystem: (sys) =>
@@ -1285,6 +1376,10 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
             return { projectInput: { ...pi, suction: undefined } };
           case "fluid":
             return { projectInput: { ...pi, fluid: undefined } };
+          case "maxAmbientCeilingTempF":
+            return { projectInput: { ...pi, maxAmbientCeilingTempF: undefined } };
+          case "ceilingConstruction":
+            return { projectInput: { ...pi, ceilingConstruction: undefined } };
           default:
             return { projectInput: pi };
         }
@@ -1310,7 +1405,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         return {
           projectInput: {
             ...state.projectInput,
-            schemaVersion: 2,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
             network: {
               kind: "graph",
               nodes: materialized.nodes.filter((n) => referenced.has(n.id)).map((node) => ({ ...node })),
@@ -1378,6 +1473,12 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
                 }
                 if ("isSizeLocked" in patch && typeof patch.isSizeLocked === "boolean") {
                   next.isSizeLocked = patch.isSizeLocked;
+                }
+                if ("autoDetectFittings" in patch && typeof patch.autoDetectFittings === "boolean") {
+                  next.autoDetectFittings = patch.autoDetectFittings;
+                }
+                if ("use3DGeometryLength" in patch && typeof patch.use3DGeometryLength === "boolean") {
+                  next.use3DGeometryLength = patch.use3DGeometryLength;
                 }
                 if ("valveCurveId" in patch) {
                   next.valveCurveId =
@@ -1461,7 +1562,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
       applyInputUpdate((state) => ({
         projectInput: {
           ...state.projectInput,
-          schemaVersion: 2,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
           autoSizeUnlockedEdges: enabled,
         },
       })),
@@ -1470,7 +1571,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
       applyInputUpdate((state) => ({
         projectInput: {
           ...state.projectInput,
-          schemaVersion: 2,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
           riserValveIds: [...ids],
         },
       })),
@@ -1483,7 +1584,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         return {
           projectInput: {
             ...state.projectInput,
-            schemaVersion: 2,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
             riserValveIds: nextIds,
           },
         };
@@ -1493,7 +1594,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
       applyInputUpdate((state) => ({
         projectInput: {
           ...state.projectInput,
-          schemaVersion: 2,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
           riserCustomValveLossPsi:
             typeof psi === "number" && Number.isFinite(psi) && psi >= 0 ? Math.min(100, psi) : undefined,
         },
@@ -1505,7 +1606,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           return {
             projectInput: {
               ...state.projectInput,
-              schemaVersion: 2,
+              schemaVersion: CURRENT_SCHEMA_VERSION,
               standpipe: undefined,
             },
           };
@@ -1520,7 +1621,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         return {
           projectInput: {
             ...state.projectInput,
-            schemaVersion: 2,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
             standpipe: {
               ...base,
               ...patch,
@@ -1541,7 +1642,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         return {
           projectInput: {
             ...state.projectInput,
-            schemaVersion: 2,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
             standpipe: {
               ...base,
               enabled,
@@ -1556,7 +1657,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           return {
             projectInput: {
               ...state.projectInput,
-              schemaVersion: 2,
+              schemaVersion: CURRENT_SCHEMA_VERSION,
               suction: undefined,
             },
           };
@@ -1565,7 +1666,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         return {
           projectInput: {
             ...state.projectInput,
-            schemaVersion: 2,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
             suction: {
               ...base,
               ...patch,
@@ -1578,7 +1679,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
       applyInputUpdate((state) => ({
         projectInput: {
           ...state.projectInput,
-          schemaVersion: 2,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
           suction: undefined,
         },
       })),
@@ -1590,7 +1691,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         return {
           projectInput: {
             ...state.projectInput,
-            schemaVersion: 2,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
             fluid: {
               presetId,
               fluidType: preset.fluidType as FluidSpec["fluidType"],
@@ -1615,7 +1716,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         return {
           projectInput: {
             ...state.projectInput,
-            schemaVersion: 2,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
             fluid: {
               ...base,
               ...patch,
@@ -1628,7 +1729,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
       applyInputUpdate((state) => ({
         projectInput: {
           ...state.projectInput,
-          schemaVersion: 2,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
           frictionModel,
         },
       })),
@@ -1637,7 +1738,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
       applyInputUpdate((state) => ({
         projectInput: {
           ...state.projectInput,
-          schemaVersion: 2,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
           includeVelocityPressure,
         },
       })),
@@ -1646,7 +1747,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
       applyInputUpdate((state) => ({
         projectInput: {
           ...state.projectInput,
-          schemaVersion: 2,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
           sprinklerCurveMode,
           ...(residentialCompartmentHeads !== undefined && Number.isFinite(residentialCompartmentHeads)
             ? {
@@ -1663,7 +1764,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
       applyInputUpdate((state) => ({
         projectInput: {
           ...state.projectInput,
-          schemaVersion: 2,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
           residentialCompartmentHeads: Number.isFinite(count)
             ? Math.min(4, Math.max(1, Math.round(count)))
             : state.projectInput.residentialCompartmentHeads,
@@ -1689,7 +1790,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           municipalDraft: nextDraft,
           projectInput: {
             ...state.projectInput,
-            schemaVersion: 2,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
             supply: {
               ...state.projectInput.supply,
               additionalFlowTests: validTests.length > 0 ? validTests : undefined,
@@ -1730,7 +1831,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           },
           projectInput: {
             ...state.projectInput,
-            schemaVersion: 2,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
             supply: {
               ...state.projectInput.supply,
               additionalFlowTests: nextTests,
@@ -1760,7 +1861,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           },
           projectInput: {
             ...state.projectInput,
-            schemaVersion: 2,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
             supply: {
               ...state.projectInput.supply,
               additionalFlowTests: nextTests,
@@ -1789,7 +1890,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           municipalDraft: nextDraft,
           projectInput: {
             ...state.projectInput,
-            schemaVersion: 2,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
             supply: {
               ...state.projectInput.supply,
               additionalFlowTests: nextTests.length > 0 ? nextTests : undefined,
@@ -1797,6 +1898,416 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           },
         };
       }),
+
+    // Tier 3 2.5D Layout Canvas & Recommender Matrix Actions (GM-37..GM-42)
+    setWorkspaceMode: (workspaceMode) => set({ workspaceMode }),
+
+    openIn25DCanvas: () =>
+      applyInputUpdate((state) => {
+        const pi = state.projectInput;
+        if (pi.network.kind === "graph") {
+          const defaultNodeId =
+            state.selectedCanvasNodeId && pi.network.nodes.some((n) => n.id === state.selectedCanvasNodeId)
+              ? state.selectedCanvasNodeId
+              : (pi.network.nodes.find((n) => n.kind === "RISER_TOP")?.id ?? pi.network.nodes[0]?.id ?? null);
+          const defaultEdgeId =
+            state.selectedCanvasEdgeId && pi.network.edges.some((e) => e.id === state.selectedCanvasEdgeId)
+              ? state.selectedCanvasEdgeId
+              : (pi.network.edges[pi.network.edges.length - 1]?.id ?? null);
+          return {
+            projectInput: pi,
+            extra: {
+              workspaceMode: "CANVAS_25D",
+              selectedCanvasNodeId: defaultNodeId,
+              selectedCanvasEdgeId: defaultEdgeId,
+            },
+          };
+        }
+
+        const geom = computeRemoteAreaGeometry(pi);
+        const materialized = materializeNetwork(pi, geom);
+        const referenced = new Set<string>();
+        for (const edge of materialized.edges) {
+          referenced.add(edge.fromNodeId);
+          referenced.add(edge.toNodeId);
+        }
+        const activeNodes = materialized.nodes
+          .filter((n) => referenced.has(n.id))
+          .map((node) => ({ ...node }));
+        const sprinklerNodes = activeNodes.filter((n) => n.kind === "SPRINKLER");
+
+        let boundaries: RoomPolygon[] | undefined;
+        if (sprinklerNodes.length > 0) {
+          const minX = Math.min(...sprinklerNodes.map((n) => n.xFt));
+          const maxX = Math.max(...sprinklerNodes.map((n) => n.xFt));
+          const minY = Math.min(...sprinklerNodes.map((n) => n.yFt));
+          const maxY = Math.max(...sprinklerNodes.map((n) => n.yFt));
+          const padX = Math.min(6.0, geom.spacingAlongBranchFt / 2);
+          const padY = Math.min(5.0, geom.spacingBetweenBranchesFt / 2);
+          boundaries = [
+            {
+              id: "ROOM_1",
+              label: "Protected Zone 1",
+              verticesFt: [
+                { xFt: minX - padX, yFt: minY - padY },
+                { xFt: maxX + padX, yFt: minY - padY },
+                { xFt: maxX + padX, yFt: maxY + padY },
+                { xFt: minX - padX, yFt: maxY + padY },
+              ],
+              ceilingHeightFt:
+                pi.ceilingHeightFt ??
+                Math.min(
+                  30,
+                  Math.max(
+                    10,
+                    pi.network.highestSprinklerElevFt > 30 ? 12 : pi.network.highestSprinklerElevFt,
+                  ),
+                ),
+            },
+          ];
+        }
+
+        const edges = materialized.edges.map((edge) => ({
+          ...edge,
+          autoDetectFittings: true,
+          use3DGeometryLength: true,
+          fittings: edge.fittings.map((f) => ({ ...f })),
+        }));
+        const nextExtent = extractIdealizedExtent(pi);
+        const defaultNodeId =
+          activeNodes.find((n) => n.kind === "RISER_TOP")?.id ?? activeNodes[0]?.id ?? null;
+        const defaultEdgeId = edges[edges.length - 1]?.id ?? null;
+
+        return {
+          projectInput: {
+            ...pi,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              kind: "graph",
+              nodes: activeNodes,
+              edges,
+              ...(boundaries ? { boundaries } : {}),
+            },
+          },
+          extra: {
+            workspaceMode: "CANVAS_25D",
+            lastIdealizedExtent: nextExtent,
+            selectedCanvasNodeId: defaultNodeId,
+            selectedCanvasEdgeId: defaultEdgeId,
+          },
+        };
+      }),
+
+    setCanvasTool: (canvasTool) => set({ canvasTool }),
+    setSelectedCanvasNodeId: (selectedCanvasNodeId) => set({ selectedCanvasNodeId }),
+    setSelectedCanvasEdgeId: (selectedCanvasEdgeId) => set({ selectedCanvasEdgeId }),
+    setCanvasSnapMode: (canvasSnapMode) => set({ canvasSnapMode }),
+    setCanvasOverlayToggles: (patch) => set((s) => ({ ...s, ...patch })),
+    setCanvasUnderlay: (canvasUnderlay) => set({ canvasUnderlay }),
+
+    addCanvasNode: (nodeInput) => {
+      let createdId: string | null = null;
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const existingIds = new Set(state.projectInput.network.nodes.map((n) => n.id));
+        const prefix =
+          nodeInput.kind === "SPRINKLER"
+            ? "H_C"
+            : nodeInput.kind === "STANDPIPE_OUTLET"
+              ? "SP_LV"
+              : nodeInput.kind === "PUMP_ROOM"
+                ? "PUMP_RM"
+                : nodeInput.kind === "CISTERN"
+                  ? "CISTERN"
+                  : "J_C";
+        let idx = 1;
+        let nextId = nodeInput.id && !existingIds.has(nodeInput.id) ? nodeInput.id : `${prefix}_${idx}`;
+        while (existingIds.has(nextId)) {
+          idx++;
+          nextId = `${prefix}_${idx}`;
+        }
+        createdId = nextId;
+        const newNode: GraphNode = {
+          ...nodeInput,
+          id: nextId,
+        };
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              nodes: [...state.projectInput.network.nodes, newNode],
+            },
+          },
+          extra: {
+            selectedCanvasNodeId: nextId,
+          },
+        };
+      });
+      return createdId;
+    },
+
+    moveCanvasNode: (nodeId, xFt, yFt, zFt) =>
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const nextNodes = state.projectInput.network.nodes.map((node) =>
+          node.id === nodeId
+            ? {
+                ...node,
+                xFt: Number.isFinite(xFt) ? xFt : node.xFt,
+                yFt: Number.isFinite(yFt) ? yFt : node.yFt,
+                zFt: zFt !== undefined && Number.isFinite(zFt) ? zFt : node.zFt,
+              }
+            : node,
+        );
+        const nodeMap = new Map(nextNodes.map((n) => [n.id, n]));
+        const nextEdges = state.projectInput.network.edges.map((edge) => {
+          if (edge.fromNodeId !== nodeId && edge.toNodeId !== nodeId) {
+            return edge;
+          }
+          if (edge.use3DGeometryLength === false) {
+            return edge;
+          }
+          const from = nodeMap.get(edge.fromNodeId);
+          const to = nodeMap.get(edge.toNodeId);
+          if (!from || !to) return edge;
+          const len3d = Math.max(0.1, compute3DSegmentLengthFt(from, to));
+          return { ...edge, lengthFt: len3d };
+        });
+
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              nodes: nextNodes,
+              edges: nextEdges,
+            },
+          },
+        };
+      }),
+
+    updateCanvasNode: (nodeId, patch) =>
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const nextNodes = state.projectInput.network.nodes.map((node) =>
+          node.id === nodeId
+            ? {
+                ...node,
+                ...patch,
+                id: node.id,
+              }
+            : node,
+        );
+        const nodeMap = new Map(nextNodes.map((n) => [n.id, n]));
+        const nextEdges = state.projectInput.network.edges.map((edge) => {
+          if (edge.fromNodeId !== nodeId && edge.toNodeId !== nodeId) {
+            return edge;
+          }
+          if (edge.use3DGeometryLength === false) {
+            return edge;
+          }
+          const from = nodeMap.get(edge.fromNodeId);
+          const to = nodeMap.get(edge.toNodeId);
+          if (!from || !to) return edge;
+          const len3d = Math.max(0.1, compute3DSegmentLengthFt(from, to));
+          return { ...edge, lengthFt: len3d };
+        });
+
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              nodes: nextNodes,
+              edges: nextEdges,
+            },
+          },
+        };
+      }),
+
+    deleteCanvasNode: (nodeId) =>
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const remainingNodes = state.projectInput.network.nodes.filter((n) => n.id !== nodeId);
+        const remainingEdges = state.projectInput.network.edges.filter(
+          (e) => e.fromNodeId !== nodeId && e.toNodeId !== nodeId,
+        );
+        if (remainingNodes.length < 2 || remainingEdges.length < 1) {
+          return { projectInput: state.projectInput };
+        }
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              nodes: remainingNodes,
+              edges: remainingEdges,
+            },
+          },
+          extra: {
+            selectedCanvasNodeId: state.selectedCanvasNodeId === nodeId ? null : state.selectedCanvasNodeId,
+          },
+        };
+      }),
+
+    addCanvasEdge: (fromNodeId, toNodeId, partial) => {
+      let createdEdgeId: string | null = null;
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph" || fromNodeId === toNodeId) {
+          return { projectInput: state.projectInput };
+        }
+        const from = state.projectInput.network.nodes.find((n) => n.id === fromNodeId);
+        const to = state.projectInput.network.nodes.find((n) => n.id === toNodeId);
+        if (!from || !to) {
+          return { projectInput: state.projectInput };
+        }
+        const existingIds = new Set(state.projectInput.network.edges.map((e) => e.id));
+        let idx = 1;
+        let nextId = partial?.id && !existingIds.has(partial.id) ? partial.id : `E_C_${idx}`;
+        while (existingIds.has(nextId)) {
+          idx++;
+          nextId = `E_C_${idx}`;
+        }
+        createdEdgeId = nextId;
+        const len3d = Math.max(0.1, compute3DSegmentLengthFt(from, to));
+        const newEdge: GraphEdge = {
+          id: nextId,
+          group: partial?.group ?? "BRANCH",
+          fromNodeId,
+          toNodeId,
+          lengthFt: len3d,
+          nominalIn: partial?.nominalIn ?? "1-1/2",
+          materialId: partial?.materialId ?? state.projectInput.pipeMaterialId,
+          isSizeLocked: partial?.isSizeLocked ?? false,
+          autoDetectFittings: partial?.autoDetectFittings ?? true,
+          use3DGeometryLength: partial?.use3DGeometryLength ?? true,
+          fittings: partial?.fittings ?? [],
+        };
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              edges: [...state.projectInput.network.edges, newEdge],
+            },
+          },
+          extra: {
+            selectedCanvasEdgeId: nextId,
+          },
+        };
+      });
+      return createdEdgeId;
+    },
+
+    deleteCanvasEdge: (edgeId) =>
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        if (state.projectInput.network.edges.length <= 1) {
+          return { projectInput: state.projectInput };
+        }
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              edges: state.projectInput.network.edges.filter((e) => e.id !== edgeId),
+            },
+          },
+          extra: {
+            selectedCanvasEdgeId: state.selectedCanvasEdgeId === edgeId ? null : state.selectedCanvasEdgeId,
+          },
+        };
+      }),
+
+    updateCanvasBoundary: (boundaryId, patch) =>
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const currentBoundaries = state.projectInput.network.boundaries ?? [];
+        const target = currentBoundaries.find((b) => b.id === boundaryId);
+        if (!target) {
+          return { projectInput: state.projectInput };
+        }
+        const xs = target.verticesFt.map((v) => v.xFt);
+        const ys = target.verticesFt.map((v) => v.yFt);
+        const curMinX = Math.min(...xs);
+        const curMaxX = Math.max(...xs);
+        const curMinY = Math.min(...ys);
+        const curMaxY = Math.max(...ys);
+
+        const nextMinX = patch.originXFt ?? curMinX;
+        const nextMinY = patch.originYFt ?? curMinY;
+        const nextWidth = Math.max(1, patch.widthFt ?? Math.max(1, curMaxX - curMinX));
+        const nextHeight = Math.max(1, patch.heightFt ?? Math.max(1, curMaxY - curMinY));
+        const nextCeiling =
+          patch.ceilingHeightFt !== undefined && patch.ceilingHeightFt > 0
+            ? patch.ceilingHeightFt
+            : target.ceilingHeightFt;
+
+        const nextBoundaries = currentBoundaries.map((b) =>
+          b.id === boundaryId
+            ? {
+                ...b,
+                label: patch.label ?? b.label,
+                ceilingHeightFt: nextCeiling,
+                verticesFt: [
+                  { xFt: nextMinX, yFt: nextMinY },
+                  { xFt: nextMinX + nextWidth, yFt: nextMinY },
+                  { xFt: nextMinX + nextWidth, yFt: nextMinY + nextHeight },
+                  { xFt: nextMinX, yFt: nextMinY + nextHeight },
+                ],
+              }
+            : b,
+        );
+
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              boundaries: nextBoundaries,
+            },
+          },
+        };
+      }),
+
+    setMaxAmbientCeilingTempF: (tempF) =>
+      applyInputUpdate((state) => ({
+        projectInput: {
+          ...state.projectInput,
+          maxAmbientCeilingTempF:
+            typeof tempF === "number" && Number.isFinite(tempF)
+              ? Math.max(32, Math.min(400, tempF))
+              : undefined,
+        },
+      })),
+
+    setCeilingConstruction: (ceilingConstruction) =>
+      applyInputUpdate((state) => ({
+        projectInput: {
+          ...state.projectInput,
+          ceilingConstruction,
+        },
+      })),
 
     // Compatibility aliases
     setSupplyMode: setWaterSupplyMode,

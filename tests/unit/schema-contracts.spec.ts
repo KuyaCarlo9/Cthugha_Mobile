@@ -26,6 +26,7 @@ import {
 import {
   CURRENT_SCHEMA_VERSION,
   migrateProjectInputV1ToV2,
+  migrateProjectInputV2ToV3,
   migrateV1ToV2Preview,
   parseAndMigrateProjectInput,
   SCHEMA_VERSION_DISPATCH_TABLE,
@@ -492,11 +493,12 @@ describe("L1-GRILL-ME Schema Contracts, Catalogs & Migrations (GM-21, GM-25, GM-
     });
   });
 
-  describe("5. parseAndMigrateProjectInput, migrateProjectInputV1ToV2 & migrateV1ToV2Preview round-trip determinism", () => {
-    it("maintains round-trip determinism across v1->v2 migration, raw objects, and serialized JSON strings", () => {
-      expect(CURRENT_SCHEMA_VERSION).toBe(2);
+  describe("5. parseAndMigrateProjectInput, migrateProjectInputV1ToV2, migrateProjectInputV2ToV3 & migrateV1ToV2Preview", () => {
+    it("maintains round-trip determinism across v1->v2->v3 migration, raw objects, and serialized JSON strings", () => {
+      expect(CURRENT_SCHEMA_VERSION).toBe(3);
       expect(typeof SCHEMA_VERSION_DISPATCH_TABLE[1]).toBe("function");
       expect(typeof SCHEMA_VERSION_DISPATCH_TABLE[2]).toBe("function");
+      expect(typeof SCHEMA_VERSION_DISPATCH_TABLE[3]).toBe("function");
 
       const raw = {
         ...buildMinimalValidV1Input(),
@@ -512,7 +514,7 @@ describe("L1-GRILL-ME Schema Contracts, Catalogs & Migrations (GM-21, GM-25, GM-
       };
 
       const pass1 = parseAndMigrateProjectInput(raw);
-      expect(pass1.schemaVersion).toBe(2);
+      expect(pass1.schemaVersion).toBe(3);
       expect(pass1.sprinklerCurveMode).toBe("STANDARD_SPRAY");
       expect(pass1.autoSizeUnlockedEdges).toBe(false);
       expect(pass1.riserValveIds).toEqual([]);
@@ -526,12 +528,53 @@ describe("L1-GRILL-ME Schema Contracts, Catalogs & Migrations (GM-21, GM-25, GM-
 
       const preservedV1 = parseAndMigrateProjectInput(raw, { preserveV1: true });
       expect(preservedV1.schemaVersion).toBe(1);
-      expect(migrateProjectInputV1ToV2(preservedV1)).toEqual(pass1);
+      const v2Intermediate = migrateProjectInputV1ToV2(preservedV1);
+      expect(v2Intermediate.schemaVersion).toBe(2);
+      expect(parseAndMigrateProjectInput(raw, { preserveV2: true })).toEqual(v2Intermediate);
+      expect(migrateProjectInputV2ToV3(v2Intermediate)).toEqual(pass1);
 
       const res1 = solve(pass1);
       const res2 = solve(pass2);
       expect(res1.inputHash).toBe(res2.inputHash);
       expect(res1).toEqual(res2);
+    });
+
+    it("parses Tier 3 PUMP_ROOM/CISTERN node kinds and optional ambient temp / ceiling construction fields", () => {
+      const t3Input = ProjectInputSchema.parse({
+        schemaVersion: 3,
+        hazardClass: "OH1",
+        maxAmbientCeilingTempF: 175,
+        ceilingConstruction: "EXPOSED_UNOBSTRUCTED",
+        network: {
+          kind: "graph",
+          nodes: [
+            { id: "H_1", kind: "SPRINKLER", xFt: 5, yFt: 5, zFt: 12 },
+            { id: "R_BASE", kind: "RISER_BASE", xFt: 0, yFt: 0, zFt: 0 },
+            { id: "PR_1", kind: "PUMP_ROOM", label: "Pump Room", xFt: -8, yFt: 0, zFt: 0 },
+            { id: "CIS_1", kind: "CISTERN", label: "Cistern", xFt: -18, yFt: 0, zFt: 0 },
+          ],
+          edges: [
+            {
+              id: "E_1",
+              group: "RISER",
+              fromNodeId: "H_1",
+              toNodeId: "R_BASE",
+              lengthFt: 13.9,
+              nominalIn: "4",
+              materialId: "BLACK_STEEL_SCH40",
+              use3DGeometryLength: true,
+              autoDetectFittings: true,
+              fittings: [],
+            },
+          ],
+        },
+        supply: { mode: "PUMP_AND_TANK" },
+      });
+
+      expect(t3Input.schemaVersion).toBe(3);
+      expect(t3Input.maxAmbientCeilingTempF).toBe(175);
+      expect(t3Input.ceilingConstruction).toBe("EXPOSED_UNOBSTRUCTED");
+      expect(parseAndMigrateProjectInput(t3Input)).toEqual(t3Input);
     });
 
     it("rejects unsupported schemaVersion or malformed JSON payloads deterministically", () => {

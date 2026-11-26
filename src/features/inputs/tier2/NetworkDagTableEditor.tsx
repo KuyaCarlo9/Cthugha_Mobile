@@ -44,6 +44,7 @@ export function NetworkDagTableEditor() {
 
   const seedGraphFromIdealizedTree = useAFSSStore((s) => s.seedGraphFromIdealizedTree);
   const resetNetworkToIdealizedTree = useAFSSStore((s) => s.resetNetworkToIdealizedTree);
+  const openIn25DCanvas = useAFSSStore((s) => s.openIn25DCanvas);
   const setAutoSizeUnlockedEdges = useAFSSStore((s) => s.setAutoSizeUnlockedEdges);
   const toggleRiserValveId = useAFSSStore((s) => s.toggleRiserValveId);
   const updateGraphEdge = useAFSSStore((s) => s.updateGraphEdge);
@@ -76,6 +77,14 @@ export function NetworkDagTableEditor() {
           className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
           Return to Idealized Tree
+        </button>
+        <button
+          type="button"
+          data-testid="btn-open-25d-canvas"
+          onClick={openIn25DCanvas}
+          className="rounded-md border border-sky-600 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-100"
+        >
+          Open in 2.5D Canvas
         </button>
       </div>
 

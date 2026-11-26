@@ -7,6 +7,8 @@ import type {
   ProjectInput,
 } from "../../schema/afss.schema";
 import { useAFSSStore } from "../../store/useAFSSStore";
+import { SpatialRedFlagsPanel } from "./SpatialRedFlagsPanel";
+import { SprinklerRecommenderCard } from "./SprinklerRecommenderCard";
 import {
   type DisplayUnitSystem,
   type InputReadiness,
@@ -141,6 +143,17 @@ export function RemoteAreaAndAssumptionsL2(props: RemoteAreaAndAssumptionsL2Prop
   const showValveAutoSizer =
     payload !== null &&
     (payload.valveLosses?.source === "VALVE_CURVE" || Boolean(payload.autoSizerSummary?.enabled));
+
+  const eqSummary = payload?.canvasEquipmentSummary;
+  const reducerCallouts = payload?.reducerCallouts ?? [];
+  const hasPlacedEquipmentNodes = Boolean(
+    eqSummary &&
+      (eqSummary.pumpRoomNodeIds.length > 0 ||
+        eqSummary.cisternNodeIds.length > 0 ||
+        eqSummary.standpipeOutletIds.length > 0 ||
+        eqSummary.riserDropEdges.length > 0),
+  );
+  const showTier3EquipmentSync = Boolean(payload && (hasPlacedEquipmentNodes || reducerCallouts.length > 0));
 
   const activeModifiers: string[] = [];
   if (ra) {
@@ -491,6 +504,90 @@ export function RemoteAreaAndAssumptionsL2(props: RemoteAreaAndAssumptionsL2Prop
               </div>
             ) : null}
           </div>
+        </section>
+      ) : null}
+
+      {/* Tier 3 Real-Time Spatial Red-Flag Audit */}
+      <SpatialRedFlagsPanel spatialViolations={lastResult?.payload?.spatialViolations} />
+
+      {/* Tier 3 NFPA 13 Sprinkler Recommender Matrix */}
+      <SprinklerRecommenderCard lastResult={lastResult} projectInput={projectInput} />
+
+      {/* Tier 3 2.5D Equipment Nodes & Reducer Callouts Sync Strip */}
+      {showTier3EquipmentSync ? (
+        <section
+          data-testid="tier3-equipment-sync"
+          aria-label="2.5D Canvas Equipment and Reducer Sync"
+          style={{
+            backgroundColor: "#ffffff",
+            border: "1px solid #cbd5e1",
+            borderRadius: "10px",
+            padding: "14px 16px",
+          }}
+        >
+          <div style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a", marginBottom: "10px" }}>
+            2.5D Spatial Equipment, Vertical Transitions &amp; Reducers
+          </div>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+              gap: "10px",
+              fontSize: "12px",
+            }}
+          >
+            {eqSummary && eqSummary.pumpRoomNodeIds.length > 0 ? (
+              <div>
+                <div style={{ color: "#64748b", fontWeight: 600 }}>Pump Room Nodes</div>
+                <div style={{ color: "#0f172a", fontWeight: 700 }}>
+                  {eqSummary.pumpRoomNodeIds.join(", ")}
+                </div>
+              </div>
+            ) : null}
+            {eqSummary && eqSummary.cisternNodeIds.length > 0 ? (
+              <div>
+                <div style={{ color: "#64748b", fontWeight: 600 }}>Cistern Nodes</div>
+                <div style={{ color: "#0f172a", fontWeight: 700 }}>{eqSummary.cisternNodeIds.join(", ")}</div>
+              </div>
+            ) : null}
+            {eqSummary && eqSummary.standpipeOutletIds.length > 0 ? (
+              <div>
+                <div style={{ color: "#64748b", fontWeight: 600 }}>Standpipe Outlets</div>
+                <div style={{ color: "#0f172a", fontWeight: 700 }}>
+                  {eqSummary.standpipeOutletIds.join(", ")}
+                </div>
+              </div>
+            ) : null}
+            {eqSummary && eqSummary.riserDropEdges.length > 0 ? (
+              <div>
+                <div style={{ color: "#64748b", fontWeight: 600 }}>Vertical Risers / Drops</div>
+                <div style={{ color: "#0f172a", fontWeight: 700 }}>
+                  {eqSummary.riserDropEdges.length} transition(s)
+                </div>
+              </div>
+            ) : null}
+          </div>
+          {reducerCallouts.length > 0 ? (
+            <div
+              style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "8px", fontSize: "12px" }}
+            >
+              {reducerCallouts.map((rc, idx) => (
+                <span
+                  key={`${rc.nodeId}-${rc.fromEdgeId}-${idx}`}
+                  style={{
+                    backgroundColor: "#fef3c7",
+                    border: "1px solid #f59e0b",
+                    color: "#92400e",
+                    borderRadius: "6px",
+                    padding: "2px 8px",
+                    fontWeight: 600,
+                  }}
+                >
+                  {rc.nodeId}: {rc.label} ({rc.kind})
+                </span>
+              ))}
+            </div>
+          ) : null}
         </section>
       ) : null}
 

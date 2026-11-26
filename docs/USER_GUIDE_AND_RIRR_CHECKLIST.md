@@ -332,3 +332,25 @@ Date                   : ______________________  Signature: _______________
   - **`EXTENDED_COVERAGE` (`NFPA 13 Table 11.2.2.1.2`, `§19.2.3.2.5`)**: Permitted for `LH`, `OH1`, `OH2` (`EH1`/`EH2` triggers `BLOCK_EC_UNSUPPORTED_HAZARD`) up to `20 × 20 ft` (`400 ft²`), enforces $N = \max(5, \lceil A_d / A_s \rceil)$ operating heads and listed minimum per-head flows by hazard/spacing (`20×20`: LH $\ge 40$, OH1 $\ge 60$, OH2 $\ge 80\text{ gpm}$ at $P_1 \ge 7.0\text{ psi}$), and emits `WARN_EC_K_FACTOR_LOW` if $K < 11.2$ in OH (or $K < 5.6$ in LH).
   - **`RESIDENTIAL` (`NFPA 13 §19.4.1`, `§19.4.2`)**: Permitted on wet-pipe `LH` dwelling units (`BLOCK_RESIDENTIAL_REQUIRES_WET_LH` otherwise), designing up to $N = \min(4, \max(1, N_{\text{comp}}))$ compartment sprinklers with $q_1 = \max(0.10 \cdot A_s, 13.0\text{ gpm}, K\sqrt{7.0})$, `100 gpm` hose allowance, and `30 min` default duration.
 
+---
+
+## 7. Tier 3: 2.5D Interactive Top-View Layout Canvas, Spatial Red-Flag Engine & Sprinkler Recommender (`v3.0.0`)
+
+### 7.1 Workspace Switcher & Progressive Disclosure (`GM-37`, `GM-42`)
+- **Zero-Clutter Cold Load Preserved**: CTHUGHA opens in **`Form & Verdict`** mode (`workspace-mode-form`) with all Tier 2/3 spatial controls cleanly separated until activated.
+- Switch to the interactive **2.5D Top-View Canvas** anytime via **`2.5D Layout Canvas`** (`workspace-mode-canvas`) in the top bar or **`Open in 2.5D Canvas`** inside the Tier 2 `Network DAG` drawer. Return cleanly via **`← Back to Form & Verdict`** (`btn-back-to-form`).
+
+### 7.2 2.5D Node/Pipe Geometry & Underlay Calibration (`GM-38`, `GM-39`)
+- **True 3D Vector Lengths**: Every node carries `(x, y, z)` coordinates (plan coordinates + ceiling/floor elevation). With `use3DGeometryLength` enabled (default on canvas), pipe segment lengths auto-compute from $L_{3D} = \sqrt{\Delta x^2 + \Delta y^2 + \Delta z^2}$ and vertical elevation head follows $\Delta P_{\text{elev}} = 0.433\,\Delta z_{\text{ft}}$.
+- **Snap-to-Grid & Vertical Badges**: Toggle **`Standard`** (`0.50 m` / `1.0 ft`), **`Fine`** (`0.25 m` / `0.5 ft`), or **`Freehand`** snap, inspect live vertical riser/drop badges (`↑ +...` / `↓ -...`), nominal diameter callouts, and flow direction arrows.
+- **Optional Plan Underlay**: Click **`Underlay`** (`btn-canvas-underlay`) to load a client-side `PNG`/`JPG`/`SVG` architectural plan with opacity slider and scale calibration (no network upload).
+
+### 7.3 Automatic Fitting, Reducer & Spatial Red-Flag Engines (`GM-40`)
+- **Node-Angle & Reducer Detector**: Automatically resolves 3D vector deflection angles at nodes (`22.5°–67.5°` $\to$ 45° Elbow, `> 67.5°` $\to$ 90° Elbow, branch junctions $\to$ Tee Through/Branch) and inserts `CONCENTRIC` or `ECCENTRIC` reducer callouts on diameter transitions when `autoDetectFittings` is enabled.
+- **Real-Time Spatial Red-Flag Engine (`NFPA 13 §10.2.5`)**: Evaluates active sprinkler coordinates against compartment room boundaries and adjacent operating heads (`>= 6 ft` head-to-head anti-cold-soldering, `<= S_max` spacing, `4 in <= d_wall <= S_max/2` perimeter clearance, `As <= max coverage`), highlighting violations directly on the canvas and issuing `WARN_SPATIAL_RED_FLAGS`.
+
+### 7.4 Sprinkler Recommender Matrix & Equipment Nodes (`GM-41`, `GM-42`)
+- **Sprinkler Recommender Card**: Always available in L2/Outputs using NFPA 13 Table 7.2.4.1 ambient temperature presets (`155°F` Ordinary through `360°F` Extra High) and ceiling construction (`PENDENT`, `UPRIGHT`, `SIDEWALL`). High-piled `> 12 ft` storage or ceilings `> 30 ft` surface a clear **`ESFR / CMSA — Tier 4 Deferred`** advisory pill (`tier4Advisory: true`) while hydraulic `solve()` safely remains `BLOCK` (`Tier 4`).
+- **Equipment Nodes Synced to Verdict & PDF**: Place visual **`Standpipe Valve`** (`STANDPIPE_OUTLET`), **`Pump Room`** (`PUMP_ROOM`), and **`Cistern`** (`CISTERN`) nodes directly on the 2.5D plan; counts and elevations sync live to L2 Dashboard equipment cards and Sections `6E`–`6G` of the PDF engineering submittal.
+
+

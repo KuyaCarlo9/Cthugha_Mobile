@@ -1,0 +1,361 @@
+import { type ChangeEvent, useState } from "react";
+import { type CanvasSnapMode, type CanvasTool, useAFSSStore } from "../../store/useAFSSStore";
+
+const TOOL_ITEMS: Array<{ tool: CanvasTool; testId: string; label: string }> = [
+  { tool: "SELECT", testId: "canvas-tool-select", label: "Select / Drag" },
+  { tool: "ADD_SPRINKLER", testId: "canvas-tool-add-sprinkler", label: "+ Sprinkler" },
+  { tool: "ADD_JUNCTION", testId: "canvas-tool-add-junction", label: "+ Junction" },
+  { tool: "DRAW_PIPE", testId: "canvas-tool-draw-pipe", label: "Draw Pipe" },
+  { tool: "ADD_STANDPIPE", testId: "canvas-tool-add-standpipe", label: "+ Standpipe Valve" },
+  { tool: "ADD_PUMP_ROOM", testId: "canvas-tool-add-pump-room", label: "+ Pump Room" },
+  { tool: "ADD_CISTERN", testId: "canvas-tool-add-cistern", label: "+ Cistern" },
+];
+
+export function CanvasToolbar() {
+  const displayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
+  const canvasTool = useAFSSStore((s) => s.canvasTool);
+  const canvasSnapMode = useAFSSStore((s) => s.canvasSnapMode);
+  const canvasShowFlowArrows = useAFSSStore((s) => s.canvasShowFlowArrows);
+  const canvasShowPipeLabels = useAFSSStore((s) => s.canvasShowPipeLabels);
+  const canvasShowSpatialFlags = useAFSSStore((s) => s.canvasShowSpatialFlags);
+  const canvasUnderlay = useAFSSStore((s) => s.canvasUnderlay);
+
+  const setCanvasTool = useAFSSStore((s) => s.setCanvasTool);
+  const setCanvasSnapMode = useAFSSStore((s) => s.setCanvasSnapMode);
+  const setCanvasOverlayToggles = useAFSSStore((s) => s.setCanvasOverlayToggles);
+  const setCanvasUnderlay = useAFSSStore((s) => s.setCanvasUnderlay);
+  const resetNetworkToIdealizedTree = useAFSSStore((s) => s.resetNetworkToIdealizedTree);
+  const openIn25DCanvas = useAFSSStore((s) => s.openIn25DCanvas);
+  const setWorkspaceMode = useAFSSStore((s) => s.setWorkspaceMode);
+
+  const [isUnderlayOpen, setIsUnderlayOpen] = useState(false);
+
+  const handleUnderlayUpload = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!dataUrl) return;
+      setCanvasUnderlay({
+        name: file.name,
+        dataUrl,
+        opacity: canvasUnderlay?.opacity ?? 0.35,
+        scaleFtPerPx: canvasUnderlay?.scaleFtPerPx ?? 0.1,
+        offsetXFt: canvasUnderlay?.offsetXFt ?? -10,
+        offsetYFt: canvasUnderlay?.offsetYFt ?? -10,
+      });
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  };
+
+  const handleResetGraph = () => {
+    resetNetworkToIdealizedTree();
+    openIn25DCanvas();
+  };
+
+  const isSI = displayUnitSystem === "SI";
+
+  return (
+    <div
+      data-testid="canvas-toolbar"
+      role="toolbar"
+      aria-label="2.5D Layout Canvas Tools"
+      style={{
+        position: "relative",
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: "8px",
+        padding: "10px 12px",
+        backgroundColor: "#ffffff",
+        border: "1px solid #cbd5e1",
+        borderRadius: "10px",
+      }}
+    >
+      {/* Tool Palette Buttons */}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px" }}>
+        {TOOL_ITEMS.map((item) => {
+          const active = canvasTool === item.tool;
+          return (
+            <button
+              key={item.tool}
+              type="button"
+              data-testid={item.testId}
+              aria-pressed={active}
+              onClick={() => setCanvasTool(item.tool)}
+              style={{
+                padding: "6px 10px",
+                fontSize: "12px",
+                fontWeight: active ? 700 : 600,
+                borderRadius: "6px",
+                border: active ? "1px solid #0369a1" : "1px solid #cbd5e1",
+                backgroundColor: active ? "#0369a1" : "#f8fafc",
+                color: active ? "#ffffff" : "#0f172a",
+                cursor: "pointer",
+              }}
+            >
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Snap Grid, Overlays, Underlay, Reset & Back */}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
+        <label
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px",
+            fontSize: "12px",
+            fontWeight: 600,
+            color: "#334155",
+          }}
+        >
+          <span>Snap Grid</span>
+          <select
+            data-testid="select-canvas-snap"
+            aria-label="Snap Grid"
+            value={canvasSnapMode}
+            onChange={(e) => setCanvasSnapMode(e.target.value as CanvasSnapMode)}
+            style={{
+              padding: "4px 8px",
+              fontSize: "12px",
+              borderRadius: "6px",
+              border: "1px solid #cbd5e1",
+              backgroundColor: "#ffffff",
+              color: "#0f172a",
+            }}
+          >
+            <option value="STANDARD">{isSI ? "Standard (0.50 m)" : "Standard (1.0 ft)"}</option>
+            <option value="FINE">{isSI ? "Fine (0.25 m)" : "Fine (0.5 ft)"}</option>
+            <option value="FREE">Free (No Snap)</option>
+          </select>
+        </label>
+
+        {/* Overlay Checkboxes */}
+        <div style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
+          <label
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              fontSize: "12px",
+              color: "#0f172a",
+              cursor: "pointer",
+            }}
+          >
+            <input
+              type="checkbox"
+              data-testid="checkbox-canvas-flow-arrows"
+              checked={canvasShowFlowArrows}
+              onChange={(e) => setCanvasOverlayToggles({ canvasShowFlowArrows: e.target.checked })}
+            />
+            <span>Flow Arrows</span>
+          </label>
+
+          <label
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              fontSize: "12px",
+              color: "#0f172a",
+              cursor: "pointer",
+            }}
+          >
+            <input
+              type="checkbox"
+              data-testid="checkbox-canvas-pipe-labels"
+              checked={canvasShowPipeLabels}
+              onChange={(e) => setCanvasOverlayToggles({ canvasShowPipeLabels: e.target.checked })}
+            />
+            <span>Pipe Labels</span>
+          </label>
+
+          <label
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              fontSize: "12px",
+              color: "#0f172a",
+              cursor: "pointer",
+            }}
+          >
+            <input
+              type="checkbox"
+              data-testid="checkbox-canvas-spatial-flags"
+              checked={canvasShowSpatialFlags}
+              onChange={(e) => setCanvasOverlayToggles({ canvasShowSpatialFlags: e.target.checked })}
+            />
+            <span>Spatial Flags</span>
+          </label>
+        </div>
+
+        {/* Floorplan Underlay Button + Popover */}
+        <div style={{ position: "relative" }}>
+          <button
+            type="button"
+            data-testid="btn-canvas-underlay"
+            aria-expanded={isUnderlayOpen}
+            onClick={() => setIsUnderlayOpen((prev) => !prev)}
+            style={{
+              padding: "6px 10px",
+              fontSize: "12px",
+              fontWeight: 600,
+              borderRadius: "6px",
+              border: canvasUnderlay ? "1px solid #0284c7" : "1px solid #cbd5e1",
+              backgroundColor: canvasUnderlay ? "#e0f2fe" : "#ffffff",
+              color: "#0f172a",
+              cursor: "pointer",
+            }}
+          >
+            Floorplan Underlay
+          </button>
+
+          {isUnderlayOpen ? (
+            <dialog
+              open
+              data-testid="canvas-underlay-popover"
+              aria-label="Floorplan Underlay Controls"
+              style={{
+                position: "absolute",
+                top: "calc(100% + 6px)",
+                right: 0,
+                left: "auto",
+                margin: 0,
+                zIndex: 30,
+                width: "280px",
+                backgroundColor: "#ffffff",
+                border: "1px solid #cbd5e1",
+                borderRadius: "8px",
+                padding: "12px",
+                boxShadow: "0 10px 25px rgba(15, 23, 42, 0.2)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "10px",
+                fontSize: "12px",
+              }}
+            >
+              <div style={{ fontWeight: 700, color: "#0f172a" }}>Client-Side Floorplan Underlay</div>
+              <label style={{ display: "flex", flexDirection: "column", gap: "4px", color: "#334155" }}>
+                <span>Upload PNG / JPG / SVG</span>
+                <input
+                  data-testid="input-canvas-underlay-file"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  onChange={handleUnderlayUpload}
+                  style={{ fontSize: "11px" }}
+                />
+              </label>
+
+              {canvasUnderlay ? (
+                <>
+                  <div style={{ fontSize: "11px", color: "#475569", wordBreak: "break-all" }}>
+                    Active: {canvasUnderlay.name}
+                  </div>
+                  <label style={{ display: "flex", flexDirection: "column", gap: "2px", color: "#334155" }}>
+                    <span>Opacity ({Math.round(canvasUnderlay.opacity * 100)}%)</span>
+                    <input
+                      data-testid="input-canvas-underlay-opacity"
+                      type="range"
+                      min={0.05}
+                      max={1}
+                      step={0.05}
+                      value={canvasUnderlay.opacity}
+                      onChange={(e) =>
+                        setCanvasUnderlay({
+                          ...canvasUnderlay,
+                          opacity: Number(e.target.value),
+                        })
+                      }
+                    />
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: "2px", color: "#334155" }}>
+                    <span>Scale (ft / px)</span>
+                    <input
+                      data-testid="input-canvas-underlay-scale"
+                      type="number"
+                      min={0.005}
+                      max={5}
+                      step={0.01}
+                      value={canvasUnderlay.scaleFtPerPx}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        if (Number.isFinite(val) && val > 0) {
+                          setCanvasUnderlay({ ...canvasUnderlay, scaleFtPerPx: val });
+                        }
+                      }}
+                      style={{
+                        padding: "4px 6px",
+                        border: "1px solid #cbd5e1",
+                        borderRadius: "4px",
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    data-testid="btn-canvas-underlay-clear"
+                    onClick={() => setCanvasUnderlay(null)}
+                    style={{
+                      padding: "5px 8px",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      borderRadius: "5px",
+                      border: "1px solid #fca5a5",
+                      backgroundColor: "#fef2f2",
+                      color: "#991b1b",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Remove Underlay
+                  </button>
+                </>
+              ) : null}
+            </dialog>
+          ) : null}
+        </div>
+
+        <button
+          type="button"
+          data-testid="btn-canvas-reset-graph"
+          onClick={handleResetGraph}
+          style={{
+            padding: "6px 10px",
+            fontSize: "12px",
+            fontWeight: 600,
+            borderRadius: "6px",
+            border: "1px solid #cbd5e1",
+            backgroundColor: "#ffffff",
+            color: "#334155",
+            cursor: "pointer",
+          }}
+        >
+          Reset Graph
+        </button>
+
+        <button
+          type="button"
+          data-testid="btn-back-to-form"
+          onClick={() => setWorkspaceMode("FORM_AND_VERDICT")}
+          style={{
+            padding: "6px 12px",
+            fontSize: "12px",
+            fontWeight: 700,
+            borderRadius: "6px",
+            border: "1px solid #0f172a",
+            backgroundColor: "#0f172a",
+            color: "#ffffff",
+            cursor: "pointer",
+          }}
+        >
+          Back to Form &amp; Verdict
+        </button>
+      </div>
+    </div>
+  );
+}
