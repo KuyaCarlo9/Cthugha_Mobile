@@ -214,6 +214,33 @@ interface PreparedEdgeData {
   hwResistance: number;
 }
 
+const GRID_GEOMETRY_FITTING_TYPES: ReadonlySet<FittingCount["type"]> = new Set([
+  "ELBOW_45",
+  "ELBOW_90",
+  "TEE_THROUGH",
+  "TEE_BRANCH",
+  "REDUCER",
+]);
+
+function mergeAutoAndManualFittings(
+  autoFittings: readonly FittingCount[],
+  manualFittings: readonly FittingCount[],
+): FittingCount[] {
+  const merged = new Map<FittingCount["type"], number>();
+  for (const auto of autoFittings) {
+    if (auto.count > 0) merged.set(auto.type, auto.count);
+  }
+  for (const manual of manualFittings) {
+    if (manual.count <= 0) continue;
+    if (GRID_GEOMETRY_FITTING_TYPES.has(manual.type)) {
+      merged.set(manual.type, Math.max(merged.get(manual.type) ?? 0, manual.count));
+    } else {
+      merged.set(manual.type, (merged.get(manual.type) ?? 0) + manual.count);
+    }
+  }
+  return Array.from(merged.entries()).map(([type, count]) => ({ type, count }));
+}
+
 function prepareEdges(
   input: ProjectInput,
   nodes: readonly GraphNode[],
@@ -242,12 +269,8 @@ function prepareEdges(
       input.cFactorOverride,
     );
 
-    const activeFittings =
-      edge.fittings.length > 0
-        ? edge.fittings
-        : edge.autoDetectFittings
-          ? (edgeFittingsMap.get(edge.id) ?? [])
-          : [];
+    const autoList = edge.autoDetectFittings ? (edgeFittingsMap.get(edge.id) ?? []) : [];
+    const activeFittings = mergeAutoAndManualFittings(autoList, edge.fittings);
 
     let fittingEquivLengthFt = 0;
     let fittingLengthSource: "HEURISTIC_MULTIPLIER" | "EXACT_TABLE" | "NONE" = "NONE";
@@ -483,13 +506,15 @@ function solveNodalPressuresForFixedRoot(params: {
       }
     }
 
+    const storageRecK = evaluateHighPiledStorage(input)?.recommendedKFactor;
     for (let i = 0; i < nVars; i++) {
       const node = activeNodes[i];
       if (node.kind === "SPRINKLER" && activeSprinklerIds.has(node.id)) {
         if ((node.fixedFlowGpm ?? 0) > 0) {
           res[i] += node.fixedFlowGpm!;
         } else {
-          const k = node.kFactor ?? input.kFactor;
+          const rawK = node.kFactor ?? input.kFactor;
+          const k = storageRecK ? Math.max(rawK, storageRecK) : rawK;
           const pTotal = pTrial[i];
           let pvLocal = 0;
           if (input.includeVelocityPressure) {
@@ -977,10 +1002,6 @@ export function solveGriddedNodalMatrix(input: ProjectInput, geom: RemoteAreaGeo
     riserBaseFlowGpm,
     input.riserCustomValveLossPsi,
   );
-  const riserValveAllowancePsi =
-    riserValveEval.source === "VALVE_CURVE"
-      ? riserValveEval.totalLossPsi
-      : input.heuristics.riserValveLossPsi;
 
   const valveItems = [...riserValveEval.items];
   const hydraulicSteps: HydraulicStepRow[] = [];
@@ -1071,11 +1092,20 @@ export function solveGriddedNodalMatrix(input: ProjectInput, geom: RemoteAreaGeo
       ? (fluidProps.densityLbPerFt3 / 144.0) * dzTotal
       : elevationLossPsi(dzTotal);
 
+  const riserValveAllowancePsi =
+    riserValveEval.source === "VALVE_CURVE"
+      ? riserValveEval.totalLossPsi
+      : edgeValveLossSumPsi > 0
+        ? 0
+        : input.heuristics.riserValveLossPsi;
   const systemDemandPressurePsi = finalRun.rootPressurePsi + riserValveAllowancePsi;
 
   const branchStep = hydraulicSteps.find((s) => s.group === "BRANCH");
   const cmStep = hydraulicSteps.find((s) => s.group === "CROSS_MAIN");
   const fmStep = hydraulicSteps.find((s) => s.group === "FEED_MAIN");
+  const effectiveGridK = storageDemand
+    ? Math.max(input.kFactor, storageDemand.recommendedKFactor)
+    : input.kFactor;
 
   const griddedSolverSummary: GriddedSolverSummaryResult = {
     converged: finalRun.solveInstance.converged,
@@ -1097,11 +1127,11 @@ export function solveGriddedNodalMatrix(input: ProjectInput, geom: RemoteAreaGeo
     staticElevationLossPsi,
     riserValveAllowancePsi,
     remoteHeadFlowGpm:
-      input.kFactor * Math.sqrt(Math.max(7.0, finalRun.solveInstance.minOperatingSprinklerNormalPsi)),
+      effectiveGridK * Math.sqrt(Math.max(7.0, finalRun.solveInstance.minOperatingSprinklerNormalPsi)),
     remoteHeadPressurePsi: Math.max(7.0, finalRun.solveInstance.minOperatingSprinklerNormalPsi),
     remoteJunctionPressurePsi: finalRun.solveInstance.minOperatingSprinklerNormalPsi,
-    branchKFactorFull: branchStep?.headOrBranchKFactor ?? input.kFactor,
-    branchKFactorLast: branchStep?.headOrBranchKFactor ?? input.kFactor,
+    branchKFactorFull: branchStep?.headOrBranchKFactor ?? effectiveGridK,
+    branchKFactorLast: branchStep?.headOrBranchKFactor ?? effectiveGridK,
     cFactorUsed,
     recommendedCrossMainNominalIn: cmStep?.nominalIn ?? "3",
     recommendedFeedMainNominalIn: fmStep?.nominalIn ?? "4",

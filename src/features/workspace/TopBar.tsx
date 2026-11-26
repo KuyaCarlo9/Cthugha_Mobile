@@ -17,7 +17,7 @@ export function TopBar() {
   const openIn25DCanvas = useAFSSStore((s) => s.openIn25DCanvas);
 
   const [isPmePopoverOpen, setIsPmePopoverOpen] = useState(false);
-  const [importError, setImportError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<{ kind: "Import" | "Export"; message: string } | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
 
@@ -73,14 +73,20 @@ export function TopBar() {
 
   const handleExportJson = () => {
     if (inputReadiness === "AWAITING_REQUIRED_INPUT") {
-      setImportError("Complete all required conditional fields before exporting .afss.json.");
+      setImportError({
+        kind: "Export",
+        message: "Complete all required conditional fields before exporting .afss.json.",
+      });
       return;
     }
     setImportError(null);
     try {
       downloadProjectJsonFile(projectInput);
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : "Failed to export .afss.json file.");
+      setImportError({
+        kind: "Export",
+        message: err instanceof Error ? err.message : "Failed to export .afss.json file.",
+      });
     }
   };
 
@@ -92,7 +98,10 @@ export function TopBar() {
       const migrated = await readProjectJsonFile(file);
       loadProjectInput(migrated);
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : "Failed to import .afss.json file.");
+      setImportError({
+        kind: "Import",
+        message: err instanceof Error ? err.message : "Failed to import .afss.json file.",
+      });
     } finally {
       e.target.value = "";
     }
@@ -100,7 +109,17 @@ export function TopBar() {
 
   const handleExportPdf = async () => {
     if (inputReadiness === "AWAITING_REQUIRED_INPUT") {
-      setImportError("Complete all required conditional fields before exporting PDF report.");
+      setImportError({
+        kind: "Export",
+        message: "Complete all required conditional fields before exporting PDF report.",
+      });
+      return;
+    }
+    if (lastResult.status === "BLOCK") {
+      setImportError({
+        kind: "Export",
+        message: "Clear active engineering BLOCK conditions before exporting PDF report.",
+      });
       return;
     }
     setImportError(null);
@@ -108,7 +127,10 @@ export function TopBar() {
     try {
       await generateAndDownloadPdfReport(projectInput, lastResult, displayUnitSystem);
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : "Failed to generate PDF report.");
+      setImportError({
+        kind: "Export",
+        message: err instanceof Error ? err.message : "Failed to generate PDF report.",
+      });
     } finally {
       setIsExportingPdf(false);
     }
@@ -566,7 +588,9 @@ export function TopBar() {
           <button
             type="button"
             data-testid="btn-export-pdf"
-            disabled={isExportingPdf || inputReadiness === "AWAITING_REQUIRED_INPUT"}
+            disabled={
+              isExportingPdf || inputReadiness === "AWAITING_REQUIRED_INPUT" || lastResult.status === "BLOCK"
+            }
             onClick={handleExportPdf}
             style={{
               display: "inline-flex",
@@ -579,9 +603,18 @@ export function TopBar() {
               padding: "5px 12px",
               fontSize: "12px",
               fontWeight: 700,
-              opacity: isExportingPdf || inputReadiness === "AWAITING_REQUIRED_INPUT" ? 0.55 : 1,
+              opacity:
+                isExportingPdf ||
+                inputReadiness === "AWAITING_REQUIRED_INPUT" ||
+                lastResult.status === "BLOCK"
+                  ? 0.55
+                  : 1,
               cursor:
-                isExportingPdf || inputReadiness === "AWAITING_REQUIRED_INPUT" ? "not-allowed" : "pointer",
+                isExportingPdf ||
+                inputReadiness === "AWAITING_REQUIRED_INPUT" ||
+                lastResult.status === "BLOCK"
+                  ? "not-allowed"
+                  : "pointer",
             }}
           >
             <FileDown size={14} aria-hidden="true" />
@@ -603,7 +636,7 @@ export function TopBar() {
             fontSize: "12px",
           }}
         >
-          Import Error: {importError}
+          {importError.kind} Error: {importError.message}
         </div>
       ) : null}
     </header>

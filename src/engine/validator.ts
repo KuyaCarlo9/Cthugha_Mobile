@@ -154,6 +154,7 @@ export function validatePreSolve(input: ProjectInput): GuardrailFlag[] {
   // 4. Antifreeze > 40 gal requires Darcy-Weisbach friction model (NFPA 13 §28.2.2.1.3, GM-32)
   if (
     input.fluid &&
+    input.fluid.fluidType !== "WATER" &&
     input.fluid.antifreezeVolumeGal > nfpa13Data.constants.antifreezeMaxHazenWilliamsGal &&
     input.frictionModel !== "darcy-weisbach"
   ) {
@@ -161,7 +162,7 @@ export function validatePreSolve(input: ProjectInput): GuardrailFlag[] {
       code: "BLOCK_ANTIFREEZE_REQUIRES_DARCY",
       severity: "BLOCK",
       title: "Antifreeze System (> 40 gal) Requires Darcy-Weisbach Friction Model",
-      message: `Antifreeze system volume (${input.fluid.antifreezeVolumeGal} gal) exceeds the 40 gal (150 L) NFPA 13 §28.2.2.1.3 threshold where Hazen-Williams is prohibited; temperature-dependent Darcy-Weisbach calculation is mandatory.`,
+      message: `Antifreeze system volume (${input.fluid.antifreezeVolumeGal.toFixed(1)} gal) exceeds the 40 gal (150 L) NFPA 13 §28.2.2.1.3 threshold where Hazen-Williams is prohibited; temperature-dependent Darcy-Weisbach calculation is mandatory.`,
       citation: "NFPA 13 (2022) §28.2.2.1.3 & §8.6",
       remediation:
         'Switch frictionModel to "darcy-weisbach" to evaluate antifreeze viscosity and fluid-density static head.',

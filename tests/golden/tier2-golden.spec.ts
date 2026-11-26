@@ -1518,3 +1518,40 @@ describe("GLD-16 — Extended Coverage (20×20 ft, 5-Head Min) & Residential (4-
     ).toBe(true);
   });
 });
+
+describe("GLD-33: Water Preset Residual Antifreeze Volume & Rounded Block Message (GM-50)", () => {
+  it("does not block WATER fluidType with leftover antifreezeVolumeGal and rounds Darcy block volume to 1 decimal", () => {
+    const waterLeftover = solve(
+      buildTier2BaselineOh1Input({
+        frictionModel: "hazen-williams",
+        fluid: {
+          presetId: "WATER_68F",
+          fluidType: "WATER",
+          densityLbPerFt3: 62.4,
+          dynamicViscosityCp: 1.0,
+          antifreezeVolumeGal: 52.83441047,
+        },
+      }),
+    );
+    expect(waterLeftover.status).not.toBe("BLOCK");
+    expect(waterLeftover.flags.some((f) => f.code === "BLOCK_ANTIFREEZE_REQUIRES_DARCY")).toBe(false);
+
+    const glycolBlocked = solve(
+      buildTier2BaselineOh1Input({
+        frictionModel: "hazen-williams",
+        fluid: {
+          presetId: "PROPYLENE_GLYCOL_38PCT_20F",
+          fluidType: "PROPYLENE_GLYCOL",
+          densityLbPerFt3: 64.9,
+          dynamicViscosityCp: 35.0,
+          antifreezeVolumeGal: 52.83441047,
+        },
+      }),
+    );
+    expect(glycolBlocked.status).toBe("BLOCK");
+    const flag = glycolBlocked.flags.find((f) => f.code === "BLOCK_ANTIFREEZE_REQUIRES_DARCY");
+    expect(flag).toBeDefined();
+    expect(flag!.message).toContain("52.8 gal");
+    expect(flag!.message).not.toContain("52.8344");
+  });
+});

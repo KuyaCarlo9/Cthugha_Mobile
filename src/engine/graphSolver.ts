@@ -800,6 +800,11 @@ export function solveGeneralTreeDag(
     typeof (geom as { remoteHeadFlowGpm?: unknown }).remoteHeadFlowGpm === "number"
       ? (geom as { remoteHeadFlowGpm: number }).remoteHeadFlowGpm
       : undefined;
+  const storageRecK =
+    "storageDemand" in geom
+      ? (geom as { storageDemand?: { recommendedKFactor?: number } }).storageDemand?.recommendedKFactor
+      : undefined;
+  const effectiveDefaultK = storageRecK ? Math.max(input.kFactor, storageRecK) : input.kFactor;
 
   function computeLeafInit(
     node: GraphNode,
@@ -815,7 +820,12 @@ export function solveGeneralTreeDag(
       : resolveMaterialActualIdIn(input.pipeMaterialId, "1");
 
     if (node.kind === "SPRINKLER") {
-      const kNode = node.kFactor ?? input.kFactor;
+      const kNode =
+        node.kFactor !== undefined
+          ? storageRecK
+            ? Math.max(node.kFactor, storageRecK)
+            : node.kFactor
+          : effectiveDefaultK;
       const pMinNode = Math.max(7.0, node.minOperatingPressurePsi ?? 7.0);
 
       let q1: number;
@@ -826,7 +836,9 @@ export function solveGeneralTreeDag(
       } else {
         const useGeomFlow =
           geomRemoteFlowOpt !== undefined &&
-          (node.kFactor === undefined || Math.abs(node.kFactor - input.kFactor) < 1e-9);
+          (node.kFactor === undefined ||
+            Math.abs(node.kFactor - input.kFactor) < 1e-9 ||
+            (storageRecK !== undefined && kNode >= storageRecK));
         const minFlowFromPressure = sprinklerDischargeFlowGpm(kNode, pMinNode);
         q1 = Math.max(
           densityFlowDefault,

@@ -123,7 +123,7 @@ test.describe("E2E-18: Tier 3 Sprinkler Recommender Matrix, Equipment Nodes, A11
     const filePath = await download.path();
     expect(filePath).toBeTruthy();
 
-    const pdfText = new TextDecoder("utf-8").decode(fs.readFileSync(filePath!));
+    const pdfText = new TextDecoder("windows-1252").decode(fs.readFileSync(filePath!));
     expect(pdfText.startsWith("%PDF-1.4")).toBe(true);
     expect(pdfText).toContain("6E. SPRINKLER RECOMMENDER MATRIX");
     expect(pdfText).toContain("6F. 2.5D SPATIAL LAYOUT");

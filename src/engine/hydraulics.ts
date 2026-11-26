@@ -20,7 +20,7 @@ import type {
 import { autoSizeGraphTree } from "./autoSizer";
 import { isLegacyTier1PartialGraph, solveGeneralTreeDag } from "./graphSolver";
 import { type GriddedSolverSummaryResult, solveGriddedNodalMatrix } from "./griddedSolver";
-import { evaluateHighPiledStorage } from "./storage";
+import { evaluateHighPiledStorage, type StorageDemandResult } from "./storage";
 import { evaluateRiserValves } from "./valves";
 
 // NFPA 13 (2022) Table 28.2.3.1.1 Equivalent Schedule 40 Steel Pipe Lengths (ft) at C=120
@@ -812,6 +812,7 @@ export interface RemoteAreaGeometryLike {
   remoteHeadFlowGpm?: number;
   remoteHeadPressurePsi?: number;
   sprinklerCurveMode?: SprinklerCurveMode;
+  storageDemand?: StorageDemandResult;
 }
 
 export interface SynthesizedNetworkLike {
@@ -1054,6 +1055,12 @@ export function solveTreeHydraulics(
   const branch1Fittings =
     branch1Edges && branch1Edges.length === nb ? branch1Edges.map((e) => e.fittings) : undefined;
 
+  const resolvedStorageDemand = geom.storageDemand ?? evaluateHighPiledStorage(input);
+  const effectiveKFactor =
+    typeof resolvedStorageDemand?.recommendedKFactor === "number"
+      ? Math.max(input.kFactor, resolvedStorageDemand.recommendedKFactor)
+      : input.kFactor;
+
   // Step 1: Walk remote branch b = 1 (Nb heads) to J_1
   const branch1Solve = solveSingleBranchLine({
     branchIndex: 1,
@@ -1065,7 +1072,7 @@ export function solveTreeHydraulics(
         : geom.spacingAlongBranchFt / 2.0,
     designDensityGpmPerFt2: geom.designDensityGpmPerFt2,
     coveragePerHeadFt2: geom.coveragePerHeadFt2,
-    kFactor: input.kFactor,
+    kFactor: effectiveKFactor,
     cFactor,
     pipeMaterialId: input.pipeMaterialId,
     hazardClass: input.hazardClass,
@@ -1101,7 +1108,7 @@ export function solveTreeHydraulics(
       spacingAlongBranchFt: geom.spacingAlongBranchFt,
       designDensityGpmPerFt2: geom.designDensityGpmPerFt2,
       coveragePerHeadFt2: geom.coveragePerHeadFt2,
-      kFactor: input.kFactor,
+      kFactor: effectiveKFactor,
       cFactor,
       pipeMaterialId: input.pipeMaterialId,
       hazardClass: input.hazardClass,

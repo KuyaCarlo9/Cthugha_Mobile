@@ -299,7 +299,7 @@ describe("L2-GUARDED Tier 2 Store Actions & PDF Report Sections (GM-30..GM-35)",
 
       for (const unitSystem of ["SI", "US"] as const) {
         const pdfBytes = await buildPdfReportBytes(input, result, unitSystem);
-        const pdfText = Buffer.from(pdfBytes).toString("utf8");
+        const pdfText = new TextDecoder("windows-1252").decode(pdfBytes);
 
         expect(pdfText.startsWith("%PDF-1.4")).toBe(true);
         expect(pdfText.trimEnd().endsWith("%%EOF")).toBe(true);

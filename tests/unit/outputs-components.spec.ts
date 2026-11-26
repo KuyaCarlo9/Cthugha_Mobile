@@ -626,5 +626,40 @@ describe("Output Layer Components (src/features/outputs/)", () => {
       expect(autoSummary.textContent).toContain("Converged");
       expect(autoSummary.textContent).toContain("E_RISER");
     });
+
+    it("SupplyDemandChartL2 aligns Municipal Booster ΔP cushion bracket with availablePressureAtDemandPsi (H3)", () => {
+      const boosterRes = solve(
+        buildGld01Input({
+          hazardClass: "EH1",
+          supply: {
+            mode: "MUNICIPAL",
+            staticPressurePsi: 65,
+            residualPressurePsi: 35,
+            testFlowGpm: 500,
+            allowableLeakageGalPer10Min: 10,
+          },
+        }),
+      );
+      expect(boosterRes.status).not.toBe("BLOCK");
+      expect(boosterRes.payload?.equipment.isBoosterOnMunicipal).toBe(true);
+
+      render(
+        React.createElement(SupplyDemandChartL2, {
+          inputReadiness: "READY",
+          lastResult: boosterRes,
+          displayUnitSystem: "US",
+        }),
+      );
+
+      const bracketText = screen.getByTestId("safety-margin-bracket").textContent ?? "";
+      const expectedMarginPsi = boosterRes.payload!.demand.safetyMarginPsi;
+      // Operating flow pump discharge minus demand must equal at least the safety margin (aligned with curves)
+      const match = /ΔP\s+\+?([0-9.]+)\s+psi/i.exec(bracketText);
+      expect(match).not.toBeNull();
+      const plottedCushionPsi = Number(match![1]);
+      expect(plottedCushionPsi).toBeGreaterThanOrEqual(expectedMarginPsi - 0.5);
+      // Should be near rated/safety margin, not inflated by (static - residual) suction offset
+      expect(plottedCushionPsi).toBeLessThan(expectedMarginPsi + 25);
+    });
   });
 });

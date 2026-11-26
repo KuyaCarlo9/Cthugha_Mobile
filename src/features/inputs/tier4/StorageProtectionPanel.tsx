@@ -119,7 +119,7 @@ export function StorageProtectionPanel() {
             displayUnitSystem={displayUnitSystem}
             disabled={!cfg.enabled}
             minUS={1}
-            maxUS={40}
+            maxUS={40.05}
             unitBadge={lengthUnit}
             onCommitUS={(val) => {
               if (val !== undefined && val > 0) {

@@ -12,6 +12,10 @@ const RISER_VALVE_ORDER: ValveAssemblyId[] = [
   "DRY_PIPE_VALVE",
   "BUTTERFLY_OSY_CONTROL",
   "BASKET_STRAINER",
+  "OSY_GATE_CV",
+  "SWING_CHECK_CV",
+  "PRV_PRESSURE_REDUCING",
+  "DELUGE_VALVE",
 ];
 
 const EDGE_MATERIALS: Array<{ id: PipeMaterialId; label: string }> = [
@@ -42,6 +46,12 @@ function formatEdgeNominal(nominalIn: NominalPipeSize, isSI: boolean): string {
 export function NetworkDagTableEditor() {
   const projectInput = useAFSSStore((s) => s.projectInput);
   const displayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
+  const lastResult = useAFSSStore((s) => s.lastResult);
+
+  const solvedNominalByEdgeId = new Map<string, NominalPipeSize>();
+  for (const row of lastResult.payload?.hydraulicSteps ?? []) {
+    solvedNominalByEdgeId.set(row.edgeId, row.nominalIn);
+  }
 
   const seedGraphFromIdealizedTree = useAFSSStore((s) => s.seedGraphFromIdealizedTree);
   const resetNetworkToIdealizedTree = useAFSSStore((s) => s.resetNetworkToIdealizedTree);
@@ -202,22 +212,42 @@ export function NetworkDagTableEditor() {
                         </div>
                       </td>
                       <td data-label="Size" className="px-2 py-1.5">
-                        <select
-                          name={`edgeNominal-${edge.id}`}
-                          aria-label={`Nominal size for ${edge.id}`}
-                          data-testid={`select-edge-nominal-${edge.id}`}
-                          value={edge.nominalIn}
-                          onChange={(e) =>
-                            updateGraphEdge(edge.id, { nominalIn: e.target.value as NominalPipeSize })
-                          }
-                          className="min-w-[96px] rounded border border-slate-300 bg-white px-1.5 py-1 text-xs text-slate-900"
-                        >
-                          {availSizes.map((sz) => (
-                            <option key={sz} value={sz}>
-                              {formatEdgeNominal(sz, isSI)}
-                            </option>
-                          ))}
-                        </select>
+                        {(() => {
+                          const solvedNominal = solvedNominalByEdgeId.get(edge.id);
+                          const isAutoResized =
+                            Boolean(projectInput.autoSizeUnlockedEdges) &&
+                            !edge.isSizeLocked &&
+                            solvedNominal !== undefined &&
+                            solvedNominal !== edge.nominalIn;
+                          return (
+                            <>
+                              <select
+                                name={`edgeNominal-${edge.id}`}
+                                aria-label={`Nominal size for ${edge.id}`}
+                                data-testid={`select-edge-nominal-${edge.id}`}
+                                value={edge.nominalIn}
+                                onChange={(e) =>
+                                  updateGraphEdge(edge.id, { nominalIn: e.target.value as NominalPipeSize })
+                                }
+                                className="min-w-[96px] rounded border border-slate-300 bg-white px-1.5 py-1 text-xs text-slate-900"
+                              >
+                                {availSizes.map((sz) => (
+                                  <option key={sz} value={sz}>
+                                    {formatEdgeNominal(sz, isSI)}
+                                  </option>
+                                ))}
+                              </select>
+                              {isAutoResized ? (
+                                <div
+                                  data-testid={`edge-solved-size-${edge.id}`}
+                                  className="mt-0.5 text-[10px] font-semibold text-sky-700"
+                                >
+                                  Solved: {formatEdgeNominal(solvedNominal, isSI)}
+                                </div>
+                              ) : null}
+                            </>
+                          );
+                        })()}
                       </td>
                       <td data-label="Material" className="px-2 py-1.5">
                         <select

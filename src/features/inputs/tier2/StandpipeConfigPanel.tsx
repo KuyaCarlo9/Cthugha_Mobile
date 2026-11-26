@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { NominalPipeSize } from "../../../schema/afss.schema";
 import { useAFSSStore } from "../../../store/useAFSSStore";
 import { UnitNumericInput } from "../UnitNumericInput";
@@ -17,6 +18,12 @@ export function StandpipeConfigPanel() {
   const fullySprinklered = standpipe?.fullySprinklered ?? true;
   const topOutletResidualPsi = standpipe?.topOutletResidualPsi ?? 100;
   const standpipeRiserNominalIn = standpipe?.standpipeRiserNominalIn ?? "4";
+
+  const [countDraft, setCountDraft] = useState<string>(String(count));
+
+  useEffect(() => {
+    setCountDraft(String(count));
+  }, [count]);
 
   return (
     <div className="space-y-3">
@@ -46,22 +53,42 @@ export function StandpipeConfigPanel() {
           </label>
           <input
             id="tier2-standpipe-count"
-            type="number"
-            min={0}
-            max={20}
-            step={1}
+            type="text"
+            inputMode="numeric"
             data-testid="input-standpipe-count"
-            value={count}
+            disabled={!enabled}
+            value={countDraft}
             onChange={(e) => {
-              const parsed = Number.parseInt(e.target.value, 10);
-              if (Number.isFinite(parsed)) {
+              const raw = e.target.value;
+              setCountDraft(raw);
+              if (raw.trim() === "") return;
+              const parsed = Number.parseInt(raw, 10);
+              if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 20) {
                 setStandpipeConfig({
                   enabled: enabled || parsed > 0,
-                  standpipeCount: Math.max(0, Math.min(20, parsed)),
+                  standpipeCount: parsed,
                 });
               }
             }}
-            className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+            onBlur={() => {
+              const parsed = Number.parseInt(countDraft, 10);
+              if (Number.isFinite(parsed)) {
+                const clamped = Math.max(0, Math.min(20, parsed));
+                setStandpipeConfig({
+                  enabled: enabled || clamped > 0,
+                  standpipeCount: clamped,
+                });
+                setCountDraft(String(clamped));
+              } else {
+                setCountDraft(String(count));
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                (e.currentTarget as HTMLInputElement).blur();
+              }
+            }}
+            className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-400"
           />
         </div>
 
@@ -72,11 +99,12 @@ export function StandpipeConfigPanel() {
           <select
             id="tier2-standpipe-class"
             data-testid="select-standpipe-class"
+            disabled={!enabled}
             value={standpipeClass}
             onChange={(e) =>
               setStandpipeConfig({ standpipeClass: e.target.value as "CLASS_I" | "CLASS_III" })
             }
-            className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+            className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-400"
           >
             <option value="CLASS_I">Class I (2-1/2&quot; Fire Dept. Connections)</option>
             <option value="CLASS_III">Class III (Combined Class I &amp; II)</option>
@@ -89,9 +117,10 @@ export function StandpipeConfigPanel() {
           id="tier2-standpipe-fully-sprinklered"
           type="checkbox"
           data-testid="checkbox-standpipe-fully-sprinklered"
+          disabled={!enabled}
           checked={fullySprinklered}
           onChange={(e) => setStandpipeConfig({ fullySprinklered: e.target.checked })}
-          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
         />
         <label htmlFor="tier2-standpipe-fully-sprinklered" className="text-xs font-medium text-slate-700">
           Building Is Fully Sprinklered (NFPA 14 §7.10.1.1.5 cap 1,000 gpm; governs max vs. additive)
@@ -109,6 +138,7 @@ export function StandpipeConfigPanel() {
             valueUS={topOutletResidualPsi}
             unitCategory="PRESSURE_PSI"
             displayUnitSystem={displayUnitSystem}
+            disabled={!enabled}
             onCommitUS={(val) => {
               if (val !== undefined && val > 0) {
                 setStandpipeConfig({ topOutletResidualPsi: val });
@@ -129,11 +159,12 @@ export function StandpipeConfigPanel() {
           <select
             id="tier2-standpipe-riser-size"
             data-testid="select-standpipe-riser-size"
+            disabled={!enabled}
             value={standpipeRiserNominalIn}
             onChange={(e) =>
               setStandpipeConfig({ standpipeRiserNominalIn: e.target.value as NominalPipeSize })
             }
-            className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+            className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-400"
           >
             {STANDPIPE_RISER_SIZES.map((sz) => (
               <option key={sz} value={sz}>

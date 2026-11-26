@@ -354,4 +354,52 @@ describe("Tier 3 2.5D Canvas Components", () => {
     if (restoredAfterCtrlZ.kind !== "graph") throw new Error("Expected graph");
     expect(restoredAfterCtrlZ.edges.length).toBe(edgeCountBefore);
   });
+
+  it("supports manual edge length editing when 3D length is disabled (C2) and adds default boundary (H7)", () => {
+    render(
+      React.createElement(
+        "div",
+        null,
+        React.createElement(LayoutCanvas25D),
+        React.createElement(CanvasInspector),
+      ),
+    );
+
+    const net = useAFSSStore.getState().projectInput.network;
+    if (net.kind !== "graph") throw new Error("Expected graph");
+    const firstEdge = net.edges[0];
+    act(() => {
+      useAFSSStore.getState().setSelectedCanvasEdgeId(firstEdge.id);
+    });
+
+    fireEvent.click(screen.getByTestId("inspector-edge-3d-length"));
+    const lengthInput = screen.getByTestId("inspector-edge-length");
+    fireEvent.focus(lengthInput);
+    fireEvent.change(lengthInput, { target: { value: "9.5" } });
+    fireEvent.blur(lengthInput);
+
+    const updatedNet = useAFSSStore.getState().projectInput.network;
+    if (updatedNet.kind !== "graph") throw new Error("Expected graph");
+    const updatedEdge = updatedNet.edges.find((e) => e.id === firstEdge.id)!;
+    expect(updatedEdge.use3DGeometryLength).toBe(false);
+    expect(updatedEdge.lengthFt).toBeCloseTo(9.5 / FT_TO_M, 5);
+
+    // Strip boundaries in store and verify btn-add-default-boundary restores ROOM_1
+    act(() => {
+      useAFSSStore.setState((s) => ({
+        projectInput:
+          s.projectInput.network.kind === "graph"
+            ? {
+                ...s.projectInput,
+                network: { ...s.projectInput.network, boundaries: [] },
+              }
+            : s.projectInput,
+      }));
+    });
+    fireEvent.click(screen.getByTestId("inspector-tab-room"));
+    fireEvent.click(screen.getByTestId("btn-add-default-boundary"));
+    const netAfterRoom = useAFSSStore.getState().projectInput.network;
+    if (netAfterRoom.kind !== "graph") throw new Error("Expected graph");
+    expect(netAfterRoom.boundaries?.length).toBe(1);
+  });
 });

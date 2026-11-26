@@ -140,7 +140,9 @@ export function SupplyDemandChartL2(props: SupplyDemandChartL2Props) {
   const operatingFlowGpm = equipment.firePumpRequired ? demand.pumpDemandFlowGpm : demand.tankDemandFlowGpm;
 
   const minSuctionPsi = equipment.firePumpRequired
-    ? equipment.churnTotalDischargePressurePsi - equipment.churnNetPressurePsi
+    ? equipment.isBoosterOnMunicipal
+      ? Math.max(0, equipment.municipalEvaluation?.availablePressureAtDemandPsi ?? 0)
+      : equipment.churnTotalDischargePressurePsi - equipment.churnNetPressurePsi
     : 0;
 
   const supplyAtOperatingPsi = equipment.firePumpRequired

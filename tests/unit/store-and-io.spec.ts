@@ -288,7 +288,7 @@ describe("L2-GUARDED Store, JSON IO & PDF Report Export (GM-03, GM-26, E2E-04, E
       const bytesB = await buildPdfReportBytes(cleanInput, cleanResult, "SI");
       expect(bytesA).toEqual(bytesB);
 
-      const textClean = Buffer.from(bytesA).toString("utf8");
+      const textClean = new TextDecoder("windows-1252").decode(bytesA);
       expect(textClean.startsWith("%PDF-1.4")).toBe(true);
       expect(textClean.trimEnd().endsWith("%%EOF")).toBe(true);
       expect(textClean).toContain("PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL");
@@ -316,8 +316,42 @@ describe("L2-GUARDED Store, JSON IO & PDF Report Export (GM-03, GM-26, E2E-04, E
       expect(warnResult.status).toBe("WARN");
 
       const warnBytes = await buildPdfReportBytes(warnInput, warnResult, "US");
-      const textWarn = Buffer.from(warnBytes).toString("utf8");
+      const textWarn = new TextDecoder("windows-1252").decode(warnBytes);
       expect(textWarn).toContain("WARNING: OVERRIDES / HEURISTICS ACTIVE");
+    });
+
+    it("enforces GM-50 store state integrity (C6 layout reset, Live #2 water preset clear, H7 boundary seed)", () => {
+      const store = useAFSSStore.getState();
+
+      // C6: resetNetworkToIdealizedTree clears gridded layout & costOptimizeGrid
+      store.applyPermitReadyPreset();
+      expect(useAFSSStore.getState().projectInput.layout).toBe("gridded");
+      useAFSSStore.getState().setCostOptimizeGrid(true);
+      useAFSSStore.getState().resetNetworkToIdealizedTree();
+      expect(useAFSSStore.getState().projectInput.network.kind).toBe("idealized-tree");
+      expect(useAFSSStore.getState().projectInput.layout).toBe("tree");
+      expect(useAFSSStore.getState().projectInput.costOptimizeGrid).toBe(false);
+
+      // Live #2: Switching back to WATER_68F clears leftover antifreezeVolumeGal
+      useAFSSStore.getState().setFluidPreset("PROPYLENE_GLYCOL_38PCT_20F");
+      useAFSSStore.getState().setFluidCustom({ antifreezeVolumeGal: 80 });
+      useAFSSStore.getState().setFluidPreset("WATER_68F");
+      expect(useAFSSStore.getState().projectInput.fluid?.fluidType).toBe("WATER");
+      expect(useAFSSStore.getState().projectInput.fluid?.antifreezeVolumeGal).toBe(0);
+
+      // H7: openIn25DCanvas auto-seeds boundary on graph without boundaries, and addDefaultCanvasBoundary works
+      useAFSSStore.getState().seedGraphFromIdealizedTree();
+      useAFSSStore.getState().openIn25DCanvas();
+      const seededNet = useAFSSStore.getState().projectInput.network;
+      if (seededNet.kind !== "graph") throw new Error("Expected graph");
+      expect((seededNet.boundaries ?? []).length).toBeGreaterThan(0);
+
+      useAFSSStore.getState().resetToDefaults();
+      useAFSSStore.getState().seedGraphFromIdealizedTree();
+      useAFSSStore.getState().addDefaultCanvasBoundary();
+      const manualNet = useAFSSStore.getState().projectInput.network;
+      if (manualNet.kind !== "graph") throw new Error("Expected graph");
+      expect(manualNet.boundaries?.[0]?.id).toBe("ROOM_1");
     });
   });
 });

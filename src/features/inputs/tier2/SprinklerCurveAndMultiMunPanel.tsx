@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { SprinklerCurveMode } from "../../../schema/afss.schema";
 import { useAFSSStore } from "../../../store/useAFSSStore";
 import { UnitNumericInput } from "../UnitNumericInput";
@@ -19,6 +20,11 @@ export function SprinklerCurveAndMultiMunPanel() {
 
   const curveMode: SprinklerCurveMode = projectInput.sprinklerCurveMode ?? "STANDARD_SPRAY";
   const residentialHeads = projectInput.residentialCompartmentHeads ?? 4;
+  const [headsDraft, setHeadsDraft] = useState<string>(String(residentialHeads));
+
+  useEffect(() => {
+    setHeadsDraft(String(residentialHeads));
+  }, [residentialHeads]);
   const additionalTests =
     projectInput.supply.mode === "MUNICIPAL" ? (projectInput.supply.additionalFlowTests ?? []) : [];
 
@@ -48,19 +54,36 @@ export function SprinklerCurveAndMultiMunPanel() {
           </label>
           <input
             id="tier2-residential-heads"
-            type="number"
-            min={1}
-            max={4}
-            step={1}
+            type="text"
+            inputMode="numeric"
             data-testid="input-residential-heads"
-            value={residentialHeads}
+            disabled={curveMode !== "RESIDENTIAL"}
+            value={headsDraft}
             onChange={(e) => {
-              const parsed = Number.parseInt(e.target.value, 10);
-              if (Number.isFinite(parsed)) {
-                setResidentialCompartmentHeads(Math.max(1, Math.min(4, parsed)));
+              const raw = e.target.value;
+              setHeadsDraft(raw);
+              if (raw.trim() === "") return;
+              const parsed = Number.parseInt(raw, 10);
+              if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 4) {
+                setResidentialCompartmentHeads(parsed);
               }
             }}
-            className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+            onBlur={() => {
+              const parsed = Number.parseInt(headsDraft, 10);
+              if (Number.isFinite(parsed)) {
+                const clamped = Math.max(1, Math.min(4, parsed));
+                setResidentialCompartmentHeads(clamped);
+                setHeadsDraft(String(clamped));
+              } else {
+                setHeadsDraft(String(residentialHeads));
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                (e.currentTarget as HTMLInputElement).blur();
+              }
+            }}
+            className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-400"
           />
         </div>
       </div>

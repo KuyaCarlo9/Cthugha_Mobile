@@ -48,8 +48,15 @@ export function PrimaryInputsL1() {
 
   const isGraphMode = projectInput.network.kind === "graph";
   const elevFt =
-    projectInput.network.kind === "idealized-tree" ? projectInput.network.highestSprinklerElevFt : 0;
-  const mainRunFt = projectInput.network.kind === "idealized-tree" ? projectInput.network.mainRunFt : 180;
+    projectInput.network.kind === "idealized-tree"
+      ? projectInput.network.highestSprinklerElevFt
+      : projectInput.network.nodes.length > 0
+        ? Math.max(0, ...projectInput.network.nodes.map((n) => n.zFt))
+        : 0;
+  const mainRunFt =
+    projectInput.network.kind === "idealized-tree"
+      ? projectInput.network.mainRunFt
+      : projectInput.network.edges.reduce((sum, e) => sum + e.lengthFt, 0);
 
   const handleHazardChange = (val: string) => {
     if (val === "RIRR_HELPER") {
@@ -169,20 +176,22 @@ export function PrimaryInputsL1() {
               type="checkbox"
               data-testid="checkbox-qr-heads"
               checked={projectInput.isQuickResponse && !isQrDisabled}
-              disabled={isQrDisabled}
+              disabled={isQrDisabled || isGraphMode}
               title={
-                isQrDisabled
-                  ? "NFPA 13 §19.2.3.2.3.1 prohibits QR area reduction on dry or Extra Hazard systems"
-                  : "Apply Quick-Response sprinkler design area reduction (NFPA 13 §19.2.3.2.3.1)"
+                isGraphMode
+                  ? "Managed by Graph topology in Graph / 2.5D mode"
+                  : isQrDisabled
+                    ? "NFPA 13 §19.2.3.2.3.1 prohibits QR area reduction on dry or Extra Hazard systems"
+                    : "Apply Quick-Response sprinkler design area reduction (NFPA 13 §19.2.3.2.3.1)"
               }
               onChange={(e) => setQuickResponse(e.target.checked)}
               className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
             />
             <label
               htmlFor="l1-qr-heads"
-              className={`text-sm font-medium ${isQrDisabled ? "text-slate-400" : "text-slate-800"}`}
+              className={`text-sm font-medium ${isQrDisabled || isGraphMode ? "text-slate-400" : "text-slate-800"}`}
             >
-              Quick-Response (QR) Sprinklers
+              Quick-Response (QR) Sprinklers{isGraphMode ? " (Managed by Graph)" : ""}
             </label>
           </div>
 
@@ -220,12 +229,16 @@ export function PrimaryInputsL1() {
             id="l1-sloped-ceiling"
             type="checkbox"
             data-testid="checkbox-sloped-ceiling"
+            disabled={isGraphMode}
             checked={projectInput.isSlopedCeilingOver2In12}
             onChange={(e) => setSlopedCeiling(e.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
           />
-          <label htmlFor="l1-sloped-ceiling" className="text-sm font-medium text-slate-800">
-            Sloped Ceiling (&gt; 2:12 pitch / 9.5°)
+          <label
+            htmlFor="l1-sloped-ceiling"
+            className={`text-sm font-medium ${isGraphMode ? "text-slate-400" : "text-slate-800"}`}
+          >
+            Sloped Ceiling (&gt; 2:12 pitch / 9.5°){isGraphMode ? " (Managed by Graph)" : ""}
           </label>
         </div>
 

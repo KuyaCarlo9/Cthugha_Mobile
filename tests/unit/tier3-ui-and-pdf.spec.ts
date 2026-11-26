@@ -260,7 +260,17 @@ describe("Tier 3 UI Components, 2.5D Workspace & PDF Report Sections", () => {
 
     const res = solve(graphInput);
     const bytes = await buildPdfReportBytes(graphInput, res, "SI");
-    const pdfText = new TextDecoder("utf-8").decode(bytes);
+    const pdfText = new TextDecoder("windows-1252").decode(bytes);
+
+    // H8: True single-byte WinAnsi encoding (em-dash 0x97, zero UTF-8 mojibake 0xE2 0x80 0x94)
+    expect(bytes.includes(0x97)).toBe(true);
+    let hasUtf8EmDash = false;
+    for (let i = 0; i < bytes.length - 2; i++) {
+      if (bytes[i] === 0xe2 && bytes[i + 1] === 0x80 && bytes[i + 2] === 0x94) {
+        hasUtf8EmDash = true;
+      }
+    }
+    expect(hasUtf8EmDash).toBe(false);
 
     expect(pdfText.startsWith("%PDF-1.4")).toBe(true);
     expect(pdfText).toContain("PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL");
@@ -282,7 +292,7 @@ describe("Tier 3 UI Components, 2.5D Workspace & PDF Report Sections", () => {
     const blockedRes = solve(blockedInput);
     expect(blockedRes.payload).toBeNull();
     const blockedBytes = await buildPdfReportBytes(blockedInput, blockedRes, "SI");
-    const blockedText = new TextDecoder("utf-8").decode(blockedBytes);
+    const blockedText = new TextDecoder("windows-1252").decode(blockedBytes);
     expect(blockedText).toContain("6E. SPRINKLER RECOMMENDER MATRIX");
     expect(blockedText).toContain("ESFR");
     expect(blockedText).toContain("[Tier 4 Advisory]");

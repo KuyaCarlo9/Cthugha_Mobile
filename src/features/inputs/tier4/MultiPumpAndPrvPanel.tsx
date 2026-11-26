@@ -1,6 +1,7 @@
 import type { HighRisePrvConfig, MultiPumpConfig } from "../../../schema/afss.schema";
 import { useAFSSStore } from "../../../store/useAFSSStore";
 import { formatFlow, formatPipeNominal, formatPressure } from "../../outputs/formatters";
+import { UnitNumericInput } from "../UnitNumericInput";
 
 export function MultiPumpAndPrvPanel() {
   const projectInput = useAFSSStore((s) => s.projectInput);
@@ -120,45 +121,55 @@ export function MultiPumpAndPrvPanel() {
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <div className="space-y-1">
             <label htmlFor="t4-prv-max-psi" className="block font-medium text-slate-700">
-              Max Zone Working Pressure (psi)
+              Max Zone Working Pressure ({displayUnitSystem === "SI" ? "bar" : "psi"})
             </label>
-            <input
+            <UnitNumericInput
               id="t4-prv-max-psi"
               data-testid="input-prv-max-working-psi"
-              type="number"
-              min={100}
-              max={250}
+              valueUS={prv.maxZoneWorkingPressurePsi ?? 175}
+              unitCategory="PRESSURE_PSI"
+              displayUnitSystem={displayUnitSystem}
               disabled={!prv.enabled}
-              value={prv.maxZoneWorkingPressurePsi ?? 175}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v) && v >= 100) {
-                  setHighRisePrvConfig({ ...prv, maxZoneWorkingPressurePsi: Math.min(250, v) });
+              minUS={100}
+              maxUS={250}
+              displayDecimalsSI={2}
+              displayDecimalsUS={0}
+              onCommitUS={(v) => {
+                if (v !== undefined) {
+                  setHighRisePrvConfig({
+                    ...prv,
+                    maxZoneWorkingPressurePsi: Math.max(100, Math.min(250, v)),
+                  });
                 }
               }}
-              className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs disabled:bg-slate-100"
+              className="!px-2 !py-1.5 !text-xs"
             />
           </div>
 
           <div className="space-y-1">
             <label htmlFor="t4-prv-zone-ft" className="block font-medium text-slate-700">
-              Zone Vertical Interval (ft)
+              Zone Vertical Interval ({displayUnitSystem === "SI" ? "m" : "ft"})
             </label>
-            <input
+            <UnitNumericInput
               id="t4-prv-zone-ft"
               data-testid="input-prv-zone-height-ft"
-              type="number"
-              min={30}
-              max={500}
+              valueUS={prv.zoneHeightFt ?? 150}
+              unitCategory="LENGTH_FT"
+              displayUnitSystem={displayUnitSystem}
               disabled={!prv.enabled}
-              value={prv.zoneHeightFt ?? 150}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v) && v >= 30) {
-                  setHighRisePrvConfig({ ...prv, zoneHeightFt: Math.min(500, v) });
+              minUS={30}
+              maxUS={500}
+              displayDecimalsSI={1}
+              displayDecimalsUS={0}
+              onCommitUS={(v) => {
+                if (v !== undefined) {
+                  setHighRisePrvConfig({
+                    ...prv,
+                    zoneHeightFt: Math.max(30, Math.min(500, v)),
+                  });
                 }
               }}
-              className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs disabled:bg-slate-100"
+              className="!px-2 !py-1.5 !text-xs"
             />
           </div>
         </div>

@@ -239,27 +239,35 @@ export function computeBoqSummary(params: {
   const totalPipeLengthFt = pipeLines.reduce((s, p) => s + p.totalLengthFt, 0);
   const totalEstimatedCostIndex = pipeLines.reduce((s, p) => s + p.estimatedCostIndex, 0);
 
-  // 3. Fittings
+  // 3. Fittings (merge auto-detected + manual identical to spatialDetector / griddedSolver)
+  const geometryFittingTypes = new Set(["ELBOW_45", "ELBOW_90", "TEE_THROUGH", "TEE_BRANCH", "REDUCER"]);
   const fittingMap = new Map<string, { type: string; nominalIn: NominalPipeSize; count: number }>();
   if (input.network.kind === "graph") {
     const detectedByEdge = new Map((autoDetectedFittings ?? []).map((d) => [d.edgeId, d.fittings]));
     const stepByEdge = new Map(hydraulicSteps.map((s) => [s.edgeId, s]));
     for (const edge of input.network.edges) {
       const nom = stepByEdge.get(edge.id)?.nominalIn ?? edge.nominalIn;
-      const list =
-        edge.fittings.length > 0
-          ? edge.fittings
-          : edge.autoDetectFittings
-            ? (detectedByEdge.get(edge.id) ?? [])
-            : [];
-      for (const f of list) {
-        if (f.count <= 0) continue;
-        const key = `${f.type}|${nom}`;
+      const autoList = edge.autoDetectFittings ? (detectedByEdge.get(edge.id) ?? []) : [];
+      const mergedByType = new Map<string, number>();
+      for (const a of autoList) {
+        if (a.count > 0) mergedByType.set(a.type, a.count);
+      }
+      for (const m of edge.fittings) {
+        if (m.count <= 0) continue;
+        if (geometryFittingTypes.has(m.type)) {
+          mergedByType.set(m.type, Math.max(mergedByType.get(m.type) ?? 0, m.count));
+        } else {
+          mergedByType.set(m.type, (mergedByType.get(m.type) ?? 0) + m.count);
+        }
+      }
+      for (const [type, count] of mergedByType.entries()) {
+        if (count <= 0) continue;
+        const key = `${type}|${nom}`;
         const prev = fittingMap.get(key);
         if (prev) {
-          prev.count += f.count;
+          prev.count += count;
         } else {
-          fittingMap.set(key, { type: f.type, nominalIn: nom, count: f.count });
+          fittingMap.set(key, { type, nominalIn: nom, count });
         }
       }
     }

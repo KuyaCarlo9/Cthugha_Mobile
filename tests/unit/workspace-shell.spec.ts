@@ -128,4 +128,15 @@ describe("Workspace Shell Components (TopBar, SplitWorkspace, App)", () => {
     });
     vi.restoreAllMocks();
   });
+
+  it("disables btn-export-pdf when lastResult.status is BLOCK (Live #3)", () => {
+    render(React.createElement(App));
+    expect(screen.getByTestId("btn-export-pdf")).not.toBeDisabled();
+
+    fireEvent.change(screen.getByTestId("select-hazard-class"), {
+      target: { value: "STORAGE_OVER_12FT" },
+    });
+    expect(useAFSSStore.getState().lastResult.status).toBe("BLOCK");
+    expect(screen.getByTestId("btn-export-pdf")).toBeDisabled();
+  });
 });

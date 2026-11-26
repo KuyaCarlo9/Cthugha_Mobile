@@ -7,7 +7,7 @@ import { Tier2ModulesDrawer } from "./Tier2ModulesDrawer";
 import { Tier4ModulesDrawer } from "./Tier4ModulesDrawer";
 import { UnitNumericInput } from "./UnitNumericInput";
 
-const K_FACTORS: KFactor[] = [5.6, 8.0, 11.2, 14.0, 16.8];
+const K_FACTORS: KFactor[] = [5.6, 8.0, 11.2, 14.0, 16.8, 19.6, 22.4, 25.2, 28.0, 33.6];
 const INSIDE_HOSE_OPTIONS: InsideHoseGpm[] = [0, 50, 100];
 const DURATION_OPTIONS: DurationMinutes[] = [30, 60, 90, 120];
 const PIPE_MATERIALS: Array<{ id: PipeMaterialId; label: string }> = [
@@ -117,13 +117,13 @@ export function EngineeringDefaultsDrawerL2() {
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
                   <label htmlFor="l2-k-factor" className="text-xs font-medium text-slate-700">
-                    Sprinkler K-Factor
+                    Sprinkler K-Factor{isGraphMode ? " (Managed by Graph)" : ""}
                   </label>
                   <button
                     type="button"
                     aria-label="Reset Sprinkler K-Factor"
                     data-testid="reset-k-factor"
-                    disabled={projectInput.kFactor === 5.6}
+                    disabled={isGraphMode || projectInput.kFactor === 5.6}
                     onClick={() => setKFactor(5.6)}
                     className="text-xs font-medium text-blue-600 hover:underline disabled:text-slate-400 disabled:no-underline"
                   >
@@ -134,9 +134,10 @@ export function EngineeringDefaultsDrawerL2() {
                   id="l2-k-factor"
                   name="l2KFactor"
                   data-testid="select-k-factor"
+                  disabled={isGraphMode}
                   value={String(projectInput.kFactor)}
                   onChange={(e) => setKFactor(Number(e.target.value) as KFactor)}
-                  className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+                  className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-400"
                 >
                   {K_FACTORS.map((k) => (
                     <option key={k} value={String(k)}>
@@ -330,13 +331,13 @@ export function EngineeringDefaultsDrawerL2() {
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
                   <label htmlFor="l2-pipe-material" className="text-xs font-medium text-slate-700">
-                    Pipe Material &amp; Schedule
+                    Pipe Material &amp; Schedule{isGraphMode ? " (Managed by Graph)" : ""}
                   </label>
                   <button
                     type="button"
                     aria-label="Reset Pipe Material and Schedule"
                     data-testid="reset-pipe-material"
-                    disabled={projectInput.pipeMaterialId === "BLACK_STEEL_SCH40"}
+                    disabled={isGraphMode || projectInput.pipeMaterialId === "BLACK_STEEL_SCH40"}
                     onClick={() => setPipeMaterialId("BLACK_STEEL_SCH40")}
                     className="text-xs font-medium text-blue-600 hover:underline disabled:text-slate-400 disabled:no-underline"
                   >
@@ -347,9 +348,10 @@ export function EngineeringDefaultsDrawerL2() {
                   id="l2-pipe-material"
                   name="l2PipeMaterial"
                   data-testid="select-pipe-material"
+                  disabled={isGraphMode}
                   value={projectInput.pipeMaterialId}
                   onChange={(e) => setPipeMaterialId(e.target.value as PipeMaterialId)}
-                  className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+                  className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-400"
                 >
                   {PIPE_MATERIALS.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -396,13 +398,13 @@ export function EngineeringDefaultsDrawerL2() {
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
                     <label htmlFor="l2-override-area" className="text-xs font-medium text-slate-700">
-                      Base Design Area ({areaUnit})
+                      Base Design Area ({areaUnit}){isGraphMode ? " (Managed by Graph)" : ""}
                     </label>
                     <button
                       type="button"
                       aria-label="Reset Base Design Area"
                       data-testid="reset-area"
-                      disabled={projectInput.baseDesignAreaFt2Override === undefined}
+                      disabled={isGraphMode || projectInput.baseDesignAreaFt2Override === undefined}
                       onClick={() => setBaseDesignAreaOverride(undefined)}
                       className="text-xs font-medium text-blue-600 hover:underline disabled:text-slate-400 disabled:no-underline"
                     >
@@ -413,6 +415,7 @@ export function EngineeringDefaultsDrawerL2() {
                     id="l2-override-area"
                     name="l2OverrideArea"
                     data-testid="input-override-area"
+                    disabled={isGraphMode}
                     valueUS={effectiveBaseArea}
                     unitCategory="AREA_FT2"
                     displayUnitSystem={displayUnitSystem}

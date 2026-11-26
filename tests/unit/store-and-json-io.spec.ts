@@ -245,6 +245,7 @@ describe("useAFSSStore & projectJsonIo", () => {
     expect(useAFSSStore.getState().lastResult).toEqual(originalResult);
 
     // Test browser download & File upload helpers
+    vi.useFakeTimers();
     const createObjectURL = vi.fn(() => "blob:mock-url");
     const revokeObjectURL = vi.fn();
     vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
@@ -253,7 +254,10 @@ describe("useAFSSStore & projectJsonIo", () => {
     downloadProjectJsonFile(originalInput);
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1000);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock-url");
+    vi.useRealTimers();
 
     const mockFile = new File([jsonText], "makati-office-tower.afss.json", {
       type: "application/json",

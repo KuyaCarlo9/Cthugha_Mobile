@@ -26,7 +26,7 @@ test.describe("E2E-07: Client-Side PDF Export & Watermark Audit", () => {
     expect(filePath).toBeTruthy();
 
     const pdfBytes = fs.readFileSync(filePath!);
-    const pdfText = new TextDecoder("utf-8").decode(pdfBytes);
+    const pdfText = new TextDecoder("windows-1252").decode(pdfBytes);
 
     expect(pdfText.startsWith("%PDF-1.4")).toBe(true);
     expect(pdfText).toContain("PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL");

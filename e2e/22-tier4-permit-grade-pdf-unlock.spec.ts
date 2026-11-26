@@ -20,7 +20,7 @@ test.describe("E2E-22: Tier 4 Strict Permit-Grade PDF Unlock & WCAG Accessibilit
     await page.getByTestId("btn-export-pdf").click();
     const prelimPdfPath = await (await prelimDownloadPromise).path();
     expect(prelimPdfPath).toBeTruthy();
-    const prelimPdfText = fs.readFileSync(prelimPdfPath!, "utf8");
+    const prelimPdfText = new TextDecoder("windows-1252").decode(fs.readFileSync(prelimPdfPath!));
     expect(prelimPdfText).toContain("PRELIMINARY DESIGN & FEASIBILITY");
     expect(prelimPdfText).not.toContain("PERMIT SUBMITTAL CALCULATION");
 
@@ -62,7 +62,7 @@ test.describe("E2E-22: Tier 4 Strict Permit-Grade PDF Unlock & WCAG Accessibilit
     await page.getByTestId("btn-export-pdf").click();
     const permitPdfPath = await (await permitDownloadPromise).path();
     expect(permitPdfPath).toBeTruthy();
-    const permitPdfText = fs.readFileSync(permitPdfPath!, "utf8");
+    const permitPdfText = new TextDecoder("windows-1252").decode(fs.readFileSync(permitPdfPath!));
     expect(permitPdfText).toContain("PERMIT SUBMITTAL CALCULATION — NFPA 13 / BFP COMPLIANT");
     expect(permitPdfText).toContain("6H. GRIDDED NODAL MATRIX");
     expect(permitPdfText).toContain("6J. MATERIAL TAKE-OFF (BOQ)");

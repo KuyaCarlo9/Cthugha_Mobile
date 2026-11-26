@@ -227,7 +227,7 @@ describe("L2-GUARDED Tier 3 2.5D Canvas Store Actions & PDF Report Sections (GM-
 
     for (const unitSystem of ["SI", "US"] as const) {
       const bytes = await buildPdfReportBytes(finalState.projectInput, finalState.lastResult, unitSystem);
-      const pdfText = Buffer.from(bytes).toString("utf8");
+      const pdfText = new TextDecoder("windows-1252").decode(bytes);
 
       expect(pdfText.startsWith("%PDF-1.4")).toBe(true);
       expect(pdfText.trimEnd().endsWith("%%EOF")).toBe(true);

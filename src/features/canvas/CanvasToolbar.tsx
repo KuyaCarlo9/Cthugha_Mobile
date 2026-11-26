@@ -31,6 +31,16 @@ export function CanvasToolbar() {
   const [isUnderlayOpen, setIsUnderlayOpen] = useState(false);
   const [isViewOptionsOpen, setIsViewOptionsOpen] = useState(false);
   const [confirmResetGraph, setConfirmResetGraph] = useState(false);
+  const [underlayScaleDraft, setUnderlayScaleDraft] = useState<string>(
+    String(canvasUnderlay?.scaleFtPerPx ?? 0.1),
+  );
+
+  const underlayScale = canvasUnderlay?.scaleFtPerPx;
+  useEffect(() => {
+    if (underlayScale !== undefined) {
+      setUnderlayScaleDraft(String(underlayScale));
+    }
+  }, [underlayScale]);
 
   const viewOptionsContainerRef = useRef<HTMLDivElement>(null);
   const underlayContainerRef = useRef<HTMLDivElement>(null);
@@ -416,15 +426,31 @@ export function CanvasToolbar() {
                     <span>Scale (ft / px)</span>
                     <input
                       data-testid="input-canvas-underlay-scale"
-                      type="number"
-                      min={0.005}
-                      max={5}
-                      step={0.01}
-                      value={canvasUnderlay.scaleFtPerPx}
+                      type="text"
+                      inputMode="decimal"
+                      value={underlayScaleDraft}
                       onChange={(e) => {
-                        const val = Number(e.target.value);
-                        if (Number.isFinite(val) && val > 0) {
+                        const raw = e.target.value;
+                        setUnderlayScaleDraft(raw);
+                        if (raw.trim() === "" || raw.endsWith(".")) return;
+                        const val = Number(raw);
+                        if (Number.isFinite(val) && val >= 0.005 && val <= 5) {
                           setCanvasUnderlay({ ...canvasUnderlay, scaleFtPerPx: val });
+                        }
+                      }}
+                      onBlur={() => {
+                        const val = Number(underlayScaleDraft);
+                        if (Number.isFinite(val) && val > 0) {
+                          const clamped = Math.max(0.005, Math.min(5, val));
+                          setCanvasUnderlay({ ...canvasUnderlay, scaleFtPerPx: clamped });
+                          setUnderlayScaleDraft(String(clamped));
+                        } else {
+                          setUnderlayScaleDraft(String(canvasUnderlay.scaleFtPerPx));
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          (e.currentTarget as HTMLInputElement).blur();
                         }
                       }}
                       style={{

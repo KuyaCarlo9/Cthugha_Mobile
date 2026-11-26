@@ -12,7 +12,7 @@ import { RemoteAreaAndAssumptionsL2 } from "../../src/features/outputs/RemoteAre
 import { TopBar } from "../../src/features/workspace/TopBar";
 import { useAFSSStore } from "../../src/store/useAFSSStore";
 
-const DECODER = new TextDecoder("utf-8");
+const DECODER = new TextDecoder("windows-1252");
 
 describe("Tier 4 UI Components, BOQ Exporters & Permit PDF Verification", () => {
   beforeEach(() => {

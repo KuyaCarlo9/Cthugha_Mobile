@@ -543,4 +543,87 @@ describe("Tier 4 Golden Benchmarks (GLD-23 .. GLD-30 — L0-LOCKED)", () => {
       expect(multiNpsh.payload?.npshEvaluation?.cavitationRisk).toBe(false);
     });
   });
+
+  describe("GLD-32: High-Piled ESFR/CMSA Effective K-Factor Solves Without 5.6 Explosion (GM-50)", () => {
+    it("solves 25 ft and 45 ft ESFR with default input.kFactor=5.6 using storage recommended K-factor", () => {
+      for (const cfg of [
+        { storageHeightFt: 20, ceilingHeightFt: 25, expectedK: 14.0, expectedP: 50.0 },
+        { storageHeightFt: 40, ceilingHeightFt: 45, expectedK: 25.2, expectedP: 45.0 },
+      ]) {
+        const input = ProjectInputSchema.parse({
+          schemaVersion: 4,
+          hazardClass: "STORAGE_OVER_12FT",
+          systemType: "wet",
+          kFactor: 5.6,
+          network: {
+            kind: "idealized-tree",
+            highestSprinklerElevFt: cfg.ceilingHeightFt,
+            mainRunFt: 150,
+          },
+          supply: { mode: "PUMP_AND_TANK", minSuctionPressurePsi: 0, allowableLeakageGalPer10Min: 10 },
+          storageConfig: {
+            enabled: true,
+            protectionMode: "ESFR",
+            commodityClass: "GROUP_A_PLASTIC",
+            arrangement: "SINGLE_DOUBLE_ROW_RACK",
+            storageHeightFt: cfg.storageHeightFt,
+            ceilingHeightFt: cfg.ceilingHeightFt,
+          },
+        });
+        const res = solve(input);
+        expect(res.status).not.toBe("BLOCK");
+        expect(res.payload).not.toBeNull();
+        expect(res.payload!.hydraulicSteps[0].headOrBranchKFactor).toBe(cfg.expectedK);
+        expect(res.payload!.remoteArea.remoteHeadPressurePsi).toBeCloseTo(cfg.expectedP, 1);
+        expect(res.payload!.demand.systemDemandPressurePsi).toBeLessThan(180.0);
+      }
+    });
+  });
+
+  describe("GLD-34: Gridded Edge Valve Heuristics & Manual + Auto Fitting Merge (GM-50)", () => {
+    it("does not double-count +10 psi heuristic alongside edge valve curves and merges manual + auto fittings in solver & BOQ", () => {
+      const base = buildClosed2x3GriddedInput({
+        riserValveIds: [],
+        heuristics: {
+          fittingMultiplier: 1.0,
+          riserValveLossPsi: 10.0,
+          safetyMarginMode: "AUTO_MAX_10PSI_10PCT",
+          customSafetyMarginPsi: 10.0,
+          velocityCautionFtPerSec: 20.0,
+          velocityCriticalFtPerSec: 32.0,
+        },
+      });
+      if (base.network.kind !== "graph") throw new Error("Expected graph");
+
+      const edgeValved: ProjectInput = {
+        ...base,
+        network: {
+          ...base.network,
+          edges: base.network.edges.map((e) => {
+            if (e.id === "E_RISER_1") {
+              return { ...e, valveCurveId: "OSY_GATE_CV" };
+            }
+            if (e.id === "E_B1_1") {
+              return { ...e, autoDetectFittings: true, fittings: [{ type: "ELBOW_90", count: 1 }] };
+            }
+            return e;
+          }),
+        },
+      };
+
+      const res = solve(edgeValved);
+      expect(res.status).not.toBe("BLOCK");
+      expect(res.payload).not.toBeNull();
+      // Edge valve curve replaces flat +10 psi heuristic rather than double-counting it
+      expect(res.payload!.demand.riserValveAllowancePsi).toBe(0);
+      expect(res.payload!.valveLosses?.source).toBe("VALVE_CURVE");
+      // Manual ELBOW_90 on E_B1_1 preserves auto-detected reducer/tee equivalent length in solver & BOQ
+      const b1Step = res.payload!.hydraulicSteps.find((s) => s.edgeId === "E_B1_1")!;
+      expect(b1Step.fittingEquivLengthFt).toBeGreaterThan(7.0); // both elbow + reducer/tee, not just 1 elbow (~4 ft)
+      const elbowLine = res.payload!.boqSummary!.fittingLines.find((f) => f.type === "ELBOW_90");
+      const reducerLine = res.payload!.boqSummary!.fittingLines.find((f) => f.type === "REDUCER");
+      expect(elbowLine?.count ?? 0).toBeGreaterThanOrEqual(1);
+      expect(reducerLine?.count ?? 0).toBeGreaterThanOrEqual(1);
+    });
+  });
 });

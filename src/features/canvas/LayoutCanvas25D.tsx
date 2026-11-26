@@ -212,6 +212,28 @@ export function LayoutCanvas25D() {
     heightPx: number;
   } | null>(null);
 
+  useEffect(() => {
+    if (!canvasUnderlay?.dataUrl) {
+      setUnderlayNaturalSize(null);
+      return;
+    }
+    let cancelled = false;
+    const img = new window.Image();
+    img.onload = () => {
+      if (!cancelled && img.naturalWidth > 0 && img.naturalHeight > 0) {
+        setUnderlayNaturalSize({
+          dataUrl: canvasUnderlay.dataUrl,
+          widthPx: img.naturalWidth,
+          heightPx: img.naturalHeight,
+        });
+      }
+    };
+    img.src = canvasUnderlay.dataUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [canvasUnderlay?.dataUrl]);
+
   const activePendingPipeFromId = canvasTool === "DRAW_PIPE" ? pendingPipeFromId : null;
 
   useEffect(() => {
@@ -273,6 +295,15 @@ export function LayoutCanvas25D() {
   }, [sceneBounds]);
 
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+
+  const unconnectedNodeIds = useMemo(() => {
+    const connected = new Set<string>();
+    for (const e of edges) {
+      connected.add(e.fromNodeId);
+      connected.add(e.toNodeId);
+    }
+    return nodes.filter((n) => !connected.has(n.id)).map((n) => n.id);
+  }, [nodes, edges]);
 
   const hydraulicStepByEdgeId = useMemo(() => {
     const map = new Map<string, NonNullable<typeof lastResult.payload>["hydraulicSteps"][number]>();
@@ -459,6 +490,8 @@ export function LayoutCanvas25D() {
     if (canvasTool === "SELECT") {
       setSelectedCanvasNodeId(node.id);
       setSelectedCanvasEdgeId(null);
+      setHasUserCamera(true);
+      setViewBox(activeViewBox);
       e.currentTarget.setPointerCapture?.(e.pointerId);
       setDragState({ mode: "NODE", nodeId: node.id });
     }
@@ -691,19 +724,45 @@ export function LayoutCanvas25D() {
           left: "10px",
           zIndex: 10,
           pointerEvents: "none",
-          backgroundColor: "rgba(15, 23, 42, 0.85)",
-          color: "#f8fafc",
-          borderRadius: "6px",
-          padding: "4px 10px",
-          fontSize: "11px",
-          fontFamily: "var(--afss-font-mono)",
+          display: "flex",
+          flexDirection: "column",
+          gap: "4px",
         }}
       >
-        {pendingFromNode
-          ? `Pipe start: ${pendingFromNode.id} — click target node (Esc to cancel)`
-          : pointerWorld
-            ? `X: ${formatLength(snapCoordFt(pointerWorld.xFt, snapStepFt), displayUnitSystem)} · Y: ${formatLength(snapCoordFt(pointerWorld.yFt, snapStepFt), displayUnitSystem)}`
-            : `Grid: ${canvasSnapMode === "FREE" ? "Free" : formatLength(gridStepFt, displayUnitSystem)}`}
+        {unconnectedNodeIds.length > 0 ? (
+          <div
+            data-testid="canvas-topology-hint"
+            style={{
+              backgroundColor: "#fef3c7",
+              color: "#92400e",
+              border: "1px solid #f59e0b",
+              borderRadius: "6px",
+              padding: "3px 9px",
+              fontSize: "11px",
+              fontWeight: 600,
+            }}
+          >
+            ⚠ Unconnected: {unconnectedNodeIds.slice(0, 3).join(", ")}
+            {unconnectedNodeIds.length > 3 ? ` (+${unconnectedNodeIds.length - 3})` : ""} — use Draw Pipe to
+            connect
+          </div>
+        ) : null}
+        <div
+          style={{
+            backgroundColor: "rgba(15, 23, 42, 0.85)",
+            color: "#f8fafc",
+            borderRadius: "6px",
+            padding: "4px 10px",
+            fontSize: "11px",
+            fontFamily: "var(--afss-font-mono)",
+          }}
+        >
+          {pendingFromNode
+            ? `Pipe start: ${pendingFromNode.id} — click target node (Esc to cancel)`
+            : pointerWorld
+              ? `X: ${formatLength(snapCoordFt(pointerWorld.xFt, snapStepFt), displayUnitSystem)} · Y: ${formatLength(snapCoordFt(pointerWorld.yFt, snapStepFt), displayUnitSystem)}`
+              : `Grid: ${canvasSnapMode === "FREE" ? "Free" : formatLength(gridStepFt, displayUnitSystem)}`}
+        </div>
       </div>
 
       <svg
@@ -784,19 +843,6 @@ export function LayoutCanvas25D() {
             height={Math.max(1, underlayHeightPx * canvasUnderlay.scaleFtPerPx)}
             opacity={canvasUnderlay.opacity}
             preserveAspectRatio="none"
-            onLoad={(e) => {
-              const img = e.currentTarget as unknown as {
-                naturalWidth?: number;
-                naturalHeight?: number;
-              };
-              if (img.naturalWidth && img.naturalHeight) {
-                setUnderlayNaturalSize({
-                  dataUrl: canvasUnderlay.dataUrl,
-                  widthPx: img.naturalWidth,
-                  heightPx: img.naturalHeight,
-                });
-              }
-            }}
             style={{ pointerEvents: "none" }}
           />
         ) : null}
@@ -879,14 +925,25 @@ export function LayoutCanvas25D() {
           const ux = len2D > 1e-6 ? dx / len2D : 1;
           const uy = len2D > 1e-6 ? dy / len2D : 0;
 
-          // Arrow placement ~62% along segment pointing downstream (from -> to)
-          const arrowTipX = from.xFt + dx * 0.62;
-          const arrowTipY = from.yFt + dy * 0.62;
-          const arrowSize = 0.75 * scaleUnit;
-          const arrowBaseX = arrowTipX - ux * arrowSize;
-          const arrowBaseY = arrowTipY - uy * arrowSize;
-          const perpX = -uy * (arrowSize * 0.48);
-          const perpY = ux * (arrowSize * 0.48);
+          // Solved flow runs from higher-pressure to lower-pressure (stepToNode -> stepFromNode);
+          // fallback for unsolved Tree edges is to -> from (Tree DAG points head -> root).
+          const flowUpstream = stepInfo ? (nodeMap.get(stepInfo.toNodeId) ?? to) : to;
+          const flowDownstream = stepInfo ? (nodeMap.get(stepInfo.fromNodeId) ?? from) : from;
+          const fdx = flowDownstream.xFt - flowUpstream.xFt;
+          const fdy = flowDownstream.yFt - flowUpstream.yFt;
+          const fLen2D = Math.hypot(fdx, fdy);
+          const fux = fLen2D > 1e-6 ? fdx / fLen2D : -ux;
+          const fuy = fLen2D > 1e-6 ? fdy / fLen2D : -uy;
+
+          const arrowSize = 0.78 * scaleUnit;
+          const arrowTipX = midX + fux * (arrowSize * 0.5);
+          const arrowTipY = midY + fuy * (arrowSize * 0.5);
+          const arrowBaseX = arrowTipX - fux * arrowSize;
+          const arrowBaseY = arrowTipY - fuy * arrowSize;
+          const perpX = -fuy * (arrowSize * 0.48);
+          const perpY = fux * (arrowSize * 0.48);
+
+          const effectiveNominalIn = stepInfo?.nominalIn ?? edge.nominalIn;
 
           const deltaZ = from.zFt - to.zFt;
           const hasVerticalChange = Math.abs(deltaZ) >= 0.1;
@@ -901,8 +958,13 @@ export function LayoutCanvas25D() {
                 tabIndex={0}
                 // biome-ignore lint/a11y/useSemanticElements: Interactive SVG <g> pipe segment requires role="button" + tabIndex for keyboard selection
                 role="button"
-                aria-label={`Pipe ${edge.id}: ${edge.fromNodeId} to ${edge.toNodeId}, ${edge.nominalIn} in`}
+                aria-label={`Pipe ${edge.id}: ${edge.fromNodeId} to ${edge.toNodeId}, ${effectiveNominalIn} in`}
                 aria-pressed={isSelected}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  setSelectedCanvasEdgeId(edge.id);
+                  setSelectedCanvasNodeId(null);
+                }}
                 onClick={(e) => handleEdgeClick(e, edge)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
@@ -954,26 +1016,14 @@ export function LayoutCanvas25D() {
 
                 {/* Directional Flow Arrow pointing downstream */}
                 {canvasShowFlowArrows && len2D > 0.2 ? (
-                  <>
-                    <line
-                      x1={from.xFt + dx * 0.44}
-                      y1={from.yFt + dy * 0.44}
-                      x2={from.xFt + dx * 0.56}
-                      y2={from.yFt + dy * 0.56}
-                      stroke="#0369a1"
-                      strokeWidth={0.12 * scaleUnit}
-                      markerEnd="url(#afss-flow-arrow-head)"
-                      style={{ pointerEvents: "none" }}
-                    />
-                    <polygon
-                      data-testid={`canvas-flow-arrow-${edge.id}`}
-                      points={`${arrowTipX},${arrowTipY} ${arrowBaseX + perpX},${arrowBaseY + perpY} ${arrowBaseX - perpX},${arrowBaseY - perpY}`}
-                      fill={strokeColor}
-                      stroke="#ffffff"
-                      strokeWidth={0.05 * scaleUnit}
-                      style={{ pointerEvents: "none" }}
-                    />
-                  </>
+                  <polygon
+                    data-testid={`canvas-flow-arrow-${edge.id}`}
+                    points={`${arrowTipX},${arrowTipY} ${arrowBaseX + perpX},${arrowBaseY + perpY} ${arrowBaseX - perpX},${arrowBaseY - perpY}`}
+                    fill={strokeColor}
+                    stroke="#ffffff"
+                    strokeWidth={0.05 * scaleUnit}
+                    style={{ pointerEvents: "none" }}
+                  />
                 ) : null}
               </g>
 
@@ -992,7 +1042,7 @@ export function LayoutCanvas25D() {
                   strokeWidth={0.28 * scaleUnit}
                   style={{ pointerEvents: "none" }}
                 >
-                  {formatPipeNominal(edge.nominalIn, displayUnitSystem)}
+                  {formatPipeNominal(effectiveNominalIn, displayUnitSystem)}
                 </text>
               ) : null}
 

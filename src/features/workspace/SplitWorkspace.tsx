@@ -357,7 +357,7 @@ export function SplitWorkspace() {
       data-testid="split-workspace-desktop"
       style={{
         display: "grid",
-        gridTemplateColumns: "38% 62%",
+        gridTemplateColumns: "minmax(0, 38fr) minmax(0, 62fr)",
         alignItems: "start",
         maxWidth: "1600px",
         margin: "0 auto",

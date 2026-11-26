@@ -204,4 +204,40 @@ describe("Tier 1 L2 Fixes & Tier 2 Modules Drawer UI (GM-30 .. GM-36)", () => {
     fireEvent.click(screen.getByTestId("btn-remove-mun-test-0"));
     expect(screen.queryByTestId("input-extra-mun-static-0")).toBeNull();
   });
+
+  it("allows empty-draft typing in standpipe/residential inputs (C4) and disables shadowed controls in Graph mode (H2)", () => {
+    renderInputsWorkspace();
+    fireEvent.click(screen.getByTestId("toggle-l2-drawer"));
+    fireEvent.click(screen.getByTestId("toggle-tier2-drawer"));
+
+    // C4: Backspace -> empty -> type new value on standpipe count and residential heads
+    fireEvent.click(screen.getByTestId("tier2-tab-standpipe"));
+    fireEvent.click(screen.getByTestId("checkbox-standpipe-enabled"));
+    const spCount = screen.getByTestId("input-standpipe-count") as HTMLInputElement;
+    fireEvent.change(spCount, { target: { value: "" } });
+    expect(spCount.value).toBe("");
+    fireEvent.change(spCount, { target: { value: "3" } });
+    fireEvent.blur(spCount);
+    expect(useAFSSStore.getState().projectInput.standpipe?.standpipeCount).toBe(3);
+
+    fireEvent.click(screen.getByTestId("tier2-tab-curves"));
+    fireEvent.change(screen.getByTestId("select-sprinkler-curve-mode"), {
+      target: { value: "RESIDENTIAL" },
+    });
+    const resHeads = screen.getByTestId("input-residential-heads") as HTMLInputElement;
+    fireEvent.change(resHeads, { target: { value: "" } });
+    expect(resHeads.value).toBe("");
+    fireEvent.change(resHeads, { target: { value: "2" } });
+    fireEvent.blur(resHeads);
+    expect(useAFSSStore.getState().projectInput.residentialCompartmentHeads).toBe(2);
+
+    // H2: Seeding Graph disables shadowed K-Factor, Pipe Material, Base Design Area, QR & Sloped Ceiling
+    fireEvent.click(screen.getByTestId("tier2-tab-network"));
+    fireEvent.click(screen.getByTestId("btn-seed-graph"));
+    expect(screen.getByTestId("select-k-factor")).toBeDisabled();
+    expect(screen.getByTestId("select-pipe-material")).toBeDisabled();
+    expect(screen.getByTestId("input-override-area")).toBeDisabled();
+    expect(screen.getByTestId("checkbox-qr-heads")).toBeDisabled();
+    expect(screen.getByTestId("checkbox-sloped-ceiling")).toBeDisabled();
+  });
 });

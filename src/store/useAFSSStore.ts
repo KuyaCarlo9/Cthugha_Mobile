@@ -225,6 +225,7 @@ export interface AFSSStoreState {
       ceilingHeightFt?: number;
     },
   ) => void;
+  addDefaultCanvasBoundary: () => void;
   setMaxAmbientCeilingTempF: (tempF?: number) => void;
   setCeilingConstruction: (construction?: CeilingConstruction) => void;
 
@@ -907,13 +908,19 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
     });
 
   const loadProjectInput = (input: ProjectInput) =>
-    applyInputUpdate(() => {
+    applyInputUpdate((state) => {
       const validated = ProjectInputSchema.parse(input);
       return {
         projectInput: validated,
         municipalDraft: extractMunicipalDraft(validated),
         extra: {
           lastIdealizedExtent: extractIdealizedExtent(validated),
+          graphUndoStack: [],
+          selectedCanvasNodeId: null,
+          selectedCanvasEdgeId: null,
+          canvasUnderlay: null,
+          workspaceMode:
+            validated.network.kind === "idealized-tree" ? "FORM_AND_VERDICT" : state.workspaceMode,
         },
       };
     });
@@ -969,6 +976,14 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         projectInput: {
           ...state.projectInput,
           hazardClass,
+          ...(hazardClass !== "STORAGE_OVER_12FT" && state.projectInput.storageConfig?.enabled
+            ? {
+                storageConfig: {
+                  ...state.projectInput.storageConfig,
+                  enabled: false,
+                },
+              }
+            : {}),
         },
       })),
 
@@ -1479,6 +1494,8 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         return {
           projectInput: {
             ...state.projectInput,
+            layout: "tree",
+            costOptimizeGrid: false,
             autoSizeUnlockedEdges: false,
             network: {
               kind: "idealized-tree",
@@ -1513,6 +1530,9 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
                 const next: GraphEdge = { ...edge };
                 if ("lengthFt" in patch && isPositiveFinite(patch.lengthFt)) {
                   next.lengthFt = patch.lengthFt;
+                  if (patch.use3DGeometryLength === undefined) {
+                    next.use3DGeometryLength = false;
+                  }
                 }
                 if ("nominalIn" in patch && patch.nominalIn !== undefined) {
                   next.nominalIn = patch.nominalIn;
@@ -1739,14 +1759,16 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
     setFluidPreset: (presetId, customPatch) =>
       applyInputUpdate((state) => {
         const preset = fluidsCatalog.presets[presetId];
-        const preservedVolume = state.projectInput.fluid?.antifreezeVolumeGal ?? 0;
+        const nextFluidType = preset.fluidType as FluidSpec["fluidType"];
+        const preservedVolume =
+          nextFluidType === "WATER" ? 0 : (state.projectInput.fluid?.antifreezeVolumeGal ?? 0);
         return {
           projectInput: {
             ...state.projectInput,
             schemaVersion: CURRENT_SCHEMA_VERSION,
             fluid: {
               presetId,
-              fluidType: preset.fluidType as FluidSpec["fluidType"],
+              fluidType: nextFluidType,
               densityLbPerFt3: preset.densityLbPerFt3,
               dynamicViscosityCp: preset.dynamicViscosityCp,
               antifreezeVolumeGal: preservedVolume,
@@ -1957,6 +1979,29 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
     openIn25DCanvas: () =>
       applyInputUpdate((state) => {
         const pi = state.projectInput;
+        const buildDefaultBoundary = (nodesForBox: GraphNode[]): RoomPolygon => {
+          const sprinklerNodes = nodesForBox.filter((n) => n.kind === "SPRINKLER");
+          const boxNodes = sprinklerNodes.length > 0 ? sprinklerNodes : nodesForBox;
+          const minX = boxNodes.length > 0 ? Math.min(...boxNodes.map((n) => n.xFt)) : 0;
+          const maxX = boxNodes.length > 0 ? Math.max(...boxNodes.map((n) => n.xFt)) : 30;
+          const minY = boxNodes.length > 0 ? Math.min(...boxNodes.map((n) => n.yFt)) : 0;
+          const maxY = boxNodes.length > 0 ? Math.max(...boxNodes.map((n) => n.yFt)) : 20;
+          const padX = 6.0;
+          const padY = 5.0;
+          const maxZ = boxNodes.length > 0 ? Math.max(...boxNodes.map((n) => n.zFt)) : 12;
+          return {
+            id: "ROOM_1",
+            label: "Protected Zone 1",
+            verticesFt: [
+              { xFt: minX - padX, yFt: minY - padY },
+              { xFt: maxX + padX, yFt: minY - padY },
+              { xFt: maxX + padX, yFt: maxY + padY },
+              { xFt: minX - padX, yFt: maxY + padY },
+            ],
+            ceilingHeightFt: pi.ceilingHeightFt ?? Math.min(30, Math.max(10, maxZ > 30 ? 12 : maxZ)),
+          };
+        };
+
         if (pi.network.kind === "graph") {
           const defaultNodeId =
             state.selectedCanvasNodeId && pi.network.nodes.some((n) => n.id === state.selectedCanvasNodeId)
@@ -1966,8 +2011,15 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
             state.selectedCanvasEdgeId && pi.network.edges.some((e) => e.id === state.selectedCanvasEdgeId)
               ? state.selectedCanvasEdgeId
               : (pi.network.edges[pi.network.edges.length - 1]?.id ?? null);
+          const hasBoundaries = (pi.network.boundaries?.length ?? 0) > 0;
+          const nextNetwork = hasBoundaries
+            ? pi.network
+            : {
+                ...pi.network,
+                boundaries: [buildDefaultBoundary(pi.network.nodes)],
+              };
           return {
-            projectInput: pi,
+            projectInput: hasBoundaries ? pi : { ...pi, network: nextNetwork },
             extra: {
               workspaceMode: "CANVAS_25D",
               selectedCanvasNodeId: defaultNodeId,
@@ -1986,38 +2038,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         const activeNodes = materialized.nodes
           .filter((n) => referenced.has(n.id))
           .map((node) => ({ ...node }));
-        const sprinklerNodes = activeNodes.filter((n) => n.kind === "SPRINKLER");
-
-        let boundaries: RoomPolygon[] | undefined;
-        if (sprinklerNodes.length > 0) {
-          const minX = Math.min(...sprinklerNodes.map((n) => n.xFt));
-          const maxX = Math.max(...sprinklerNodes.map((n) => n.xFt));
-          const minY = Math.min(...sprinklerNodes.map((n) => n.yFt));
-          const maxY = Math.max(...sprinklerNodes.map((n) => n.yFt));
-          const padX = Math.min(6.0, geom.spacingAlongBranchFt / 2);
-          const padY = Math.min(5.0, geom.spacingBetweenBranchesFt / 2);
-          boundaries = [
-            {
-              id: "ROOM_1",
-              label: "Protected Zone 1",
-              verticesFt: [
-                { xFt: minX - padX, yFt: minY - padY },
-                { xFt: maxX + padX, yFt: minY - padY },
-                { xFt: maxX + padX, yFt: maxY + padY },
-                { xFt: minX - padX, yFt: maxY + padY },
-              ],
-              ceilingHeightFt:
-                pi.ceilingHeightFt ??
-                Math.min(
-                  30,
-                  Math.max(
-                    10,
-                    pi.network.highestSprinklerElevFt > 30 ? 12 : pi.network.highestSprinklerElevFt,
-                  ),
-                ),
-            },
-          ];
-        }
+        const boundaries: RoomPolygon[] = [buildDefaultBoundary(activeNodes)];
 
         const edges = materialized.edges.map((edge) => ({
           ...edge,
@@ -2234,7 +2255,28 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         if (!from || !to) {
           return { projectInput: state.projectInput };
         }
-        const existingIds = new Set(state.projectInput.network.edges.map((e) => e.id));
+        const edges = state.projectInput.network.edges;
+        let effectiveFromId = fromNodeId;
+        let effectiveToId = toNodeId;
+        if ((state.projectInput.layout ?? "tree") === "tree") {
+          const outDeg = new Map<string, number>();
+          const inDeg = new Map<string, number>();
+          for (const e of edges) {
+            outDeg.set(e.fromNodeId, (outDeg.get(e.fromNodeId) ?? 0) + 1);
+            inDeg.set(e.toNodeId, (inDeg.get(e.toNodeId) ?? 0) + 1);
+          }
+          if (
+            (outDeg.get(fromNodeId) ?? 0) >= 1 &&
+            (outDeg.get(toNodeId) ?? 0) === 0 &&
+            (inDeg.get(toNodeId) ?? 0) === 0
+          ) {
+            effectiveFromId = toNodeId;
+            effectiveToId = fromNodeId;
+          }
+        }
+        const effFromNode = effectiveFromId === fromNodeId ? from : to;
+        const effToNode = effectiveToId === toNodeId ? to : from;
+        const existingIds = new Set(edges.map((e) => e.id));
         let idx = 1;
         let nextId = partial?.id && !existingIds.has(partial.id) ? partial.id : `E_C_${idx}`;
         while (existingIds.has(nextId)) {
@@ -2242,12 +2284,12 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           nextId = `E_C_${idx}`;
         }
         createdEdgeId = nextId;
-        const len3d = Math.max(0.1, compute3DSegmentLengthFt(from, to));
+        const len3d = Math.max(0.1, compute3DSegmentLengthFt(effFromNode, effToNode));
         const newEdge: GraphEdge = {
           id: nextId,
           group: partial?.group ?? "BRANCH",
-          fromNodeId,
-          toNodeId,
+          fromNodeId: effectiveFromId,
+          toNodeId: effectiveToId,
           lengthFt: len3d,
           nominalIn: partial?.nominalIn ?? "1-1/2",
           materialId: partial?.materialId ?? state.projectInput.pipeMaterialId,
@@ -2353,6 +2395,47 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
             network: {
               ...state.projectInput.network,
               boundaries: nextBoundaries,
+            },
+          },
+        };
+      }),
+
+    addDefaultCanvasBoundary: () =>
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const existing = state.projectInput.network.boundaries ?? [];
+        if (existing.length > 0) {
+          return { projectInput: state.projectInput };
+        }
+        const nodes = state.projectInput.network.nodes;
+        const sprinklerNodes = nodes.filter((n) => n.kind === "SPRINKLER");
+        const boxNodes = sprinklerNodes.length > 0 ? sprinklerNodes : nodes;
+        const minX = boxNodes.length > 0 ? Math.min(...boxNodes.map((n) => n.xFt)) : 0;
+        const maxX = boxNodes.length > 0 ? Math.max(...boxNodes.map((n) => n.xFt)) : 30;
+        const minY = boxNodes.length > 0 ? Math.min(...boxNodes.map((n) => n.yFt)) : 0;
+        const maxY = boxNodes.length > 0 ? Math.max(...boxNodes.map((n) => n.yFt)) : 20;
+        const maxZ = boxNodes.length > 0 ? Math.max(...boxNodes.map((n) => n.zFt)) : 12;
+        const nextBoundary: RoomPolygon = {
+          id: "ROOM_1",
+          label: "Protected Zone 1",
+          verticesFt: [
+            { xFt: minX - 6, yFt: minY - 5 },
+            { xFt: maxX + 6, yFt: minY - 5 },
+            { xFt: maxX + 6, yFt: maxY + 5 },
+            { xFt: minX - 6, yFt: maxY + 5 },
+          ],
+          ceilingHeightFt:
+            state.projectInput.ceilingHeightFt ?? Math.min(30, Math.max(10, maxZ > 30 ? 12 : maxZ)),
+        };
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              boundaries: [nextBoundary],
             },
           },
         };
@@ -2581,7 +2664,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
     applyPermitReadyPreset: () => {
       applyInputUpdate((state) => {
         const kFac = state.projectInput.kFactor;
-        const mat = state.projectInput.pipeMaterialId;
+        const mat: PipeMaterialId = "BLACK_STEEL_SCH40";
         const nodes: GraphNode[] = [
           { id: "M_A1", kind: "SPRINKLER", xFt: 0, yFt: 0, zFt: 15, kFactor: kFac },
           { id: "H_1_1", kind: "SPRINKLER", xFt: 12, yFt: 0, zFt: 15, kFactor: kFac },
@@ -2648,6 +2731,12 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
             systemType: "wet",
             isQuickResponse: false,
             isSlopedCeilingOver2In12: false,
+            sprinklerCurveMode: "STANDARD_SPRAY",
+            storageConfig: undefined,
+            fluid: undefined,
+            hasUnsprinkleredCombustibleConcealedSpace: false,
+            pipeMaterialId: "BLACK_STEEL_SCH40",
+            ceilingHeightFt: 12,
             layout: "gridded",
             frictionModel: "hazen-williams",
             network: { kind: "graph", nodes, edges, boundaries },
