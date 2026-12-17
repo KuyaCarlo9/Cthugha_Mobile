@@ -626,4 +626,16 @@ describe("Tier 4 Golden Benchmarks (GLD-23 .. GLD-30 — L0-LOCKED)", () => {
       expect(reducerLine?.count ?? 0).toBeGreaterThanOrEqual(1);
     });
   });
+
+  describe("GLD-35: Sparse Gridded Linear Solver Convergence & Loop Balance Parity", () => {
+    it("converges closed 2x3 gridded loop with exact Kirchhoff flow and loop head balance", () => {
+      const input = buildClosed2x3GriddedInput();
+      const res = solve(input);
+      expect(res.status).not.toBe("BLOCK");
+      expect(res.payload?.griddedSolverSummary?.converged).toBe(true);
+      expect(res.payload?.griddedSolverSummary?.maxNodeFlowResidualGpm).toBeLessThanOrEqual(1e-4);
+      expect(res.payload?.griddedSolverSummary?.maxLoopHeadErrorPsi).toBeLessThanOrEqual(1e-3);
+      expect(res.payload?.griddedSolverSummary?.peakingVerified).toBe(true);
+    });
+  });
 });

@@ -155,47 +155,196 @@ export function validateConnectedGraphTopology(
   return { ok: true, loopCount, rootNodeId: rootNode.id };
 }
 
-function solveLinearSystem(matrixA: number[][], vectorB: number[]): number[] | null {
-  const n = vectorB.length;
+/**
+ * Exact sparse symmetric minimum-degree elimination solver for symmetric nodal Jacobians.
+ * Peels degree-0/1 tips and degree-2 series chains in O(1) each, then eliminates the remaining
+ * compact loop core in greedy minimum-degree order with exact back-substitution.
+ */
+export function solveSparseSymmetricSystem(
+  diag: Float64Array,
+  offDiag: readonly Map<number, number>[],
+  rhs: readonly number[] | Float64Array,
+): number[] | null {
+  const n = diag.length;
   if (n === 0) return [];
-  const a = matrixA.map((row) => [...row]);
-  const b = [...vectorB];
+  if (offDiag.length !== n || rhs.length !== n) {
+    return null;
+  }
 
-  for (let col = 0; col < n; col++) {
-    let pivotRow = col;
-    let maxAbs = Math.abs(a[col][col]);
-    for (let r = col + 1; r < n; r++) {
-      const val = Math.abs(a[r][col]);
-      if (val > maxAbs) {
-        maxAbs = val;
-        pivotRow = r;
+  const d = Float64Array.from(diag);
+  const b = Float64Array.from(rhs);
+  const adj: Map<number, number>[] = new Array(n);
+  const buckets: number[][] = [];
+
+  const pushBucket = (nodeIdx: number, deg: number) => {
+    let bucket = buckets[deg];
+    if (!bucket) {
+      bucket = [];
+      buckets[deg] = bucket;
+    }
+    bucket.push(nodeIdx);
+  };
+
+  for (let i = 0; i < n; i++) {
+    const row = new Map<number, number>();
+    for (const [j, val] of offDiag[i]) {
+      if (j !== i && val !== 0) {
+        row.set(j, val);
       }
     }
-    if (maxAbs < 1e-14) {
+    adj[i] = row;
+    pushBucket(i, row.size);
+  }
+
+  const eliminated = new Uint8Array(n);
+  const elimOrder = new Int32Array(n);
+  let minDeg = 0;
+
+  for (let step = 0; step < n; step++) {
+    let k = -1;
+    while (minDeg < buckets.length) {
+      const bucket = buckets[minDeg];
+      if (!bucket || bucket.length === 0) {
+        minDeg++;
+        continue;
+      }
+      const cand = bucket.pop()!;
+      if (eliminated[cand] || adj[cand].size !== minDeg) {
+        continue;
+      }
+      k = cand;
+      break;
+    }
+
+    if (k === -1) {
       return null;
     }
-    if (pivotRow !== col) {
-      [a[col], a[pivotRow]] = [a[pivotRow], a[col]];
-      [b[col], b[pivotRow]] = [b[pivotRow], b[col]];
+
+    const pivot = d[k];
+    if (!Number.isFinite(pivot) || Math.abs(pivot) < 1e-14) {
+      return null;
     }
-    const pivot = a[col][col];
-    for (let r = col + 1; r < n; r++) {
-      const factor = a[r][col] / pivot;
-      if (factor === 0) continue;
-      for (let c = col; c < n; c++) {
-        a[r][c] -= factor * a[col][c];
+
+    eliminated[k] = 1;
+    elimOrder[step] = k;
+
+    const rowK = adj[k];
+    const deg = rowK.size;
+    if (deg === 0) {
+      continue;
+    }
+
+    const invPivot = 1.0 / pivot;
+    const bk = b[k];
+
+    if (deg === 1) {
+      const firstEntry = rowK.entries().next().value as [number, number];
+      const j = firstEntry[0];
+      const aKj = firstEntry[1];
+      adj[j].delete(k);
+      const factor = aKj * invPivot;
+      b[j] -= factor * bk;
+      d[j] -= factor * aKj;
+      const newDeg = adj[j].size;
+      pushBucket(j, newDeg);
+      if (newDeg < minDeg) minDeg = newDeg;
+      continue;
+    }
+
+    if (deg === 2) {
+      const iter = rowK.entries();
+      const [j0, w0] = iter.next().value as [number, number];
+      const [j1, w1] = iter.next().value as [number, number];
+      const prevDeg0 = adj[j0].size;
+      const prevDeg1 = adj[j1].size;
+
+      adj[j0].delete(k);
+      adj[j1].delete(k);
+
+      const f0 = w0 * invPivot;
+      const f1 = w1 * invPivot;
+      b[j0] -= f0 * bk;
+      d[j0] -= f0 * w0;
+      b[j1] -= f1 * bk;
+      d[j1] -= f1 * w1;
+
+      const fillVal = (adj[j0].get(j1) ?? 0) - f0 * w1;
+      if (fillVal === 0) {
+        adj[j0].delete(j1);
+        adj[j1].delete(j0);
+      } else {
+        adj[j0].set(j1, fillVal);
+        adj[j1].set(j0, fillVal);
       }
-      b[r] -= factor * b[col];
+
+      const newDeg0 = adj[j0].size;
+      if (newDeg0 !== prevDeg0) {
+        pushBucket(j0, newDeg0);
+        if (newDeg0 < minDeg) minDeg = newDeg0;
+      }
+      const newDeg1 = adj[j1].size;
+      if (newDeg1 !== prevDeg1) {
+        pushBucket(j1, newDeg1);
+        if (newDeg1 < minDeg) minDeg = newDeg1;
+      }
+      continue;
+    }
+
+    // General compact loop core (degree >= 3)
+    const nbrs = new Int32Array(deg);
+    const vals = new Float64Array(deg);
+    const prevDegs = new Int32Array(deg);
+    let idx = 0;
+    for (const [j, aKj] of rowK) {
+      nbrs[idx] = j;
+      vals[idx] = aKj;
+      prevDegs[idx] = adj[j].size;
+      idx++;
+    }
+
+    for (let p = 0; p < deg; p++) {
+      const j = nbrs[p];
+      const aKj = vals[p];
+      const adjJ = adj[j];
+      adjJ.delete(k);
+
+      const factor = aKj * invPivot;
+      b[j] -= factor * bk;
+      d[j] -= factor * aKj;
+
+      for (let q = p + 1; q < deg; q++) {
+        const l = nbrs[q];
+        const aKl = vals[q];
+        const nextVal = (adjJ.get(l) ?? 0) - factor * aKl;
+        if (nextVal === 0) {
+          adjJ.delete(l);
+          adj[l].delete(j);
+        } else {
+          adjJ.set(l, nextVal);
+          adj[l].set(j, nextVal);
+        }
+      }
+    }
+
+    for (let p = 0; p < deg; p++) {
+      const j = nbrs[p];
+      const newDeg = adj[j].size;
+      if (newDeg !== prevDegs[p]) {
+        pushBucket(j, newDeg);
+        if (newDeg < minDeg) minDeg = newDeg;
+      }
     }
   }
 
+  // Exact back-substitution in reverse elimination order
   const x = new Array<number>(n).fill(0);
-  for (let r = n - 1; r >= 0; r--) {
-    let sum = b[r];
-    for (let c = r + 1; c < n; c++) {
-      sum -= a[r][c] * x[c];
+  for (let step = n - 1; step >= 0; step--) {
+    const k = elimOrder[step];
+    let sum = b[k];
+    for (const [j, aKj] of adj[k]) {
+      sum -= aKj * x[j];
     }
-    x[r] = sum / a[r][r];
+    x[k] = sum / d[k];
   }
   return x;
 }
@@ -419,6 +568,7 @@ function solveNodalPressuresForFixedRoot(params: {
   activeSprinklerIds: Set<string>;
   frictionModel: "hazen-williams" | "darcy-weisbach";
   fluidProps: { densityLbPerFt3: number; dynamicViscosityCp: number; specificGravity: number };
+  storageRecK: number | undefined;
   warmPressures?: Map<string, number>;
 }): NodalSolveInstance {
   const {
@@ -430,28 +580,47 @@ function solveNodalPressuresForFixedRoot(params: {
     activeSprinklerIds,
     frictionModel,
     fluidProps,
+    storageRecK,
     warmPressures,
   } = params;
 
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const rootNode = nodeMap.get(rootId)!;
+
+  // Prebuild incident edge index & max incident pipe ID per node once per solve
+  const incidentEdgesByNode = new Map<string, PreparedEdgeData[]>();
+  const incidentMaxIdIn = new Map<string, number>();
+  for (const pe of preparedEdges) {
+    const fromId = pe.edge.fromNodeId;
+    const toId = pe.edge.toNodeId;
+
+    let fromList = incidentEdgesByNode.get(fromId);
+    if (!fromList) {
+      fromList = [];
+      incidentEdgesByNode.set(fromId, fromList);
+    }
+    fromList.push(pe);
+
+    let toList = incidentEdgesByNode.get(toId);
+    if (!toList) {
+      toList = [];
+      incidentEdgesByNode.set(toId, toList);
+    }
+    toList.push(pe);
+
+    const prevFrom = incidentMaxIdIn.get(fromId) ?? pe.actualIdIn;
+    incidentMaxIdIn.set(fromId, Math.max(prevFrom, pe.actualIdIn));
+    const prevTo = incidentMaxIdIn.get(toId) ?? pe.actualIdIn;
+    incidentMaxIdIn.set(toId, Math.max(prevTo, pe.actualIdIn));
+  }
+
   const activeNodes = nodes.filter(
     (n) =>
       n.id !== rootId &&
-      (!NON_HYDRAULIC_EQUIPMENT_KINDS.has(n.kind) ||
-        preparedEdges.some((pe) => pe.edge.fromNodeId === n.id || pe.edge.toNodeId === n.id)),
+      (!NON_HYDRAULIC_EQUIPMENT_KINDS.has(n.kind) || (incidentEdgesByNode.get(n.id)?.length ?? 0) > 0),
   );
   const unknownIdx = new Map(activeNodes.map((n, idx) => [n.id, idx]));
   const nVars = activeNodes.length;
-
-  // Map incident edge actual IDs per node for velocity pressure adjustment when enabled
-  const incidentMaxIdIn = new Map<string, number>();
-  for (const pe of preparedEdges) {
-    const prevFrom = incidentMaxIdIn.get(pe.edge.fromNodeId) ?? pe.actualIdIn;
-    incidentMaxIdIn.set(pe.edge.fromNodeId, Math.max(prevFrom, pe.actualIdIn));
-    const prevTo = incidentMaxIdIn.get(pe.edge.toNodeId) ?? pe.actualIdIn;
-    incidentMaxIdIn.set(pe.edge.toNodeId, Math.max(prevTo, pe.actualIdIn));
-  }
 
   const pVec = activeNodes.map((node) => {
     if (warmPressures?.has(node.id)) {
@@ -471,7 +640,8 @@ function solveNodalPressuresForFixedRoot(params: {
     };
 
     const res = new Array<number>(nVars).fill(0);
-    const jac: number[][] = Array.from({ length: nVars }, () => new Array<number>(nVars).fill(0));
+    const diag = new Float64Array(nVars);
+    const offDiag: Map<number, number>[] = Array.from({ length: nVars }, () => new Map<number, number>());
     const flows = new Map<string, number>();
     const nodeBranchFlow = new Map<string, number>();
 
@@ -494,19 +664,18 @@ function solveNodalPressuresForFixedRoot(params: {
       // Outflow positive convention: leaving u (+flowGpm), entering v (-flowGpm)
       if (ui !== undefined) {
         res[ui] += flowGpm;
-        jac[ui][ui] += dQdH;
+        diag[ui] += dQdH;
       }
       if (vi !== undefined) {
         res[vi] -= flowGpm;
-        jac[vi][vi] += dQdH;
+        diag[vi] += dQdH;
       }
-      if (ui !== undefined && vi !== undefined) {
-        jac[ui][vi] -= dQdH;
-        jac[vi][ui] -= dQdH;
+      if (ui !== undefined && vi !== undefined && ui !== vi) {
+        offDiag[ui].set(vi, (offDiag[ui].get(vi) ?? 0) - dQdH);
+        offDiag[vi].set(ui, (offDiag[vi].get(ui) ?? 0) - dQdH);
       }
     }
 
-    const storageRecK = evaluateHighPiledStorage(input)?.recommendedKFactor;
     for (let i = 0; i < nVars; i++) {
       const node = activeNodes[i];
       if (node.kind === "SPRINKLER" && activeSprinklerIds.has(node.id)) {
@@ -526,7 +695,7 @@ function solveNodalPressuresForFixedRoot(params: {
           const qOut = k * Math.sqrt(pNormal);
           const dqOut = pTotal - pvLocal > 0.05 ? (0.5 * k) / Math.sqrt(pNormal) : 1e-4;
           res[i] += qOut;
-          jac[i][i] += dqOut;
+          diag[i] += dqOut;
         }
       } else if ((node.kind === "STANDPIPE_OUTLET" || node.kind === "HYDRANT") && (node.kFactor ?? 0) > 0) {
         const k = node.kFactor!;
@@ -535,14 +704,14 @@ function solveNodalPressuresForFixedRoot(params: {
         const qOut = k * Math.sqrt(pNormal);
         const dqOut = pTotal > 0.05 ? (0.5 * k) / Math.sqrt(pNormal) : 1e-4;
         res[i] += qOut;
-        jac[i][i] += dqOut;
+        diag[i] += dqOut;
       } else if ((node.fixedFlowGpm ?? 0) > 0) {
         res[i] += node.fixedFlowGpm!;
       }
     }
 
     const maxAbsRes = res.reduce((m, val) => Math.max(m, Math.abs(val)), 0);
-    return { res, jac, flows, maxAbsRes };
+    return { res, diag, offDiag, flows, maxAbsRes };
   };
 
   let iterations = 0;
@@ -558,7 +727,7 @@ function solveNodalPressuresForFixedRoot(params: {
     }
 
     const negRes = latestEval.res.map((r) => -r);
-    const delta = solveLinearSystem(latestEval.jac, negRes);
+    const delta = solveSparseSymmetricSystem(latestEval.diag, latestEval.offDiag, negRes);
     if (!delta) {
       break;
     }
@@ -602,16 +771,12 @@ function solveNodalPressuresForFixedRoot(params: {
       const k = node.kFactor ?? input.kFactor;
       let pvLocal = 0;
       if (input.includeVelocityPressure) {
-        const incidentOut = preparedEdges
-          .filter((pe) => pe.edge.fromNodeId === node.id || pe.edge.toNodeId === node.id)
-          .reduce(
-            (mx, pe) =>
-              Math.max(
-                mx,
-                velocityPressurePsi(Math.abs(latestEval.flows.get(pe.edge.id) ?? 0), pe.actualIdIn),
-              ),
-            0,
-          );
+        const incidentEdges = incidentEdgesByNode.get(node.id) ?? [];
+        const incidentOut = incidentEdges.reduce(
+          (mx, pe) =>
+            Math.max(mx, velocityPressurePsi(Math.abs(latestEval.flows.get(pe.edge.id) ?? 0), pe.actualIdIn)),
+          0,
+        );
         pvLocal = incidentOut;
       }
       const pNormal = pVec[i] - pvLocal;
@@ -738,6 +903,7 @@ function solveForRequiredRemotePressure(params: {
   frictionModel: "hazen-williams" | "darcy-weisbach";
   fluidProps: { densityLbPerFt3: number; dynamicViscosityCp: number; specificGravity: number };
   edgeFittingsMap: Map<string, FittingCount[]>;
+  storageRecK: number | undefined;
 }): {
   preparedEdges: PreparedEdgeData[];
   solveInstance: NodalSolveInstance;
@@ -754,6 +920,7 @@ function solveForRequiredRemotePressure(params: {
     frictionModel,
     fluidProps,
     edgeFittingsMap,
+    storageRecK,
   } = params;
 
   const preparedEdges = prepareEdges(input, nodes, edges, frictionModel, fluidProps, edgeFittingsMap);
@@ -768,6 +935,7 @@ function solveForRequiredRemotePressure(params: {
       activeSprinklerIds,
       frictionModel,
       fluidProps,
+      storageRecK,
       warmPressures: warm,
     });
 
@@ -858,6 +1026,8 @@ export function solveGriddedNodalMatrix(input: ProjectInput, geom: RemoteAreaGeo
   const minRequiredSprinklerPsi = Math.max(geom.remoteHeadPressurePsi, 7.0);
   const sprinklerNodes = nodes.filter((n) => n.kind === "SPRINKLER");
   const allSprinklerIds = new Set(sprinklerNodes.map((n) => n.id));
+  const storageDemand = evaluateHighPiledStorage(input);
+  const storageRecK = storageDemand?.recommendedKFactor;
 
   // Optional cost-optimized loop/grid diameter sizing on unlocked edges (GM-46)
   const cautionV = input.heuristics.velocityCautionFtPerSec;
@@ -877,6 +1047,7 @@ export function solveGriddedNodalMatrix(input: ProjectInput, geom: RemoteAreaGeo
         frictionModel,
         fluidProps,
         edgeFittingsMap,
+        storageRecK,
       });
 
       for (let i = 0; i < workingEdges.length; i++) {
@@ -905,6 +1076,7 @@ export function solveGriddedNodalMatrix(input: ProjectInput, geom: RemoteAreaGeo
           frictionModel,
           fluidProps,
           edgeFittingsMap,
+          storageRecK,
         });
         const postResizeVelOk =
           candidateRun.solveInstance.converged &&
@@ -942,6 +1114,7 @@ export function solveGriddedNodalMatrix(input: ProjectInput, geom: RemoteAreaGeo
     frictionModel,
     fluidProps,
     edgeFittingsMap: finalFittingsMap,
+    storageRecK,
   });
 
   // Peaking verification along gridded branches (NFPA 13 §28.2.4.4, GM-43)
@@ -966,6 +1139,7 @@ export function solveGriddedNodalMatrix(input: ProjectInput, geom: RemoteAreaGeo
         frictionModel,
         fluidProps,
         edgeFittingsMap: finalFittingsMap,
+        storageRecK,
       });
       if (shiftedRun.solveInstance.converged && shiftedRun.rootPressurePsi > peakRun.rootPressurePsi + 0.05) {
         peakRun = shiftedRun;
@@ -981,7 +1155,6 @@ export function solveGriddedNodalMatrix(input: ProjectInput, geom: RemoteAreaGeo
   // Riser valves & edge valve curves
   const riserEdge = workingEdges.find((e) => e.group === "RISER") ?? workingEdges[workingEdges.length - 1];
   const riserNominalInUsed = riserEdge?.nominalIn ?? "4";
-  const storageDemand = evaluateHighPiledStorage(input);
   const safeHaz = input.hazardClass === "STORAGE_OVER_12FT" ? "OH1" : input.hazardClass;
   const defaultTotalHose = storageDemand
     ? storageDemand.hoseAllowanceGpm

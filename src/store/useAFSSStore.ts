@@ -1,3 +1,9 @@
+import { generateNfpa13AutoLayout } from "../features/canvas/autoLayoutGenerator";
+import {
+  computePolygonBounds,
+  rotatePolygonVertices,
+  translatePolygonVertices,
+} from "../features/canvas/svgPointerMath";
 import { create } from "zustand";
 import fluidsCatalog from "../data/catalogs/fluids.json";
 import pipesCatalog from "../data/catalogs/pipes.json";
@@ -40,6 +46,7 @@ import {
 } from "../schema/afss.schema";
 import { CURRENT_SCHEMA_VERSION, parseAndMigrateProjectInput } from "../schema/migrations/index";
 import { defaultProjectLibrary, type SavedProjectRecord } from "../storage/projectLibrary";
+import type { SolverWorkerRequest, SolverWorkerResponse } from "./solverWorker";
 
 export const AFSS_STORAGE_KEY = "cthugha_afss_project_v1" as const;
 
@@ -58,6 +65,48 @@ export type CanvasTool =
   | "ADD_PUMP_ROOM"
   | "ADD_CISTERN";
 export type CanvasSnapMode = "STANDARD" | "FINE" | "FREE";
+export type CadModalKind = "NONE" | "ROOM_POLYLINE" | "ZONE_ASSEMBLY" | "LAYOUT_25D";
+export type ZoneFootprintMode = "BOX" | "POLYLINE";
+
+export interface ZoneCadMeta {
+  footprintMode: ZoneFootprintMode;
+  rotationDeg: number;
+  floorElevFt: number;
+  storageHeightFt: number;
+}
+
+export interface HeadCadMeta {
+  orientationOverride?: "PENDENT" | "UPRIGHT" | "SIDEWALL";
+  sidewallAzimuthDeg?: number;
+  isStandbyHead?: boolean;
+}
+
+export interface GraphHistorySnapshot {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  boundaries?: RoomPolygon[];
+  zoneCadMetaById?: Record<string, ZoneCadMeta>;
+  headCadMetaById?: Record<string, HeadCadMeta>;
+}
+
+export interface CadModalRevertSnapshot {
+  projectInput: ProjectInput;
+  graphUndoStack: GraphHistorySnapshot[];
+  graphRedoStack: GraphHistorySnapshot[];
+  zoneCadMetaById: Record<string, ZoneCadMeta>;
+  headCadMetaById: Record<string, HeadCadMeta>;
+}
+
+export interface AddZoneBoundaryOptions {
+  label?: string;
+  originXFt?: number;
+  originYFt?: number;
+  widthFt?: number;
+  heightFt?: number;
+  ceilingHeightFt?: number;
+  floorElevFt?: number;
+  storageHeightFt?: number;
+}
 
 export interface CanvasUnderlayState {
   name: string;
@@ -93,6 +142,7 @@ export interface AFSSStoreState {
   inputReadiness: InputReadiness;
   missingFields: string[];
   lastResult: AFSSResult;
+  isSolvingBackground: boolean;
   activeMobileTab: MobileTab;
   isL2DrawerOpen: boolean;
   isL3ExpertOpen: boolean;
@@ -102,7 +152,13 @@ export interface AFSSStoreState {
   activeTier4Tab: Tier4Tab;
   savedProjects: SavedProjectRecord[];
   activeSavedProjectId: string | null;
-  graphUndoStack: Array<{ nodes: GraphNode[]; edges: GraphEdge[]; boundaries?: RoomPolygon[] }>;
+  graphUndoStack: GraphHistorySnapshot[];
+  graphRedoStack: GraphHistorySnapshot[];
+  activeCadModal: CadModalKind;
+  activeBoundaryId: string | null;
+  zoneCadMetaById: Record<string, ZoneCadMeta>;
+  headCadMetaById: Record<string, HeadCadMeta>;
+  modalRevertSnapshot: CadModalRevertSnapshot | null;
   lastIdealizedExtent: IdealizedExtent;
   isRirrModalOpen: boolean;
   overrideCount: number;
@@ -114,6 +170,7 @@ export interface AFSSStoreState {
   canvasShowFlowArrows: boolean;
   canvasShowPipeLabels: boolean;
   canvasShowSpatialFlags: boolean;
+  canvasShowCoverage: boolean;
   canvasUnderlay: CanvasUnderlayState | null;
 
   // Primary Actions (per specification)
@@ -205,11 +262,34 @@ export interface AFSSStoreState {
       canvasShowFlowArrows: boolean;
       canvasShowPipeLabels: boolean;
       canvasShowSpatialFlags: boolean;
+      canvasShowCoverage: boolean;
     }>,
   ) => void;
+  setCanvasShowCoverage: (enabled: boolean) => void;
+  toggleCanvasShowCoverage: () => void;
   setCanvasUnderlay: (underlay: CanvasUnderlayState | null) => void;
+  pushCanvasUndoSnapshot: () => void;
+  openCadModal: (modal: Exclude<CadModalKind, "NONE">, boundaryId?: string) => void;
+  closeCadModal: () => void;
+  revertCadModalChanges: () => boolean;
+  setActiveBoundaryId: (boundaryId: string | null) => void;
+  setZoneFootprintMode: (boundaryId: string, mode: ZoneFootprintMode) => void;
+  convertZonePolylineToBox: (boundaryId: string) => void;
+  setCanvasBoundaryVertices: (boundaryId: string, verticesFt: Array<{ xFt: number; yFt: number }>) => void;
+  addCanvasZoneBoundary: (opts?: AddZoneBoundaryOptions) => string | null;
+  deleteCanvasZoneBoundary: (boundaryId: string) => boolean;
+  translateCanvasBoundary: (boundaryId: string, dxFt: number, dyFt: number, recordUndo?: boolean) => void;
+  rotateCanvasBoundary: (boundaryId: string, targetRotationDeg: number) => void;
+  updateZoneCadMeta: (boundaryId: string, patch: Partial<ZoneCadMeta>) => void;
+  updateHeadCadMeta: (nodeId: string, patch: Partial<HeadCadMeta>) => void;
+  toggleStandbyHead: (nodeId: string) => void;
+  isolateRemoteAreaByRadius: (targetHeadCount?: number) => number;
+  restoreAllStandbyHeads: () => void;
+  generateAutoLayoutAllZones: () => { headCount: number; edgeCount: number };
+  generateAutoLayoutForZone: (boundaryId: string) => { headCount: number; edgeCount: number };
   addCanvasNode: (node: Omit<GraphNode, "id"> & { id?: string }) => string | null;
-  moveCanvasNode: (nodeId: string, xFt: number, yFt: number, zFt?: number) => void;
+  moveCanvasNode: (nodeId: string, xFt: number, yFt: number, zFt?: number, deferSolve?: boolean) => void;
+  flushDeferredCanvasSolve: () => void;
   updateCanvasNode: (nodeId: string, patch: Partial<GraphNode>) => void;
   deleteCanvasNode: (nodeId: string) => void;
   addCanvasEdge: (fromNodeId: string, toNodeId: string, partial?: Partial<GraphEdge>) => string | null;
@@ -242,6 +322,7 @@ export interface AFSSStoreState {
   seedGriddedNetwork: () => void;
   applyPermitReadyPreset: () => void;
   undoCanvasGraphChange: () => boolean;
+  redoCanvasGraphChange: () => boolean;
   refreshSavedProjects: () => Promise<SavedProjectRecord[]>;
   saveCurrentToLibrary: (title?: string, overwriteId?: string) => Promise<SavedProjectRecord>;
   loadSavedProject: (id: string) => Promise<boolean>;
@@ -509,6 +590,93 @@ interface PersistedSnapshot {
   projectInput: ProjectInput;
   displayUnitSystem: DisplayUnitSystem;
   municipalDraft: MunicipalDraft;
+  zoneCadMetaById?: Record<string, ZoneCadMeta>;
+  headCadMetaById?: Record<string, HeadCadMeta>;
+}
+
+function normalizeDeg360(deg: number): number {
+  if (!Number.isFinite(deg)) return 0;
+  let norm = deg % 360;
+  if (norm < 0) norm += 360;
+  if (norm >= 360) norm -= 360;
+  return Object.is(norm, -0) ? 0 : norm;
+}
+
+function defaultZoneCadMeta(): ZoneCadMeta {
+  return {
+    footprintMode: "BOX",
+    rotationDeg: 0,
+    floorElevFt: 0,
+    storageHeightFt: 0,
+  };
+}
+
+function sanitizeZoneCadMetaMap(raw: unknown): Record<string, ZoneCadMeta> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  const out: Record<string, ZoneCadMeta> = {};
+  for (const [id, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!id || !val || typeof val !== "object" || Array.isArray(val)) continue;
+    const rec = val as Record<string, unknown>;
+    const footprintMode: ZoneFootprintMode = rec.footprintMode === "POLYLINE" ? "POLYLINE" : "BOX";
+    const rotationDeg =
+      typeof rec.rotationDeg === "number" && Number.isFinite(rec.rotationDeg)
+        ? normalizeDeg360(rec.rotationDeg)
+        : 0;
+    const floorElevFt =
+      typeof rec.floorElevFt === "number" && Number.isFinite(rec.floorElevFt) ? rec.floorElevFt : 0;
+    const storageHeightFt =
+      typeof rec.storageHeightFt === "number" &&
+      Number.isFinite(rec.storageHeightFt) &&
+      rec.storageHeightFt >= 0
+        ? rec.storageHeightFt
+        : 0;
+    out[id] = { footprintMode, rotationDeg, floorElevFt, storageHeightFt };
+  }
+  return out;
+}
+
+function sanitizeHeadCadMetaMap(raw: unknown): Record<string, HeadCadMeta> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  const out: Record<string, HeadCadMeta> = {};
+  for (const [id, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!id || !val || typeof val !== "object" || Array.isArray(val)) continue;
+    const rec = val as Record<string, unknown>;
+    const entry: HeadCadMeta = {};
+    if (
+      rec.orientationOverride === "PENDENT" ||
+      rec.orientationOverride === "UPRIGHT" ||
+      rec.orientationOverride === "SIDEWALL"
+    ) {
+      entry.orientationOverride = rec.orientationOverride;
+    }
+    if (typeof rec.sidewallAzimuthDeg === "number" && Number.isFinite(rec.sidewallAzimuthDeg)) {
+      entry.sidewallAzimuthDeg = normalizeDeg360(rec.sidewallAzimuthDeg);
+    }
+    if (typeof rec.isStandbyHead === "boolean") {
+      entry.isStandbyHead = rec.isStandbyHead;
+    }
+    out[id] = entry;
+  }
+  return out;
+}
+
+function captureGraphSnapshot(state: AFSSStoreState): GraphHistorySnapshot | null {
+  if (state.projectInput.network.kind !== "graph") {
+    return null;
+  }
+  return {
+    nodes: structuredClone(state.projectInput.network.nodes),
+    edges: structuredClone(state.projectInput.network.edges),
+    ...(state.projectInput.network.boundaries
+      ? { boundaries: structuredClone(state.projectInput.network.boundaries) }
+      : {}),
+    zoneCadMetaById: structuredClone(state.zoneCadMetaById),
+    headCadMetaById: structuredClone(state.headCadMetaById),
+  };
 }
 
 function getBrowserStorage(): Storage | null {
@@ -526,7 +694,69 @@ function getBrowserStorage(): Storage | null {
   return null;
 }
 
-function saveToStorage(snapshot: PersistedSnapshot): void {
+const STORAGE_DEBOUNCE_MS = 250;
+const WORKER_NODE_THRESHOLD = 60;
+const DRAG_DEFER_IDLE_MS = 150;
+
+let pendingStorageSnapshot: PersistedSnapshot | null = null;
+let storageSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+let solverWorkerInstance: Worker | null = null;
+let solverWorkerDisabled = false;
+let latestSolveRequestId = 0;
+
+function isTestMode(): boolean {
+  return import.meta.env?.MODE === "test";
+}
+
+function shouldUseSolverWorker(input: ProjectInput): boolean {
+  if (solverWorkerDisabled) {
+    return false;
+  }
+  if (typeof Worker === "undefined" || isTestMode()) {
+    return false;
+  }
+  return input.network.kind === "graph" && input.network.nodes.length >= WORKER_NODE_THRESHOLD;
+}
+
+function getOrCreateSolverWorker(
+  onResult: (requestId: number, result: AFSSResult) => void,
+  onError: () => void,
+): Worker | null {
+  if (solverWorkerDisabled || typeof Worker === "undefined" || isTestMode()) {
+    return null;
+  }
+  if (solverWorkerInstance) {
+    return solverWorkerInstance;
+  }
+  try {
+    const worker = new Worker(new URL("./solverWorker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = (event: MessageEvent<SolverWorkerResponse>) => {
+      if (!event.data || typeof event.data.requestId !== "number") {
+        return;
+      }
+      onResult(event.data.requestId, event.data.result);
+    };
+    worker.onerror = () => {
+      solverWorkerDisabled = true;
+      try {
+        worker.terminate();
+      } catch {
+        // Ignore worker termination errors
+      }
+      solverWorkerInstance = null;
+      onError();
+    };
+    solverWorkerInstance = worker;
+    return worker;
+  } catch {
+    solverWorkerDisabled = true;
+    solverWorkerInstance = null;
+    return null;
+  }
+}
+
+function writeSnapshotToStorageNow(snapshot: PersistedSnapshot): void {
   const storage = getBrowserStorage();
   if (!storage) {
     return;
@@ -538,10 +768,49 @@ function saveToStorage(snapshot: PersistedSnapshot): void {
   }
 }
 
+export function flushPendingStorageSave(): void {
+  if (storageSaveTimer !== null) {
+    clearTimeout(storageSaveTimer);
+    storageSaveTimer = null;
+  }
+  if (pendingStorageSnapshot !== null) {
+    const snapshot = pendingStorageSnapshot;
+    pendingStorageSnapshot = null;
+    writeSnapshotToStorageNow(snapshot);
+  }
+}
+
+function saveToStorage(snapshot: PersistedSnapshot, options?: { immediate?: boolean }): void {
+  if (options?.immediate || isTestMode()) {
+    if (storageSaveTimer !== null) {
+      clearTimeout(storageSaveTimer);
+      storageSaveTimer = null;
+    }
+    pendingStorageSnapshot = null;
+    writeSnapshotToStorageNow(snapshot);
+    return;
+  }
+
+  pendingStorageSnapshot = snapshot;
+  if (storageSaveTimer !== null) {
+    clearTimeout(storageSaveTimer);
+  }
+  storageSaveTimer = setTimeout(() => {
+    storageSaveTimer = null;
+    if (pendingStorageSnapshot !== null) {
+      const toWrite = pendingStorageSnapshot;
+      pendingStorageSnapshot = null;
+      writeSnapshotToStorageNow(toWrite);
+    }
+  }, STORAGE_DEBOUNCE_MS);
+}
+
 function loadInitialState(): {
   projectInput: ProjectInput;
   displayUnitSystem: DisplayUnitSystem;
   municipalDraft: MunicipalDraft;
+  zoneCadMetaById: Record<string, ZoneCadMeta>;
+  headCadMetaById: Record<string, HeadCadMeta>;
   inputReadiness: InputReadiness;
   missingFields: string[];
   lastResult: AFSSResult;
@@ -552,6 +821,8 @@ function loadInitialState(): {
   let projectInput = defaultInput;
   let displayUnitSystem: DisplayUnitSystem = "SI";
   let municipalDraft: MunicipalDraft = {};
+  let zoneCadMetaById: Record<string, ZoneCadMeta> = {};
+  let headCadMetaById: Record<string, HeadCadMeta> = {};
 
   const storage = getBrowserStorage();
   if (storage) {
@@ -565,6 +836,8 @@ function loadInitialState(): {
             if (obj.displayUnitSystem === "SI" || obj.displayUnitSystem === "US") {
               displayUnitSystem = obj.displayUnitSystem;
             }
+            zoneCadMetaById = sanitizeZoneCadMetaMap(obj.zoneCadMetaById);
+            headCadMetaById = sanitizeHeadCadMetaMap(obj.headCadMetaById);
             const rawDraft =
               obj.municipalDraft && typeof obj.municipalDraft === "object"
                 ? (obj.municipalDraft as MunicipalDraft)
@@ -636,6 +909,8 @@ function loadInitialState(): {
       projectInput = defaultInput;
       displayUnitSystem = "SI";
       municipalDraft = {};
+      zoneCadMetaById = {};
+      headCadMetaById = {};
     }
   }
 
@@ -649,6 +924,8 @@ function loadInitialState(): {
     projectInput,
     displayUnitSystem,
     municipalDraft,
+    zoneCadMetaById,
+    headCadMetaById,
     inputReadiness,
     missingFields,
     lastResult,
@@ -657,33 +934,68 @@ function loadInitialState(): {
   };
 }
 
+interface WorkerSolveDispatch {
+  worker: Worker;
+  requestId: number;
+  input: ProjectInput;
+}
+
 function buildDerivedUpdate(
   nextInput: ProjectInput,
   nextMunicipalDraft: MunicipalDraft,
   prevState: AFSSStoreState,
-): Pick<
-  AFSSStoreState,
-  | "projectInput"
-  | "supplyMode"
-  | "municipalDraft"
-  | "pumpMinSuctionDraftPsi"
-  | "inputReadiness"
-  | "missingFields"
-  | "lastResult"
-  | "lastIdealizedExtent"
-  | "overrideCount"
-> {
+  options?: {
+    zoneCadMetaById?: Record<string, ZoneCadMeta>;
+    headCadMetaById?: Record<string, HeadCadMeta>;
+    flushStorageSync?: boolean;
+    getWorker?: () => Worker | null;
+  },
+): {
+  patch: Pick<
+    AFSSStoreState,
+    | "projectInput"
+    | "supplyMode"
+    | "municipalDraft"
+    | "pumpMinSuctionDraftPsi"
+    | "inputReadiness"
+    | "missingFields"
+    | "lastResult"
+    | "isSolvingBackground"
+    | "lastIdealizedExtent"
+    | "overrideCount"
+  >;
+  workerDispatch: WorkerSolveDispatch | null;
+} {
   const { inputReadiness, missingFields } = computeReadiness(nextInput, nextMunicipalDraft);
   const parsed = ProjectInputSchema.safeParse(nextInput);
 
+  const requestId = ++latestSolveRequestId;
   let nextResult: AFSSResult = {
     ...prevState.lastResult,
     status: "BLOCK",
     positioningBanner: "PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL",
     payload: null,
   };
+  let isSolvingBackground = false;
+  let workerDispatch: WorkerSolveDispatch | null = null;
+
   if (parsed.success) {
-    nextResult = solve(parsed.data);
+    if (shouldUseSolverWorker(parsed.data)) {
+      const worker = options?.getWorker ? options.getWorker() : null;
+      if (worker) {
+        nextResult = prevState.lastResult;
+        isSolvingBackground = true;
+        workerDispatch = {
+          worker,
+          requestId,
+          input: parsed.data,
+        };
+      } else {
+        nextResult = solve(parsed.data);
+      }
+    } else {
+      nextResult = solve(parsed.data);
+    }
   }
 
   const effectiveInput = parsed.success ? parsed.data : nextInput;
@@ -693,46 +1005,144 @@ function buildDerivedUpdate(
       ? extractIdealizedExtent(effectiveInput)
       : prevState.lastIdealizedExtent;
 
-  saveToStorage({
-    projectInput: effectiveInput,
-    displayUnitSystem: prevState.displayUnitSystem,
-    municipalDraft: nextMunicipalDraft,
-  });
+  saveToStorage(
+    {
+      projectInput: effectiveInput,
+      displayUnitSystem: prevState.displayUnitSystem,
+      municipalDraft: nextMunicipalDraft,
+      zoneCadMetaById: options?.zoneCadMetaById ?? prevState.zoneCadMetaById,
+      headCadMetaById: options?.headCadMetaById ?? prevState.headCadMetaById,
+    },
+    { immediate: options?.flushStorageSync },
+  );
 
   return {
-    projectInput: effectiveInput,
-    supplyMode: effectiveInput.supply.mode,
-    municipalDraft: nextMunicipalDraft,
-    pumpMinSuctionDraftPsi:
-      effectiveInput.supply.mode === "PUMP_AND_TANK"
-        ? effectiveInput.supply.minSuctionPressurePsi
-        : prevState.pumpMinSuctionDraftPsi,
-    inputReadiness,
-    missingFields,
-    lastResult: nextResult,
-    lastIdealizedExtent,
-    overrideCount,
+    patch: {
+      projectInput: effectiveInput,
+      supplyMode: effectiveInput.supply.mode,
+      municipalDraft: nextMunicipalDraft,
+      pumpMinSuctionDraftPsi:
+        effectiveInput.supply.mode === "PUMP_AND_TANK"
+          ? effectiveInput.supply.minSuctionPressurePsi
+          : prevState.pumpMinSuctionDraftPsi,
+      inputReadiness,
+      missingFields,
+      lastResult: nextResult,
+      isSolvingBackground,
+      lastIdealizedExtent,
+      overrideCount,
+    },
+    workerDispatch,
   };
 }
 
 const initial = loadInitialState();
 
 export const useAFSSStore = create<AFSSStoreState>((set, get) => {
+  let deferredSolveTimer: ReturnType<typeof setTimeout> | null = null;
+  let hasDeferredCanvasSolve = false;
+
+  const clearDeferredSolveTimer = () => {
+    if (deferredSolveTimer !== null) {
+      clearTimeout(deferredSolveTimer);
+      deferredSolveTimer = null;
+    }
+    hasDeferredCanvasSolve = false;
+  };
+
+  const handleWorkerResult = (requestId: number, result: AFSSResult) => {
+    if (requestId !== latestSolveRequestId) {
+      return;
+    }
+    set({
+      lastResult: result,
+      isSolvingBackground: false,
+    });
+  };
+
+  const handleWorkerError = () => {
+    const state = get();
+    if (!state.isSolvingBackground) {
+      return;
+    }
+    const parsed = ProjectInputSchema.safeParse(state.projectInput);
+    const fallbackResult: AFSSResult = parsed.success
+      ? solve(parsed.data)
+      : {
+          ...state.lastResult,
+          status: "BLOCK",
+          positioningBanner: "PRELIMINARY DESIGN & FEASIBILITY — NOT FOR PERMIT SUBMITTAL",
+          payload: null,
+        };
+    set({
+      lastResult: fallbackResult,
+      isSolvingBackground: false,
+    });
+  };
+
+  const getStoreWorker = () => getOrCreateSolverWorker(handleWorkerResult, handleWorkerError);
+
   const applyInputUpdate = (
     updater: (state: AFSSStoreState) => {
       projectInput: ProjectInput;
       municipalDraft?: MunicipalDraft;
       extra?: Partial<AFSSStoreState>;
     },
+    options?: {
+      flushStorageSync?: boolean;
+    },
   ) => {
+    clearDeferredSolveTimer();
+
+    let workerDispatch: WorkerSolveDispatch | null = null;
+
     set((state) => {
       const { projectInput, municipalDraft, extra } = updater(state);
       const nextDraft = municipalDraft ?? state.municipalDraft;
+      const derived = buildDerivedUpdate(projectInput, nextDraft, state, {
+        zoneCadMetaById: extra?.zoneCadMetaById,
+        headCadMetaById: extra?.headCadMetaById,
+        flushStorageSync: options?.flushStorageSync,
+        getWorker: getStoreWorker,
+      });
+      workerDispatch = derived.workerDispatch;
       return {
-        ...buildDerivedUpdate(projectInput, nextDraft, state),
+        ...derived.patch,
         ...extra,
       };
     });
+
+    if (workerDispatch) {
+      const dispatch = workerDispatch as WorkerSolveDispatch;
+      try {
+        dispatch.worker.postMessage({
+          requestId: dispatch.requestId,
+          projectInput: dispatch.input,
+        } satisfies SolverWorkerRequest);
+      } catch {
+        solverWorkerDisabled = true;
+        if (dispatch.requestId === latestSolveRequestId) {
+          set({
+            lastResult: solve(dispatch.input),
+            isSolvingBackground: false,
+          });
+        }
+      }
+    }
+  };
+
+  const flushDeferredCanvasSolve = () => {
+    if (deferredSolveTimer !== null) {
+      clearTimeout(deferredSolveTimer);
+      deferredSolveTimer = null;
+    }
+    if (!hasDeferredCanvasSolve) {
+      return;
+    }
+    hasDeferredCanvasSolve = false;
+    applyInputUpdate((state) => ({
+      projectInput: state.projectInput,
+    }));
   };
 
   const setWaterSupplyMode = (mode: "PUMP_AND_TANK" | "MUNICIPAL") =>
@@ -877,53 +1287,78 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
       },
     }));
 
-  const resetAllToDefaults = () =>
-    applyInputUpdate(() => {
-      const defaultInput = createDefaultProjectInput();
-      return {
-        projectInput: defaultInput,
-        municipalDraft: {},
-        extra: {
-          pumpMinSuctionDraftPsi: 0,
-          isL2DrawerOpen: false,
-          isL3ExpertOpen: false,
-          isTier2DrawerOpen: false,
-          activeTier2Tab: "NETWORK",
-          isTier4DrawerOpen: false,
-          activeTier4Tab: "GRIDDED",
-          graphUndoStack: [],
-          lastIdealizedExtent: extractIdealizedExtent(defaultInput),
-          isRirrModalOpen: false,
-          workspaceMode: "FORM_AND_VERDICT",
-          canvasTool: "SELECT",
-          selectedCanvasNodeId: null,
-          selectedCanvasEdgeId: null,
-          canvasSnapMode: "STANDARD",
-          canvasShowFlowArrows: true,
-          canvasShowPipeLabels: true,
-          canvasShowSpatialFlags: true,
-          canvasUnderlay: null,
-        },
-      };
-    });
+  const resetAllToDefaults = () => {
+    applyInputUpdate(
+      () => {
+        const defaultInput = createDefaultProjectInput();
+        return {
+          projectInput: defaultInput,
+          municipalDraft: {},
+          extra: {
+            pumpMinSuctionDraftPsi: 0,
+            isL2DrawerOpen: false,
+            isL3ExpertOpen: false,
+            isTier2DrawerOpen: false,
+            activeTier2Tab: "NETWORK",
+            isTier4DrawerOpen: false,
+            activeTier4Tab: "GRIDDED",
+            graphUndoStack: [],
+            graphRedoStack: [],
+            activeCadModal: "NONE",
+            activeBoundaryId: "ROOM_1",
+            zoneCadMetaById: {},
+            headCadMetaById: {},
+            modalRevertSnapshot: null,
+            lastIdealizedExtent: extractIdealizedExtent(defaultInput),
+            isRirrModalOpen: false,
+            workspaceMode: "FORM_AND_VERDICT",
+            canvasTool: "SELECT",
+            selectedCanvasNodeId: null,
+            selectedCanvasEdgeId: null,
+            canvasSnapMode: "STANDARD",
+            canvasShowFlowArrows: true,
+            canvasShowPipeLabels: true,
+            canvasShowSpatialFlags: true,
+            canvasShowCoverage: false,
+            canvasUnderlay: null,
+          },
+        };
+      },
+      { flushStorageSync: true },
+    );
+    flushPendingStorageSave();
+  };
 
-  const loadProjectInput = (input: ProjectInput) =>
-    applyInputUpdate((state) => {
-      const validated = ProjectInputSchema.parse(input);
-      return {
-        projectInput: validated,
-        municipalDraft: extractMunicipalDraft(validated),
-        extra: {
-          lastIdealizedExtent: extractIdealizedExtent(validated),
-          graphUndoStack: [],
-          selectedCanvasNodeId: null,
-          selectedCanvasEdgeId: null,
-          canvasUnderlay: null,
-          workspaceMode:
-            validated.network.kind === "idealized-tree" ? "FORM_AND_VERDICT" : state.workspaceMode,
-        },
-      };
-    });
+  const loadProjectInput = (input: ProjectInput) => {
+    applyInputUpdate(
+      (state) => {
+        const validated = ProjectInputSchema.parse(input);
+        const nextBoundaryId =
+          validated.network.kind === "graph" ? (validated.network.boundaries?.[0]?.id ?? "ROOM_1") : "ROOM_1";
+        return {
+          projectInput: validated,
+          municipalDraft: extractMunicipalDraft(validated),
+          extra: {
+            lastIdealizedExtent: extractIdealizedExtent(validated),
+            graphUndoStack: [],
+            graphRedoStack: [],
+            activeCadModal: "NONE",
+            activeBoundaryId: nextBoundaryId,
+            zoneCadMetaById: {},
+            headCadMetaById: {},
+            modalRevertSnapshot: null,
+            selectedCanvasNodeId: null,
+            selectedCanvasEdgeId: null,
+            canvasUnderlay: null,
+            workspaceMode:
+              validated.network.kind === "idealized-tree" ? "FORM_AND_VERDICT" : state.workspaceMode,
+          },
+        };
+      },
+      { flushStorageSync: true },
+    );
+    flushPendingStorageSave();
+  };
 
   return {
     projectInput: initial.projectInput,
@@ -937,6 +1372,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
     inputReadiness: initial.inputReadiness,
     missingFields: initial.missingFields,
     lastResult: initial.lastResult,
+    isSolvingBackground: false,
     activeMobileTab: "INPUTS",
     isL2DrawerOpen: false,
     isL3ExpertOpen: false,
@@ -947,6 +1383,15 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
     savedProjects: [],
     activeSavedProjectId: null,
     graphUndoStack: [],
+    graphRedoStack: [],
+    activeCadModal: "NONE",
+    activeBoundaryId:
+      initial.projectInput.network.kind === "graph"
+        ? (initial.projectInput.network.boundaries?.[0]?.id ?? "ROOM_1")
+        : "ROOM_1",
+    zoneCadMetaById: initial.zoneCadMetaById,
+    headCadMetaById: initial.headCadMetaById,
+    modalRevertSnapshot: null,
     lastIdealizedExtent: initial.lastIdealizedExtent,
     isRirrModalOpen: false,
     overrideCount: initial.overrideCount,
@@ -958,6 +1403,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
     canvasShowFlowArrows: true,
     canvasShowPipeLabels: true,
     canvasShowSpatialFlags: true,
+    canvasShowCoverage: false,
     canvasUnderlay: null,
 
     // Pure view projection toggle: never mutates projectInput or lastResult (GM-03, E2E-04)
@@ -967,6 +1413,8 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           projectInput: state.projectInput,
           displayUnitSystem: sys,
           municipalDraft: state.municipalDraft,
+          zoneCadMetaById: state.zoneCadMetaById,
+          headCadMetaById: state.headCadMetaById,
         });
         return { displayUnitSystem: sys };
       }),
@@ -1537,6 +1985,9 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
                 if ("nominalIn" in patch && patch.nominalIn !== undefined) {
                   next.nominalIn = patch.nominalIn;
                 }
+                if ("group" in patch && patch.group !== undefined) {
+                  next.group = patch.group;
+                }
                 if ("materialId" in patch && patch.materialId !== undefined) {
                   next.materialId = patch.materialId;
                   next.nominalIn = clampEdgeNominalSize(next.materialId, next.nominalIn);
@@ -2018,12 +2469,18 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
                 ...pi.network,
                 boundaries: [buildDefaultBoundary(pi.network.nodes)],
               };
+          const nextBoundaries = nextNetwork.boundaries ?? [];
+          const nextActiveBoundaryId =
+            state.activeBoundaryId && nextBoundaries.some((b) => b.id === state.activeBoundaryId)
+              ? state.activeBoundaryId
+              : (nextBoundaries[0]?.id ?? "ROOM_1");
           return {
             projectInput: hasBoundaries ? pi : { ...pi, network: nextNetwork },
             extra: {
               workspaceMode: "CANVAS_25D",
               selectedCanvasNodeId: defaultNodeId,
               selectedCanvasEdgeId: defaultEdgeId,
+              activeBoundaryId: nextActiveBoundaryId,
             },
           };
         }
@@ -2067,6 +2524,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
             lastIdealizedExtent: nextExtent,
             selectedCanvasNodeId: defaultNodeId,
             selectedCanvasEdgeId: defaultEdgeId,
+            activeBoundaryId: "ROOM_1",
           },
         };
       }),
@@ -2076,7 +2534,857 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
     setSelectedCanvasEdgeId: (selectedCanvasEdgeId) => set({ selectedCanvasEdgeId }),
     setCanvasSnapMode: (canvasSnapMode) => set({ canvasSnapMode }),
     setCanvasOverlayToggles: (patch) => set((s) => ({ ...s, ...patch })),
+    setCanvasShowCoverage: (canvasShowCoverage) => set({ canvasShowCoverage }),
+    toggleCanvasShowCoverage: () => set((s) => ({ canvasShowCoverage: !s.canvasShowCoverage })),
     setCanvasUnderlay: (canvasUnderlay) => set({ canvasUnderlay }),
+
+    pushCanvasUndoSnapshot: () => {
+      const state = get();
+      const snap = captureGraphSnapshot(state);
+      if (!snap) return;
+      set({
+        graphUndoStack: [...state.graphUndoStack.slice(-24), snap],
+        graphRedoStack: [],
+      });
+    },
+
+    openCadModal: (modal, boundaryId) => {
+      if (get().projectInput.network.kind !== "graph") {
+        get().openIn25DCanvas();
+      }
+      const state = get();
+      const boundaries =
+        state.projectInput.network.kind === "graph" ? (state.projectInput.network.boundaries ?? []) : [];
+      let nextBoundaryId = state.activeBoundaryId;
+      if (boundaryId !== undefined) {
+        nextBoundaryId = boundaryId;
+      } else if (
+        !nextBoundaryId ||
+        (boundaries.length > 0 && !boundaries.some((b) => b.id === nextBoundaryId))
+      ) {
+        nextBoundaryId = boundaries[0]?.id ?? "ROOM_1";
+      }
+      const modalRevertSnapshot: CadModalRevertSnapshot = structuredClone({
+        projectInput: state.projectInput,
+        graphUndoStack: state.graphUndoStack,
+        graphRedoStack: state.graphRedoStack,
+        zoneCadMetaById: state.zoneCadMetaById,
+        headCadMetaById: state.headCadMetaById,
+      });
+      set({
+        activeCadModal: modal,
+        activeBoundaryId: nextBoundaryId,
+        modalRevertSnapshot,
+      });
+    },
+
+    closeCadModal: () => set({ activeCadModal: "NONE", modalRevertSnapshot: null, canvasTool: "SELECT" }),
+
+    revertCadModalChanges: () => {
+      const snap = get().modalRevertSnapshot;
+      if (!snap) {
+        set({ activeCadModal: "NONE", modalRevertSnapshot: null, canvasTool: "SELECT" });
+        return false;
+      }
+      const cloned = structuredClone(snap);
+      applyInputUpdate((state) => {
+        const boundaries =
+          cloned.projectInput.network.kind === "graph" ? (cloned.projectInput.network.boundaries ?? []) : [];
+        const nextActiveBoundaryId =
+          state.activeBoundaryId && boundaries.some((b) => b.id === state.activeBoundaryId)
+            ? state.activeBoundaryId
+            : (boundaries[0]?.id ?? "ROOM_1");
+        return {
+          projectInput: cloned.projectInput,
+          extra: {
+            graphUndoStack: cloned.graphUndoStack,
+            graphRedoStack: cloned.graphRedoStack,
+            zoneCadMetaById: cloned.zoneCadMetaById,
+            headCadMetaById: cloned.headCadMetaById,
+            activeCadModal: "NONE",
+            activeBoundaryId: nextActiveBoundaryId,
+            modalRevertSnapshot: null,
+            canvasTool: "SELECT",
+          },
+        };
+      });
+      return true;
+    },
+
+    setActiveBoundaryId: (activeBoundaryId) => set({ activeBoundaryId }),
+
+    setZoneFootprintMode: (boundaryId, mode) => {
+      if (mode === "POLYLINE" && get().projectInput.network.kind !== "graph") {
+        get().openIn25DCanvas();
+      }
+      const state = get();
+      const prevMeta = state.zoneCadMetaById[boundaryId] ?? defaultZoneCadMeta();
+      const nextZoneCadMetaById: Record<string, ZoneCadMeta> = {
+        ...state.zoneCadMetaById,
+        [boundaryId]: {
+          ...prevMeta,
+          footprintMode: mode,
+        },
+      };
+
+      if (mode === "POLYLINE" && prevMeta.footprintMode !== "POLYLINE") {
+        const modalRevertSnapshot: CadModalRevertSnapshot =
+          state.activeCadModal !== "NONE" && state.modalRevertSnapshot
+            ? state.modalRevertSnapshot
+            : structuredClone({
+                projectInput: state.projectInput,
+                graphUndoStack: state.graphUndoStack,
+                graphRedoStack: state.graphRedoStack,
+                zoneCadMetaById: state.zoneCadMetaById,
+                headCadMetaById: state.headCadMetaById,
+              });
+        saveToStorage({
+          projectInput: state.projectInput,
+          displayUnitSystem: state.displayUnitSystem,
+          municipalDraft: state.municipalDraft,
+          zoneCadMetaById: nextZoneCadMetaById,
+          headCadMetaById: state.headCadMetaById,
+        });
+        set({
+          zoneCadMetaById: nextZoneCadMetaById,
+          activeCadModal: "ROOM_POLYLINE",
+          activeBoundaryId: boundaryId,
+          modalRevertSnapshot,
+        });
+        return;
+      }
+
+      saveToStorage({
+        projectInput: state.projectInput,
+        displayUnitSystem: state.displayUnitSystem,
+        municipalDraft: state.municipalDraft,
+        zoneCadMetaById: nextZoneCadMetaById,
+        headCadMetaById: state.headCadMetaById,
+      });
+      set({ zoneCadMetaById: nextZoneCadMetaById });
+    },
+
+    convertZonePolylineToBox: (boundaryId) =>
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const currentBoundaries = state.projectInput.network.boundaries ?? [];
+        const target = currentBoundaries.find((b) => b.id === boundaryId);
+        if (!target) {
+          return { projectInput: state.projectInput };
+        }
+        const undoSnapshot = captureGraphSnapshot(state);
+        const bounds = computePolygonBounds(target.verticesFt);
+        const widthFt = Math.max(2, bounds.width);
+        const heightFt = Math.max(2, bounds.height);
+        const boxVertices = [
+          { xFt: bounds.minX, yFt: bounds.minY },
+          { xFt: bounds.minX + widthFt, yFt: bounds.minY },
+          { xFt: bounds.minX + widthFt, yFt: bounds.minY + heightFt },
+          { xFt: bounds.minX, yFt: bounds.minY + heightFt },
+        ];
+        const nextBoundaries = currentBoundaries.map((b) =>
+          b.id === boundaryId ? { ...b, verticesFt: boxVertices } : b,
+        );
+        const prevMeta = state.zoneCadMetaById[boundaryId] ?? defaultZoneCadMeta();
+        const nextZoneCadMetaById: Record<string, ZoneCadMeta> = {
+          ...state.zoneCadMetaById,
+          [boundaryId]: {
+            ...prevMeta,
+            footprintMode: "BOX",
+            rotationDeg: 0,
+          },
+        };
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              boundaries: nextBoundaries,
+            },
+          },
+          extra: {
+            zoneCadMetaById: nextZoneCadMetaById,
+            ...(undoSnapshot
+              ? {
+                  graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                  graphRedoStack: [],
+                }
+              : {}),
+          },
+        };
+      }),
+
+    setCanvasBoundaryVertices: (boundaryId, verticesFt) => {
+      if (
+        !Array.isArray(verticesFt) ||
+        verticesFt.length < 3 ||
+        !verticesFt.every((v) => v && Number.isFinite(v.xFt) && Number.isFinite(v.yFt))
+      ) {
+        return;
+      }
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const currentBoundaries = state.projectInput.network.boundaries ?? [];
+        if (!currentBoundaries.some((b) => b.id === boundaryId)) {
+          return { projectInput: state.projectInput };
+        }
+        const undoSnapshot = captureGraphSnapshot(state);
+        const sanitizedVertices = verticesFt.map((v) => ({ xFt: v.xFt, yFt: v.yFt }));
+        const nextBoundaries = currentBoundaries.map((b) =>
+          b.id === boundaryId ? { ...b, verticesFt: sanitizedVertices } : b,
+        );
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              boundaries: nextBoundaries,
+            },
+          },
+          ...(undoSnapshot
+            ? {
+                extra: {
+                  graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                  graphRedoStack: [],
+                },
+              }
+            : {}),
+        };
+      });
+    },
+
+    addCanvasZoneBoundary: (opts) => {
+      let createdId: string | null = null;
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const existing = state.projectInput.network.boundaries ?? [];
+        const existingIds = new Set(existing.map((b) => b.id));
+        let idx = 1;
+        while (existingIds.has(`ROOM_${idx}`)) {
+          idx++;
+        }
+        const nextId = `ROOM_${idx}`;
+        createdId = nextId;
+        const undoSnapshot = captureGraphSnapshot(state);
+
+        let originXFt = -6;
+        let originYFt = -5;
+        if (existing.length > 0) {
+          const allBounds = computePolygonBounds(existing.flatMap((b) => b.verticesFt));
+          originXFt = allBounds.maxX;
+          originYFt = allBounds.minY;
+        }
+        if (opts?.originXFt !== undefined && Number.isFinite(opts.originXFt)) {
+          originXFt = opts.originXFt;
+        }
+        if (opts?.originYFt !== undefined && Number.isFinite(opts.originYFt)) {
+          originYFt = opts.originYFt;
+        }
+        const widthFt =
+          opts?.widthFt !== undefined && Number.isFinite(opts.widthFt) ? Math.max(2, opts.widthFt) : 24;
+        const heightFt =
+          opts?.heightFt !== undefined && Number.isFinite(opts.heightFt) ? Math.max(2, opts.heightFt) : 20;
+        const defaultCeiling = existing[0]?.ceilingHeightFt ?? state.projectInput.ceilingHeightFt ?? 12;
+        const ceilingHeightFt =
+          opts?.ceilingHeightFt !== undefined &&
+          Number.isFinite(opts.ceilingHeightFt) &&
+          opts.ceilingHeightFt > 0
+            ? opts.ceilingHeightFt
+            : defaultCeiling;
+        const floorElevFt =
+          opts?.floorElevFt !== undefined && Number.isFinite(opts.floorElevFt) ? opts.floorElevFt : 0;
+        const storageHeightFt =
+          opts?.storageHeightFt !== undefined &&
+          Number.isFinite(opts.storageHeightFt) &&
+          opts.storageHeightFt >= 0
+            ? opts.storageHeightFt
+            : 0;
+        const label = opts?.label?.trim() ? opts.label.trim() : `Protected Zone ${idx}`;
+
+        const newBoundary: RoomPolygon = {
+          id: nextId,
+          label,
+          ceilingHeightFt,
+          verticesFt: [
+            { xFt: originXFt, yFt: originYFt },
+            { xFt: originXFt + widthFt, yFt: originYFt },
+            { xFt: originXFt + widthFt, yFt: originYFt + heightFt },
+            { xFt: originXFt, yFt: originYFt + heightFt },
+          ],
+        };
+        const nextZoneCadMetaById: Record<string, ZoneCadMeta> = {
+          ...state.zoneCadMetaById,
+          [nextId]: {
+            footprintMode: "BOX",
+            rotationDeg: 0,
+            floorElevFt,
+            storageHeightFt,
+          },
+        };
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              boundaries: [...existing, newBoundary],
+            },
+          },
+          extra: {
+            activeBoundaryId: nextId,
+            zoneCadMetaById: nextZoneCadMetaById,
+            ...(undoSnapshot
+              ? {
+                  graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                  graphRedoStack: [],
+                }
+              : {}),
+          },
+        };
+      });
+      return createdId;
+    },
+
+    deleteCanvasZoneBoundary: (boundaryId) => {
+      let deleted = false;
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const existing = state.projectInput.network.boundaries ?? [];
+        if (existing.length <= 1 || !existing.some((b) => b.id === boundaryId)) {
+          return { projectInput: state.projectInput };
+        }
+        deleted = true;
+        const undoSnapshot = captureGraphSnapshot(state);
+        const remaining = existing.filter((b) => b.id !== boundaryId);
+        const { [boundaryId]: _removed, ...nextZoneCadMetaById } = state.zoneCadMetaById;
+        const nextActiveBoundaryId =
+          state.activeBoundaryId === boundaryId ? (remaining[0]?.id ?? null) : state.activeBoundaryId;
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              boundaries: remaining,
+            },
+          },
+          extra: {
+            activeBoundaryId: nextActiveBoundaryId,
+            zoneCadMetaById: nextZoneCadMetaById,
+            ...(undoSnapshot
+              ? {
+                  graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                  graphRedoStack: [],
+                }
+              : {}),
+          },
+        };
+      });
+      return deleted;
+    },
+
+    translateCanvasBoundary: (boundaryId, dxFt, dyFt, recordUndo = true) => {
+      if (!Number.isFinite(dxFt) || !Number.isFinite(dyFt) || (dxFt === 0 && dyFt === 0)) {
+        return;
+      }
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const existing = state.projectInput.network.boundaries ?? [];
+        if (!existing.some((b) => b.id === boundaryId)) {
+          return { projectInput: state.projectInput };
+        }
+        const undoSnapshot = recordUndo !== false ? captureGraphSnapshot(state) : null;
+        const nextBoundaries = existing.map((b) =>
+          b.id === boundaryId ? { ...b, verticesFt: translatePolygonVertices(b.verticesFt, dxFt, dyFt) } : b,
+        );
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              boundaries: nextBoundaries,
+            },
+          },
+          ...(undoSnapshot
+            ? {
+                extra: {
+                  graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                  graphRedoStack: [],
+                },
+              }
+            : {}),
+        };
+      });
+    },
+
+    rotateCanvasBoundary: (boundaryId, targetRotationDeg) => {
+      if (!Number.isFinite(targetRotationDeg)) {
+        return;
+      }
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const existing = state.projectInput.network.boundaries ?? [];
+        const target = existing.find((b) => b.id === boundaryId);
+        if (!target) {
+          return { projectInput: state.projectInput };
+        }
+        const prevMeta = state.zoneCadMetaById[boundaryId] ?? defaultZoneCadMeta();
+        const normalizedTarget = normalizeDeg360(targetRotationDeg);
+        const deltaDeg = normalizedTarget - normalizeDeg360(prevMeta.rotationDeg);
+        if (
+          Math.abs(deltaDeg) <= 1e-9 &&
+          state.zoneCadMetaById[boundaryId]?.rotationDeg === normalizedTarget
+        ) {
+          return { projectInput: state.projectInput };
+        }
+        const undoSnapshot = captureGraphSnapshot(state);
+        const nextVertices =
+          Math.abs(deltaDeg) > 1e-9 ? rotatePolygonVertices(target.verticesFt, deltaDeg) : target.verticesFt;
+        const nextBoundaries = existing.map((b) =>
+          b.id === boundaryId ? { ...b, verticesFt: nextVertices } : b,
+        );
+        const nextZoneCadMetaById: Record<string, ZoneCadMeta> = {
+          ...state.zoneCadMetaById,
+          [boundaryId]: {
+            ...prevMeta,
+            rotationDeg: normalizedTarget,
+          },
+        };
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              boundaries: nextBoundaries,
+            },
+          },
+          extra: {
+            zoneCadMetaById: nextZoneCadMetaById,
+            ...(undoSnapshot
+              ? {
+                  graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                  graphRedoStack: [],
+                }
+              : {}),
+          },
+        };
+      });
+    },
+
+    updateZoneCadMeta: (boundaryId, patch) =>
+      set((state) => {
+        const prev = state.zoneCadMetaById[boundaryId] ?? defaultZoneCadMeta();
+        const nextEntry: ZoneCadMeta = {
+          ...prev,
+          ...patch,
+          rotationDeg:
+            patch.rotationDeg !== undefined && Number.isFinite(patch.rotationDeg)
+              ? normalizeDeg360(patch.rotationDeg)
+              : prev.rotationDeg,
+          floorElevFt:
+            patch.floorElevFt !== undefined && Number.isFinite(patch.floorElevFt)
+              ? patch.floorElevFt
+              : prev.floorElevFt,
+          storageHeightFt:
+            patch.storageHeightFt !== undefined &&
+            Number.isFinite(patch.storageHeightFt) &&
+            patch.storageHeightFt >= 0
+              ? patch.storageHeightFt
+              : prev.storageHeightFt,
+        };
+        const nextZoneCadMetaById = {
+          ...state.zoneCadMetaById,
+          [boundaryId]: nextEntry,
+        };
+        saveToStorage({
+          projectInput: state.projectInput,
+          displayUnitSystem: state.displayUnitSystem,
+          municipalDraft: state.municipalDraft,
+          zoneCadMetaById: nextZoneCadMetaById,
+          headCadMetaById: state.headCadMetaById,
+        });
+        return { zoneCadMetaById: nextZoneCadMetaById };
+      }),
+
+    updateHeadCadMeta: (nodeId, patch) =>
+      set((state) => {
+        const prev = state.headCadMetaById[nodeId] ?? {};
+        const nextEntry: HeadCadMeta = {
+          ...prev,
+          ...patch,
+        };
+        if ("sidewallAzimuthDeg" in patch) {
+          nextEntry.sidewallAzimuthDeg =
+            patch.sidewallAzimuthDeg !== undefined && Number.isFinite(patch.sidewallAzimuthDeg)
+              ? normalizeDeg360(patch.sidewallAzimuthDeg)
+              : undefined;
+        }
+        const nextHeadCadMetaById = {
+          ...state.headCadMetaById,
+          [nodeId]: nextEntry,
+        };
+        saveToStorage({
+          projectInput: state.projectInput,
+          displayUnitSystem: state.displayUnitSystem,
+          municipalDraft: state.municipalDraft,
+          zoneCadMetaById: state.zoneCadMetaById,
+          headCadMetaById: nextHeadCadMetaById,
+        });
+        return { headCadMetaById: nextHeadCadMetaById };
+      }),
+
+    toggleStandbyHead: (nodeId) =>
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const target = state.projectInput.network.nodes.find((n) => n.id === nodeId);
+        if (!target) return { projectInput: state.projectInput };
+        const prevMeta = state.headCadMetaById[nodeId];
+        const isCurrentlyStandby = target.kind === "JUNCTION" && Boolean(prevMeta?.isStandbyHead);
+        if (target.kind !== "SPRINKLER" && !isCurrentlyStandby) {
+          return { projectInput: state.projectInput };
+        }
+        const undoSnapshot = captureGraphSnapshot(state);
+        const nextKind: GraphNode["kind"] = target.kind === "SPRINKLER" ? "JUNCTION" : "SPRINKLER";
+        const nextStandby = nextKind === "JUNCTION";
+        const nextNodes = state.projectInput.network.nodes.map((n) =>
+          n.id === nodeId
+            ? {
+                ...n,
+                kind: nextKind,
+                ...(nextKind === "SPRINKLER" ? { kFactor: n.kFactor ?? state.projectInput.kFactor } : {}),
+              }
+            : n,
+        );
+        const nextHeadCadMetaById: Record<string, HeadCadMeta> = {
+          ...state.headCadMetaById,
+          [nodeId]: {
+            ...prevMeta,
+            isStandbyHead: nextStandby,
+          },
+        };
+        saveToStorage({
+          projectInput: state.projectInput,
+          displayUnitSystem: state.displayUnitSystem,
+          municipalDraft: state.municipalDraft,
+          zoneCadMetaById: state.zoneCadMetaById,
+          headCadMetaById: nextHeadCadMetaById,
+        });
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              nodes: nextNodes,
+            },
+          },
+          extra: {
+            headCadMetaById: nextHeadCadMetaById,
+            ...(undoSnapshot
+              ? {
+                  graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                  graphRedoStack: [],
+                }
+              : {}),
+          },
+        };
+      }),
+
+    isolateRemoteAreaByRadius: (targetHeadCount) => {
+      let activeCount = 0;
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const nodes = state.projectInput.network.nodes;
+        const headNodes = nodes.filter(
+          (n) =>
+            n.kind === "SPRINKLER" || (n.kind === "JUNCTION" && state.headCadMetaById[n.id]?.isStandbyHead),
+        );
+        if (headNodes.length === 0) {
+          return { projectInput: state.projectInput };
+        }
+        const computedN = computeRemoteAreaGeometry(state.projectInput).totalOperatingHeadsN;
+        const keepN = Math.max(1, Math.min(headNodes.length, targetHeadCount ?? computedN));
+        const riser =
+          nodes.find((n) => n.kind === "RISER_TOP") ?? nodes.find((n) => n.kind === "RISER_BASE") ?? nodes[0];
+        const sortedHeads = [...headNodes].sort((a, b) => {
+          const scoreA = a.zFt * 4 + Math.hypot(a.xFt - riser.xFt, a.yFt - riser.yFt);
+          const scoreB = b.zFt * 4 + Math.hypot(b.xFt - riser.xFt, b.yFt - riser.yFt);
+          return scoreB - scoreA;
+        });
+        const activeIds = new Set(sortedHeads.slice(0, keepN).map((n) => n.id));
+        activeCount = activeIds.size;
+
+        const undoSnapshot = captureGraphSnapshot(state);
+        const nextHeadCadMetaById: Record<string, HeadCadMeta> = { ...state.headCadMetaById };
+        const nextNodes = nodes.map((n) => {
+          const isHead =
+            n.kind === "SPRINKLER" || (n.kind === "JUNCTION" && state.headCadMetaById[n.id]?.isStandbyHead);
+          if (!isHead) return n;
+          const isFlowing = activeIds.has(n.id);
+          nextHeadCadMetaById[n.id] = {
+            ...nextHeadCadMetaById[n.id],
+            isStandbyHead: !isFlowing,
+          };
+          return {
+            ...n,
+            kind: isFlowing ? ("SPRINKLER" as const) : ("JUNCTION" as const),
+            ...(isFlowing ? { kFactor: n.kFactor ?? state.projectInput.kFactor } : {}),
+          };
+        });
+        saveToStorage({
+          projectInput: state.projectInput,
+          displayUnitSystem: state.displayUnitSystem,
+          municipalDraft: state.municipalDraft,
+          zoneCadMetaById: state.zoneCadMetaById,
+          headCadMetaById: nextHeadCadMetaById,
+        });
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              nodes: nextNodes,
+            },
+          },
+          extra: {
+            headCadMetaById: nextHeadCadMetaById,
+            ...(undoSnapshot
+              ? {
+                  graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                  graphRedoStack: [],
+                }
+              : {}),
+          },
+        };
+      });
+      return activeCount;
+    },
+
+    restoreAllStandbyHeads: () => {
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const hasStandby = state.projectInput.network.nodes.some(
+          (n) => n.kind === "JUNCTION" && state.headCadMetaById[n.id]?.isStandbyHead === true,
+        );
+        if (!hasStandby) {
+          return { projectInput: state.projectInput };
+        }
+        const undoSnapshot = captureGraphSnapshot(state);
+        const nextHeadCadMetaById: Record<string, HeadCadMeta> = { ...state.headCadMetaById };
+        const nextNodes = state.projectInput.network.nodes.map((n) => {
+          if (n.kind !== "JUNCTION" || nextHeadCadMetaById[n.id]?.isStandbyHead !== true) {
+            return n;
+          }
+          nextHeadCadMetaById[n.id] = {
+            ...nextHeadCadMetaById[n.id],
+            isStandbyHead: false,
+          };
+          return {
+            ...n,
+            kind: "SPRINKLER" as const,
+            kFactor: n.kFactor ?? state.projectInput.kFactor,
+          };
+        });
+        saveToStorage({
+          projectInput: state.projectInput,
+          displayUnitSystem: state.displayUnitSystem,
+          municipalDraft: state.municipalDraft,
+          zoneCadMetaById: state.zoneCadMetaById,
+          headCadMetaById: nextHeadCadMetaById,
+        });
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              nodes: nextNodes,
+            },
+          },
+          extra: {
+            headCadMetaById: nextHeadCadMetaById,
+            ...(undoSnapshot
+              ? {
+                  graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                  graphRedoStack: [],
+                }
+              : {}),
+          },
+        };
+      });
+    },
+
+    generateAutoLayoutAllZones: () => {
+      let summary = { headCount: 0, edgeCount: 0 };
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const boundaries = state.projectInput.network.boundaries ?? [];
+        if (boundaries.length === 0) {
+          return { projectInput: state.projectInput };
+        }
+        const undoSnapshot = captureGraphSnapshot(state);
+        const generated = generateNfpa13AutoLayout({
+          projectInput: state.projectInput,
+          zoneCadMetaById: state.zoneCadMetaById,
+          mode: "ALL_ZONES",
+        });
+        summary = {
+          headCount: generated.headCount,
+          edgeCount: generated.edgeCount,
+        };
+
+        const nextNodeMap = new Map(generated.nodes.map((n) => [n.id, n]));
+        const nextEdgeIds = new Set(generated.edges.map((e) => e.id));
+        const nextHeadCadMetaById: Record<string, HeadCadMeta> = {};
+        for (const [nodeId, meta] of Object.entries(state.headCadMetaById)) {
+          const survivingNode = nextNodeMap.get(nodeId);
+          if (!survivingNode) {
+            continue;
+          }
+          if (meta.isStandbyHead) {
+            const { isStandbyHead: _staleStandby, ...rest } = meta;
+            if (Object.keys(rest).length > 0) {
+              nextHeadCadMetaById[nodeId] = rest;
+            }
+            continue;
+          }
+          nextHeadCadMetaById[nodeId] = meta;
+        }
+
+        const nextSelectedNodeId =
+          state.selectedCanvasNodeId && nextNodeMap.has(state.selectedCanvasNodeId)
+            ? state.selectedCanvasNodeId
+            : null;
+        const nextSelectedEdgeId =
+          state.selectedCanvasEdgeId && nextEdgeIds.has(state.selectedCanvasEdgeId)
+            ? state.selectedCanvasEdgeId
+            : null;
+
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              nodes: generated.nodes,
+              edges: generated.edges,
+            },
+          },
+          extra: {
+            headCadMetaById: nextHeadCadMetaById,
+            selectedCanvasNodeId: nextSelectedNodeId,
+            selectedCanvasEdgeId: nextSelectedEdgeId,
+            ...(undoSnapshot
+              ? {
+                  graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                  graphRedoStack: [],
+                }
+              : {}),
+          },
+        };
+      });
+      return summary;
+    },
+
+    generateAutoLayoutForZone: (boundaryId) => {
+      let summary = { headCount: 0, edgeCount: 0 };
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const boundaries = state.projectInput.network.boundaries ?? [];
+        if (boundaries.length === 0 || !boundaries.some((b) => b.id === boundaryId)) {
+          return { projectInput: state.projectInput };
+        }
+        const undoSnapshot = captureGraphSnapshot(state);
+        const generated = generateNfpa13AutoLayout({
+          projectInput: state.projectInput,
+          zoneCadMetaById: state.zoneCadMetaById,
+          mode: "SINGLE_ZONE",
+          targetBoundaryId: boundaryId,
+        });
+        summary = {
+          headCount: generated.headCount,
+          edgeCount: generated.edgeCount,
+        };
+
+        const nextNodeMap = new Map(generated.nodes.map((n) => [n.id, n]));
+        const nextEdgeIds = new Set(generated.edges.map((e) => e.id));
+        const nextHeadCadMetaById: Record<string, HeadCadMeta> = {};
+        for (const [nodeId, meta] of Object.entries(state.headCadMetaById)) {
+          const survivingNode = nextNodeMap.get(nodeId);
+          if (!survivingNode) {
+            continue;
+          }
+          if (meta.isStandbyHead && survivingNode.kind !== "JUNCTION") {
+            const { isStandbyHead: _staleStandby, ...rest } = meta;
+            if (Object.keys(rest).length > 0) {
+              nextHeadCadMetaById[nodeId] = rest;
+            }
+            continue;
+          }
+          nextHeadCadMetaById[nodeId] = meta;
+        }
+
+        const nextSelectedNodeId =
+          state.selectedCanvasNodeId && nextNodeMap.has(state.selectedCanvasNodeId)
+            ? state.selectedCanvasNodeId
+            : null;
+        const nextSelectedEdgeId =
+          state.selectedCanvasEdgeId && nextEdgeIds.has(state.selectedCanvasEdgeId)
+            ? state.selectedCanvasEdgeId
+            : null;
+
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              nodes: generated.nodes,
+              edges: generated.edges,
+            },
+          },
+          extra: {
+            headCadMetaById: nextHeadCadMetaById,
+            selectedCanvasNodeId: nextSelectedNodeId,
+            selectedCanvasEdgeId: nextSelectedEdgeId,
+            ...(undoSnapshot
+              ? {
+                  graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                  graphRedoStack: [],
+                }
+              : {}),
+          },
+        };
+      });
+      return summary;
+    },
 
     addCanvasNode: (nodeInput) => {
       let createdId: string | null = null;
@@ -2102,6 +3410,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           nextId = `${prefix}_${idx}`;
         }
         createdId = nextId;
+        const undoSnapshot = captureGraphSnapshot(state);
         const newNode: GraphNode = {
           ...nodeInput,
           id: nextId,
@@ -2117,16 +3426,22 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           },
           extra: {
             selectedCanvasNodeId: nextId,
+            ...(undoSnapshot
+              ? {
+                  graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                  graphRedoStack: [],
+                }
+              : {}),
           },
         };
       });
       return createdId;
     },
 
-    moveCanvasNode: (nodeId, xFt, yFt, zFt) =>
-      applyInputUpdate((state) => {
+    moveCanvasNode: (nodeId, xFt, yFt, zFt, deferSolve = false) => {
+      const buildMovedProjectInput = (state: AFSSStoreState): ProjectInput => {
         if (state.projectInput.network.kind !== "graph") {
-          return { projectInput: state.projectInput };
+          return state.projectInput;
         }
         const nextNodes = state.projectInput.network.nodes.map((node) =>
           node.id === nodeId
@@ -2154,17 +3469,40 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         });
 
         return {
-          projectInput: {
-            ...state.projectInput,
-            schemaVersion: CURRENT_SCHEMA_VERSION,
-            network: {
-              ...state.projectInput.network,
-              nodes: nextNodes,
-              edges: nextEdges,
-            },
+          ...state.projectInput,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
+          network: {
+            ...state.projectInput.network,
+            nodes: nextNodes,
+            edges: nextEdges,
           },
         };
-      }),
+      };
+
+      if (deferSolve) {
+        if (get().projectInput.network.kind !== "graph") {
+          return;
+        }
+        latestSolveRequestId++;
+        set((state) => ({
+          projectInput: buildMovedProjectInput(state),
+        }));
+        hasDeferredCanvasSolve = true;
+        if (deferredSolveTimer !== null) {
+          clearTimeout(deferredSolveTimer);
+        }
+        deferredSolveTimer = setTimeout(() => {
+          flushDeferredCanvasSolve();
+        }, DRAG_DEFER_IDLE_MS);
+        return;
+      }
+
+      applyInputUpdate((state) => ({
+        projectInput: buildMovedProjectInput(state),
+      }));
+    },
+
+    flushDeferredCanvasSolve,
 
     updateCanvasNode: (nodeId, patch) =>
       applyInputUpdate((state) => {
@@ -2220,13 +3558,8 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         if (remainingNodes.length < 2 || remainingEdges.length < 1) {
           return { projectInput: state.projectInput };
         }
-        const undoSnapshot = {
-          nodes: structuredClone(state.projectInput.network.nodes),
-          edges: structuredClone(state.projectInput.network.edges),
-          ...(state.projectInput.network.boundaries
-            ? { boundaries: structuredClone(state.projectInput.network.boundaries) }
-            : {}),
-        };
+        const undoSnapshot = captureGraphSnapshot(state);
+        const { [nodeId]: _removedHeadMeta, ...nextHeadCadMetaById } = state.headCadMetaById;
         return {
           projectInput: {
             ...state.projectInput,
@@ -2239,7 +3572,13 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           },
           extra: {
             selectedCanvasNodeId: state.selectedCanvasNodeId === nodeId ? null : state.selectedCanvasNodeId,
-            graphUndoStack: [...state.graphUndoStack.slice(-14), undoSnapshot],
+            headCadMetaById: nextHeadCadMetaById,
+            ...(undoSnapshot
+              ? {
+                  graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                  graphRedoStack: [],
+                }
+              : {}),
           },
         };
       }),
@@ -2284,14 +3623,42 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           nextId = `E_C_${idx}`;
         }
         createdEdgeId = nextId;
+        const undoSnapshot = captureGraphSnapshot(state);
         const len3d = Math.max(0.1, compute3DSegmentLengthFt(effFromNode, effToNode));
+        const haz = state.projectInput.hazardClass;
+        const inferredGroup: GraphEdge["group"] =
+          effFromNode.kind === "RISER_BASE" ||
+          effToNode.kind === "RISER_BASE" ||
+          effFromNode.kind === "SUPPLY" ||
+          effToNode.kind === "SUPPLY" ||
+          Math.abs(effFromNode.zFt - effToNode.zFt) >= 3
+            ? "RISER"
+            : effFromNode.kind === "RISER_TOP" ||
+                effToNode.kind === "RISER_TOP" ||
+                effFromNode.kind === "PUMP_ROOM" ||
+                effToNode.kind === "PUMP_ROOM" ||
+                effFromNode.kind === "CISTERN" ||
+                effToNode.kind === "CISTERN"
+              ? "FEED_MAIN"
+              : effFromNode.kind === "JUNCTION" && effToNode.kind === "JUNCTION" && len3d >= 20
+                ? "CROSS_MAIN"
+                : "BRANCH";
+        const effectiveGroup = partial?.group ?? inferredGroup;
+        const inferredNominal: NominalPipeSize =
+          effectiveGroup === "RISER" || effectiveGroup === "FEED_MAIN"
+            ? haz === "EH1" || haz === "EH2"
+              ? "6"
+              : "4"
+            : effectiveGroup === "CROSS_MAIN"
+              ? "3"
+              : "1-1/2";
         const newEdge: GraphEdge = {
           id: nextId,
-          group: partial?.group ?? "BRANCH",
+          group: effectiveGroup,
           fromNodeId: effectiveFromId,
           toNodeId: effectiveToId,
           lengthFt: len3d,
-          nominalIn: partial?.nominalIn ?? "1-1/2",
+          nominalIn: partial?.nominalIn ?? inferredNominal,
           materialId: partial?.materialId ?? state.projectInput.pipeMaterialId,
           isSizeLocked: partial?.isSizeLocked ?? false,
           autoDetectFittings: partial?.autoDetectFittings ?? true,
@@ -2309,6 +3676,12 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           },
           extra: {
             selectedCanvasEdgeId: nextId,
+            ...(undoSnapshot
+              ? {
+                  graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                  graphRedoStack: [],
+                }
+              : {}),
           },
         };
       });
@@ -2323,13 +3696,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         if (state.projectInput.network.edges.length <= 1) {
           return { projectInput: state.projectInput };
         }
-        const undoSnapshot = {
-          nodes: structuredClone(state.projectInput.network.nodes),
-          edges: structuredClone(state.projectInput.network.edges),
-          ...(state.projectInput.network.boundaries
-            ? { boundaries: structuredClone(state.projectInput.network.boundaries) }
-            : {}),
-        };
+        const undoSnapshot = captureGraphSnapshot(state);
         return {
           projectInput: {
             ...state.projectInput,
@@ -2341,7 +3708,12 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           },
           extra: {
             selectedCanvasEdgeId: state.selectedCanvasEdgeId === edgeId ? null : state.selectedCanvasEdgeId,
-            graphUndoStack: [...state.graphUndoStack.slice(-14), undoSnapshot],
+            ...(undoSnapshot
+              ? {
+                  graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                  graphRedoStack: [],
+                }
+              : {}),
           },
         };
       }),
@@ -2356,6 +3728,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         if (!target) {
           return { projectInput: state.projectInput };
         }
+        const undoSnapshot = captureGraphSnapshot(state);
         const xs = target.verticesFt.map((v) => v.xFt);
         const ys = target.verticesFt.map((v) => v.yFt);
         const curMinX = Math.min(...xs);
@@ -2397,6 +3770,14 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
               boundaries: nextBoundaries,
             },
           },
+          ...(undoSnapshot
+            ? {
+                extra: {
+                  graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                  graphRedoStack: [],
+                },
+              }
+            : {}),
         };
       }),
 
@@ -2754,26 +4135,91 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
       });
     },
     undoCanvasGraphChange: () => {
-      const stack = get().graphUndoStack;
+      const current = get();
+      const stack = current.graphUndoStack;
       if (stack.length === 0) {
         return false;
       }
       const snapshot = stack[stack.length - 1];
-      applyInputUpdate((state) => ({
-        projectInput: {
-          ...state.projectInput,
-          schemaVersion: CURRENT_SCHEMA_VERSION,
-          network: {
-            kind: "graph",
-            nodes: snapshot.nodes,
-            edges: snapshot.edges,
-            ...(snapshot.boundaries ? { boundaries: snapshot.boundaries } : {}),
+      const redoSnapshot = captureGraphSnapshot(current);
+      applyInputUpdate((state) => {
+        const boundaries = snapshot.boundaries ?? [];
+        const nextActiveBoundaryId =
+          boundaries.length > 0
+            ? boundaries.some((b) => b.id === state.activeBoundaryId)
+              ? state.activeBoundaryId
+              : boundaries[0].id
+            : state.activeBoundaryId;
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              kind: "graph",
+              nodes: structuredClone(snapshot.nodes),
+              edges: structuredClone(snapshot.edges),
+              ...(snapshot.boundaries ? { boundaries: structuredClone(snapshot.boundaries) } : {}),
+            },
           },
-        },
-        extra: {
-          graphUndoStack: state.graphUndoStack.slice(0, -1),
-        },
-      }));
+          extra: {
+            activeBoundaryId: nextActiveBoundaryId,
+            graphUndoStack: state.graphUndoStack.slice(0, -1),
+            graphRedoStack: redoSnapshot
+              ? [...state.graphRedoStack.slice(-24), redoSnapshot]
+              : state.graphRedoStack,
+            ...(snapshot.zoneCadMetaById !== undefined
+              ? { zoneCadMetaById: structuredClone(snapshot.zoneCadMetaById) }
+              : {}),
+            ...(snapshot.headCadMetaById !== undefined
+              ? { headCadMetaById: structuredClone(snapshot.headCadMetaById) }
+              : {}),
+          },
+        };
+      });
+      return true;
+    },
+    redoCanvasGraphChange: () => {
+      const current = get();
+      const redoStack = current.graphRedoStack;
+      if (redoStack.length === 0) {
+        return false;
+      }
+      const snapshot = redoStack[redoStack.length - 1];
+      const undoSnapshot = captureGraphSnapshot(current);
+      applyInputUpdate((state) => {
+        const boundaries = snapshot.boundaries ?? [];
+        const nextActiveBoundaryId =
+          boundaries.length > 0
+            ? boundaries.some((b) => b.id === state.activeBoundaryId)
+              ? state.activeBoundaryId
+              : boundaries[0].id
+            : state.activeBoundaryId;
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              kind: "graph",
+              nodes: structuredClone(snapshot.nodes),
+              edges: structuredClone(snapshot.edges),
+              ...(snapshot.boundaries ? { boundaries: structuredClone(snapshot.boundaries) } : {}),
+            },
+          },
+          extra: {
+            activeBoundaryId: nextActiveBoundaryId,
+            graphUndoStack: undoSnapshot
+              ? [...state.graphUndoStack.slice(-24), undoSnapshot]
+              : state.graphUndoStack,
+            graphRedoStack: state.graphRedoStack.slice(0, -1),
+            ...(snapshot.zoneCadMetaById !== undefined
+              ? { zoneCadMetaById: structuredClone(snapshot.zoneCadMetaById) }
+              : {}),
+            ...(snapshot.headCadMetaById !== undefined
+              ? { headCadMetaById: structuredClone(snapshot.headCadMetaById) }
+              : {}),
+          },
+        };
+      });
       return true;
     },
     refreshSavedProjects: async () => {
@@ -2782,6 +4228,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
       return list;
     },
     saveCurrentToLibrary: async (title, overwriteId) => {
+      flushPendingStorageSave();
       const saved = await defaultProjectLibrary.saveProject(get().projectInput, {
         id: overwriteId,
         title,
@@ -2905,6 +4352,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
       try {
         const migrated = parseAndMigrateProjectInput(raw);
         loadProjectInput(migrated);
+        flushPendingStorageSave();
         return { ok: true };
       } catch (err) {
         return {
@@ -2918,5 +4366,16 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
 });
 
 if (typeof window !== "undefined") {
-  (window as unknown as { __AFSS_STORE__?: typeof useAFSSStore }).__AFSS_STORE__ = useAFSSStore;
+  const win = window as unknown as {
+    __AFSS_STORE__?: typeof useAFSSStore;
+    __AFSS_BEFOREUNLOAD_FLUSH__?: () => void;
+  };
+  win.__AFSS_STORE__ = useAFSSStore;
+  if (typeof window.addEventListener === "function") {
+    if (win.__AFSS_BEFOREUNLOAD_FLUSH__ && typeof window.removeEventListener === "function") {
+      window.removeEventListener("beforeunload", win.__AFSS_BEFOREUNLOAD_FLUSH__);
+    }
+    win.__AFSS_BEFOREUNLOAD_FLUSH__ = flushPendingStorageSave;
+    window.addEventListener("beforeunload", flushPendingStorageSave);
+  }
 }

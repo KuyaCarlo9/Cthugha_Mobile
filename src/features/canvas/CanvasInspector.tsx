@@ -1,15 +1,19 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import pipesCatalog from "../../data/catalogs/pipes.json";
+import { ft2ToM2 } from "../../engine/units";
 import type { NominalPipeSize, PipeMaterialId } from "../../schema/afss.schema";
 import { useAFSSStore } from "../../store/useAFSSStore";
 import { UnitNumericInput } from "../inputs/UnitNumericInput";
 import {
+  formatFlow,
   formatLength,
   formatPressure,
   formatRatedFlow,
   formatRatedPressure,
   formatTankVolume,
 } from "../outputs/formatters";
+import { evaluateFloorplanCoverage, evaluateInstalledSpatialViolations } from "./sprinklerCoverage";
+import { computePolygonBounds } from "./svgPointerMath";
 
 const EDGE_MATERIALS: Array<{ id: PipeMaterialId; label: string }> = [
   { id: "BLACK_STEEL_SCH40", label: "Black Steel Sch 40" },
@@ -42,6 +46,9 @@ export function CanvasInspector() {
   const lastResult = useAFSSStore((s) => s.lastResult);
   const selectedCanvasNodeId = useAFSSStore((s) => s.selectedCanvasNodeId);
   const selectedCanvasEdgeId = useAFSSStore((s) => s.selectedCanvasEdgeId);
+  const activeBoundaryId = useAFSSStore((s) => s.activeBoundaryId);
+  const zoneCadMetaById = useAFSSStore((s) => s.zoneCadMetaById);
+  const headCadMetaById = useAFSSStore((s) => s.headCadMetaById);
 
   const updateCanvasNode = useAFSSStore((s) => s.updateCanvasNode);
   const deleteCanvasNode = useAFSSStore((s) => s.deleteCanvasNode);
@@ -49,6 +56,13 @@ export function CanvasInspector() {
   const deleteCanvasEdge = useAFSSStore((s) => s.deleteCanvasEdge);
   const updateCanvasBoundary = useAFSSStore((s) => s.updateCanvasBoundary);
   const addDefaultCanvasBoundary = useAFSSStore((s) => s.addDefaultCanvasBoundary);
+  const setActiveBoundaryId = useAFSSStore((s) => s.setActiveBoundaryId);
+  const setZoneFootprintMode = useAFSSStore((s) => s.setZoneFootprintMode);
+  const updateHeadCadMeta = useAFSSStore((s) => s.updateHeadCadMeta);
+  const toggleStandbyHead = useAFSSStore((s) => s.toggleStandbyHead);
+  const restoreAllStandbyHeads = useAFSSStore((s) => s.restoreAllStandbyHeads);
+  const generateAutoLayoutForZone = useAFSSStore((s) => s.generateAutoLayoutForZone);
+  const openCadModal = useAFSSStore((s) => s.openCadModal);
 
   const isSI = displayUnitSystem === "SI";
   const lengthUnit = isSI ? "m" : "ft";
@@ -59,18 +73,59 @@ export function CanvasInspector() {
 
   const selectedNode = selectedCanvasNodeId ? nodes.find((n) => n.id === selectedCanvasNodeId) : undefined;
   const selectedEdge = selectedCanvasEdgeId ? edges.find((e) => e.id === selectedCanvasEdgeId) : undefined;
-  const room1 = boundaries[0];
+  const activeZone =
+    (activeBoundaryId ? boundaries.find((b) => b.id === activeBoundaryId) : undefined) ?? boundaries[0];
 
-  const room1Bounds = room1
+  const activeZoneBounds = activeZone
     ? (() => {
-        const xs = room1.verticesFt.map((v) => v.xFt);
-        const ys = room1.verticesFt.map((v) => v.yFt);
+        const b = computePolygonBounds(activeZone.verticesFt);
         return {
-          widthFt: Math.max(1, Math.max(...xs) - Math.min(...xs)),
-          lengthFt: Math.max(1, Math.max(...ys) - Math.min(...ys)),
+          widthFt: Math.max(1, b.width),
+          lengthFt: Math.max(1, b.height),
         };
       })()
     : null;
+  const activeZoneMode = activeZone ? (zoneCadMetaById[activeZone.id]?.footprintMode ?? "BOX") : "BOX";
+
+  const coverageEval = useMemo(() => {
+    if (!graphNetwork || selectedNode?.kind !== "SPRINKLER") {
+      return null;
+    }
+    return evaluateFloorplanCoverage({
+      projectInput,
+      lastResult,
+      nodes,
+      boundaries,
+      zoneMetaById: zoneCadMetaById,
+      headMetaById: headCadMetaById,
+    });
+  }, [
+    graphNetwork,
+    selectedNode?.kind,
+    projectInput,
+    lastResult,
+    nodes,
+    boundaries,
+    zoneCadMetaById,
+    headCadMetaById,
+  ]);
+
+  const selectedHeadCoverage =
+    selectedNode?.kind === "SPRINKLER" && coverageEval ? coverageEval.headById[selectedNode.id] : undefined;
+  const selectedHeadZoneSummary = selectedHeadCoverage?.zoneId
+    ? coverageEval?.zoneById[selectedHeadCoverage.zoneId]
+    : coverageEval?.zones[0];
+
+  const [azimuthDraft, setAzimuthDraft] = useState<string>(
+    selectedHeadCoverage ? String(Math.round(selectedHeadCoverage.sidewallAzimuthDeg)) : "0",
+  );
+  const headAzimuthValue = selectedHeadCoverage?.sidewallAzimuthDeg;
+  const selectedHeadNodeId = selectedNode?.kind === "SPRINKLER" ? selectedNode.id : undefined;
+  useEffect(() => {
+    if (selectedHeadNodeId && headAzimuthValue !== undefined) {
+      setAzimuthDraft(String(Math.round(headAzimuthValue)));
+    }
+  }, [selectedHeadNodeId, headAzimuthValue]);
 
   const detectedEdgeEntry = selectedEdge
     ? lastResult.payload?.autoDetectedFittings?.find((d) => d.edgeId === selectedEdge.id)
@@ -80,7 +135,15 @@ export function CanvasInspector() {
   const cisternDimensions = lastResult.payload?.cisternDimensions;
   const standpipeDemand = lastResult.payload?.standpipeDemand;
   const equipmentSummary = lastResult.payload?.canvasEquipmentSummary;
-  const spatialViolations = lastResult.payload?.spatialViolations ?? [];
+  const spatialViolations = useMemo(
+    () =>
+      evaluateInstalledSpatialViolations(
+        projectInput,
+        headCadMetaById,
+        lastResult.payload?.spatialViolations ?? [],
+      ),
+    [projectInput, headCadMetaById, lastResult.payload?.spatialViolations],
+  );
 
   const pumpVerdictText = (() => {
     if (lastResult.status === "BLOCK" || !equipment) {
@@ -268,6 +331,193 @@ export function CanvasInspector() {
           ) : (
             <div style={{ color: "#64748b" }}>Select a node on the canvas to edit X / Y / Z or K-factor.</div>
           )}
+
+          {selectedNode?.kind === "SPRINKLER" && selectedHeadCoverage ? (
+            <div
+              data-testid="inspector-sprinkler-coverage-card"
+              style={{
+                marginTop: "4px",
+                padding: "8px",
+                borderRadius: "6px",
+                border: "1px solid #bae6fd",
+                backgroundColor: "#ffffff",
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px",
+              }}
+            >
+              <div
+                style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}
+              >
+                <span style={{ fontWeight: 700, color: "#0f172a" }}>Head Coverage &amp; Clearances</span>
+                <span
+                  className={`afss-badge afss-badge--sm ${
+                    (selectedHeadZoneSummary?.protectedPct ?? 0) >= 90
+                      ? "afss-badge--success"
+                      : "afss-badge--warn"
+                  }`}
+                >
+                  Protected: {Math.round(selectedHeadZoneSummary?.protectedPct ?? 0)}%
+                </span>
+              </div>
+
+              <div className="afss-cad-kv-list">
+                <div className="afss-cad-kv-row">
+                  <span>z_head / H_clear</span>
+                  <strong>
+                    {formatLength(selectedHeadCoverage.zFt, displayUnitSystem)} /{" "}
+                    {formatLength(selectedHeadCoverage.clearDropFt, displayUnitSystem)}
+                  </strong>
+                </div>
+                <div className="afss-cad-kv-row">
+                  <span>Solved P_i &amp; Q_i</span>
+                  <strong>
+                    {formatPressure(selectedHeadCoverage.pressurePsi, displayUnitSystem)} ·{" "}
+                    {formatFlow(selectedHeadCoverage.flowGpm, displayUnitSystem)}
+                    {selectedHeadCoverage.isSolvedPressure ? "" : " (min)"}
+                  </strong>
+                </div>
+                <div className="afss-cad-kv-row">
+                  <span>R_eff &amp; A_wet</span>
+                  <strong>
+                    {formatLength(selectedHeadCoverage.effectiveReachFt, displayUnitSystem)} ·{" "}
+                    {isSI
+                      ? `${ft2ToM2(selectedHeadCoverage.wettedAreaFt2).toFixed(1)} m²`
+                      : `${selectedHeadCoverage.wettedAreaFt2.toFixed(0)} ft²`}
+                  </strong>
+                </div>
+                <div className="afss-cad-kv-row">
+                  <span>NFPA 13 Max (As_max · S_max)</span>
+                  <strong>
+                    {isSI
+                      ? `${ft2ToM2(selectedHeadCoverage.maxAllowedAreaFt2).toFixed(1)} m²`
+                      : `${selectedHeadCoverage.maxAllowedAreaFt2.toFixed(0)} ft²`}{" "}
+                    · {formatLength(selectedHeadCoverage.maxAllowedSpacingFt, displayUnitSystem)}
+                  </strong>
+                </div>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "8px" }}>
+                <label style={{ display: "flex", flexDirection: "column", gap: "3px", color: "#334155" }}>
+                  <span>Orientation</span>
+                  <select
+                    data-testid="inspector-head-orientation"
+                    aria-label="Sprinkler Head Orientation"
+                    value={
+                      headCadMetaById[selectedNode.id]?.orientationOverride ??
+                      selectedHeadCoverage.orientation
+                    }
+                    onChange={(e) =>
+                      updateHeadCadMeta(selectedNode.id, {
+                        orientationOverride: e.target.value as "PENDENT" | "UPRIGHT" | "SIDEWALL",
+                      })
+                    }
+                    style={{
+                      padding: "4px 6px",
+                      fontSize: "12px",
+                      borderRadius: "5px",
+                      border: "1px solid #cbd5e1",
+                      backgroundColor: "#ffffff",
+                      color: "#0f172a",
+                    }}
+                  >
+                    <option value="PENDENT">Pendent</option>
+                    <option value="UPRIGHT">Upright</option>
+                    <option value="SIDEWALL">Sidewall</option>
+                  </select>
+                </label>
+
+                {selectedHeadCoverage.orientation === "SIDEWALL" ? (
+                  <label style={{ display: "flex", flexDirection: "column", gap: "3px", color: "#334155" }}>
+                    <span>Sidewall Azimuth (°)</span>
+                    <input
+                      data-testid="inspector-head-azimuth"
+                      aria-label="Sidewall Spray Azimuth Degrees"
+                      type="text"
+                      inputMode="decimal"
+                      value={azimuthDraft}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setAzimuthDraft(raw);
+                        if (raw.trim() === "" || raw === "-" || raw.endsWith(".")) return;
+                        const parsed = Number(raw);
+                        if (Number.isFinite(parsed)) {
+                          updateHeadCadMeta(selectedNode.id, { sidewallAzimuthDeg: parsed });
+                        }
+                      }}
+                      onBlur={() => {
+                        const parsed = Number(azimuthDraft);
+                        if (Number.isFinite(parsed)) {
+                          updateHeadCadMeta(selectedNode.id, { sidewallAzimuthDeg: parsed });
+                        } else {
+                          setAzimuthDraft(String(Math.round(selectedHeadCoverage.sidewallAzimuthDeg)));
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          (e.currentTarget as HTMLInputElement).blur();
+                        }
+                      }}
+                      style={{
+                        padding: "4px 6px",
+                        fontSize: "12px",
+                        borderRadius: "5px",
+                        border: "1px solid #cbd5e1",
+                        backgroundColor: "#ffffff",
+                        color: "#0f172a",
+                      }}
+                    />
+                  </label>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          {selectedNode &&
+          (selectedNode.kind === "SPRINKLER" ||
+            (selectedNode.kind === "JUNCTION" && headCadMetaById[selectedNode.id]?.isStandbyHead)) ? (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "8px",
+                padding: "8px",
+                borderRadius: "6px",
+                backgroundColor: selectedNode.kind === "SPRINKLER" ? "#f0f9ff" : "#f8fafc",
+                border: selectedNode.kind === "SPRINKLER" ? "1px solid #bae6fd" : "1px dashed #94a3b8",
+              }}
+            >
+              <div style={{ fontSize: "11px", color: "#334155" }}>
+                <strong>
+                  {selectedNode.kind === "SPRINKLER" ? "Active Flowing Head" : "Standby Head (Non-Flowing)"}
+                </strong>
+                <div style={{ color: "#64748b", marginTop: "2px" }}>
+                  {selectedNode.kind === "SPRINKLER"
+                    ? "Included in remote area hydraulic demand."
+                    : "Drawn for layout spacing only; excluded from flow."}
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="btn-toggle-standby-head"
+                onClick={() => toggleStandbyHead(selectedNode.id)}
+                style={{
+                  padding: "5px 8px",
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  borderRadius: "6px",
+                  border: "1px solid #cbd5e1",
+                  backgroundColor: "#ffffff",
+                  color: "#0f172a",
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {selectedNode.kind === "SPRINKLER" ? "Set Standby" : "Set Flowing"}
+              </button>
+            </div>
+          ) : null}
         </section>
       ) : null}
 
@@ -322,6 +572,33 @@ export function CanvasInspector() {
                   gap: "8px",
                 }}
               >
+                <label style={{ display: "flex", flexDirection: "column", gap: "3px", color: "#334155" }}>
+                  <span>Pipe Group</span>
+                  <select
+                    name="inspectorEdgeGroup"
+                    data-testid="inspector-edge-group"
+                    value={selectedEdge.group}
+                    onChange={(e) =>
+                      updateGraphEdge(selectedEdge.id, {
+                        group: e.target.value as "BRANCH" | "CROSS_MAIN" | "FEED_MAIN" | "RISER",
+                      })
+                    }
+                    style={{
+                      padding: "5px 6px",
+                      fontSize: "12px",
+                      borderRadius: "5px",
+                      border: "1px solid #cbd5e1",
+                      backgroundColor: "#ffffff",
+                      color: "#0f172a",
+                    }}
+                  >
+                    <option value="BRANCH">Branch Line</option>
+                    <option value="CROSS_MAIN">Cross Main</option>
+                    <option value="FEED_MAIN">Feed Main</option>
+                    <option value="RISER">Riser</option>
+                  </select>
+                </label>
+
                 <label style={{ display: "flex", flexDirection: "column", gap: "3px", color: "#334155" }}>
                   <span>Nominal Size</span>
                   <select
@@ -508,8 +785,8 @@ export function CanvasInspector() {
         </section>
       ) : null}
 
-      {/* Room Boundary #1 Inspector */}
-      {activeTab === "ROOM" && room1 && room1Bounds ? (
+      {/* Active Room Boundary Inspector */}
+      {activeTab === "ROOM" && activeZone && activeZoneBounds ? (
         <section
           aria-label="Room Boundary Inspector"
           style={{
@@ -522,7 +799,44 @@ export function CanvasInspector() {
             gap: "8px",
           }}
         >
-          <div style={{ fontWeight: 700, color: "#0f172a" }}>Room Boundary #1: {room1.label}</div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+            <span style={{ fontWeight: 700, color: "#0f172a" }}>Zone: {activeZone.label}</span>
+            <select
+              data-testid="inspector-select-zone"
+              aria-label="Active Protected Zone"
+              value={activeZone.id}
+              onChange={(e) => setActiveBoundaryId(e.target.value)}
+              className="afss-cad-mini-select"
+            >
+              {boundaries.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px" }}>
+            <button
+              type="button"
+              data-testid="inspector-zone-mode-box"
+              aria-pressed={activeZoneMode === "BOX"}
+              onClick={() => setZoneFootprintMode(activeZone.id, "BOX")}
+              className={`afss-cad-mode-btn ${activeZoneMode === "BOX" ? "is-active" : ""}`}
+            >
+              Simple Box
+            </button>
+            <button
+              type="button"
+              data-testid="inspector-zone-mode-polyline"
+              aria-pressed={activeZoneMode === "POLYLINE"}
+              onClick={() => setZoneFootprintMode(activeZone.id, "POLYLINE")}
+              className={`afss-cad-mode-btn ${activeZoneMode === "POLYLINE" ? "is-active" : ""}`}
+            >
+              Draw Polyline
+            </button>
+          </div>
+
           <div
             style={{
               display: "grid",
@@ -536,13 +850,13 @@ export function CanvasInspector() {
                 id="inspector-boundary-width-input"
                 data-testid="inspector-boundary-width"
                 aria-label="Room Boundary Width"
-                valueUS={room1Bounds.widthFt}
+                valueUS={activeZoneBounds.widthFt}
                 unitCategory="LENGTH_FT"
                 displayUnitSystem={displayUnitSystem}
                 minUS={1}
                 onCommitUS={(val) => {
                   if (val !== undefined && val >= 1) {
-                    updateCanvasBoundary(room1.id, { widthFt: val });
+                    updateCanvasBoundary(activeZone.id, { widthFt: val });
                   }
                 }}
                 displayDecimalsSI={2}
@@ -557,13 +871,13 @@ export function CanvasInspector() {
                 id="inspector-boundary-length-input"
                 data-testid="inspector-boundary-length"
                 aria-label="Room Boundary Length"
-                valueUS={room1Bounds.lengthFt}
+                valueUS={activeZoneBounds.lengthFt}
                 unitCategory="LENGTH_FT"
                 displayUnitSystem={displayUnitSystem}
                 minUS={1}
                 onCommitUS={(val) => {
                   if (val !== undefined && val >= 1) {
-                    updateCanvasBoundary(room1.id, { heightFt: val });
+                    updateCanvasBoundary(activeZone.id, { heightFt: val });
                   }
                 }}
                 displayDecimalsSI={2}
@@ -578,14 +892,14 @@ export function CanvasInspector() {
                 id="inspector-boundary-ceiling-input"
                 data-testid="inspector-boundary-ceiling"
                 aria-label="Room Boundary Ceiling Height"
-                valueUS={room1.ceilingHeightFt}
+                valueUS={activeZone.ceilingHeightFt}
                 unitCategory="LENGTH_FT"
                 displayUnitSystem={displayUnitSystem}
                 minUS={1}
                 strictMin
                 onCommitUS={(val) => {
                   if (val !== undefined && val > 0) {
-                    updateCanvasBoundary(room1.id, { ceilingHeightFt: val });
+                    updateCanvasBoundary(activeZone.id, { ceilingHeightFt: val });
                   }
                 }}
                 displayDecimalsSI={2}
@@ -593,6 +907,35 @@ export function CanvasInspector() {
                 className="!px-2 !py-1 !text-xs"
               />
             </div>
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+            <button
+              type="button"
+              data-testid="btn-auto-layout-zone"
+              onClick={() => generateAutoLayoutForZone(activeZone.id)}
+              title="Generate NFPA 13 sprinkler heads and piping inside this room zone"
+              style={{
+                padding: "6px 10px",
+                fontSize: "12px",
+                fontWeight: 600,
+                borderRadius: "6px",
+                border: "1px solid #0284c7",
+                backgroundColor: "#e0f2fe",
+                color: "#0c4a6e",
+                cursor: "pointer",
+              }}
+            >
+              Auto-Layout Zone
+            </button>
+            <button
+              type="button"
+              data-testid="inspector-open-zone-assembly"
+              className="afss-btn-open-editor"
+              onClick={() => openCadModal("ZONE_ASSEMBLY", activeZone.id)}
+            >
+              Open Assembly Editor
+            </button>
           </div>
         </section>
       ) : activeTab === "ROOM" ? (
@@ -703,9 +1046,51 @@ export function CanvasInspector() {
             gap: "6px",
           }}
         >
-          <div style={{ fontWeight: 700, color: spatialViolations.length > 0 ? "#991b1b" : "#166534" }}>
-            Spatial Red-Flags ({spatialViolations.length})
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "8px",
+            }}
+          >
+            <div style={{ fontWeight: 700, color: spatialViolations.length > 0 ? "#991b1b" : "#166534" }}>
+              Spatial Red-Flags ({spatialViolations.length})
+            </div>
+            {Object.values(headCadMetaById).some((m) => m?.isStandbyHead === true) ? (
+              <button
+                type="button"
+                data-testid="inspector-btn-restore-standby-heads"
+                onClick={restoreAllStandbyHeads}
+                style={{
+                  padding: "3px 7px",
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  borderRadius: "5px",
+                  border: "1px solid #b45309",
+                  backgroundColor: "#ffffff",
+                  color: "#78350f",
+                  cursor: "pointer",
+                }}
+              >
+                Restore All Heads
+              </button>
+            ) : null}
           </div>
+          {Object.values(headCadMetaById).some((m) => m?.isStandbyHead === true) ? (
+            <div
+              style={{
+                padding: "5px 7px",
+                borderRadius: "5px",
+                backgroundColor: "#fef3c7",
+                color: "#78350f",
+                fontSize: "11px",
+              }}
+            >
+              Standby (STBY) heads are excluded from flow; engine spatial audit checks only active flowing
+              heads.
+            </div>
+          ) : null}
           {spatialViolations.length === 0 ? (
             <div style={{ color: "#15803d" }}>
               All sprinkler spacing &amp; wall clearances pass NFPA 13 rules.

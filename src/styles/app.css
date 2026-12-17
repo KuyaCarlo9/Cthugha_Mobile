@@ -175,6 +175,10 @@ summary:focus-visible,
   [data-testid="workspace-right-pane"] {
     min-width: 0;
     padding-left: 4px;
+    position: sticky;
+    top: 16px;
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
   }
 }
 
@@ -1440,4 +1444,716 @@ svg [data-testid^="canvas-edge-"]:focus-visible {
     min-width: 0 !important;
     max-width: 62%;
   }
+}
+
+/* --------------------------------------------------------------------------
+   Phase 3: Multi-Modal 2D CAD Workspace & Preview Cards (WCAG 2.1 AA)
+   -------------------------------------------------------------------------- */
+.afss-canvas-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (min-width: 1100px) {
+  .afss-canvas-workspace-grid {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    align-items: start;
+  }
+}
+
+.afss-cad-preview-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (min-width: 760px) {
+  .afss-cad-preview-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.afss-cad-preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--afss-radius-lg);
+  border: 1px solid var(--afss-border);
+  background-color: var(--afss-bg-surface);
+  box-shadow: var(--afss-shadow-sm);
+  min-width: 0;
+}
+
+.afss-cad-preview-card__header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.afss-cad-preview-card__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.afss-cad-preview-card__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--afss-text-primary);
+}
+
+.afss-cad-preview-card__pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.afss-cad-preview-card__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.afss-cad-mini-select {
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: var(--afss-radius-md);
+  border: 1px solid var(--afss-border);
+  background-color: var(--afss-bg-surface);
+  color: var(--afss-text-primary);
+  max-width: 100%;
+}
+
+.afss-cad-mode-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.afss-cad-mode-btn {
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: var(--afss-radius-md);
+  border: 1px solid var(--afss-border);
+  background-color: var(--afss-bg-subtle);
+  color: var(--afss-text-primary);
+  cursor: pointer;
+}
+
+.afss-cad-mode-btn:hover:not(:disabled) {
+  background-color: var(--afss-bg-muted);
+}
+
+.afss-cad-mode-btn.is-active {
+  background-color: var(--afss-accent-cobalt);
+  border-color: var(--afss-accent-cobalt);
+  color: #ffffff;
+}
+
+.afss-cad-preview-card__svg-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.afss-cad-preview-svg {
+  width: 100%;
+  height: 150px;
+  display: block;
+  border-radius: var(--afss-radius-md);
+  border: 1px solid var(--afss-border-subtle);
+  background-color: var(--afss-bg-subtle);
+}
+
+.afss-cad-preview-hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--afss-text-muted);
+}
+
+.afss-cad-inspection-pill {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 9px;
+  border-radius: var(--afss-radius-md);
+  border: 1px solid #7dd3fc;
+  background-color: var(--afss-info-bg);
+  color: var(--afss-info-text);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.afss-cad-preview-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.afss-cad-preview-card__footer--split {
+  justify-content: space-between;
+}
+
+.afss-btn-open-editor {
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: var(--afss-radius-md);
+  border: 1px solid #0f172a;
+  background-color: #0f172a;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.afss-btn-open-editor:hover:not(:disabled) {
+  background-color: #1e293b;
+}
+
+/* Full-Viewport CAD Editor Modal */
+.afss-cad-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: none;
+  padding: 12px;
+  background-color: rgba(15, 23, 42, 0.72);
+}
+
+.afss-cad-fieldset-reset {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+
+.afss-cad-modal-shell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--afss-radius-lg);
+  border: 1px solid #334155;
+  background-color: var(--afss-bg-surface);
+  box-shadow: var(--afss-shadow-lg);
+  overflow: hidden;
+}
+
+.afss-cad-modal-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  background-color: var(--afss-bg-header);
+  color: var(--afss-text-on-dark);
+  border-bottom: 1px solid #334155;
+}
+
+.afss-cad-modal-topbar__title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.afss-cad-modal-topbar__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.afss-cad-modal-topbar__subtitle {
+  font-size: 12px;
+  color: var(--afss-text-on-dark-muted);
+}
+
+.afss-cad-modal-topbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.afss-cad-modal-btn {
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: var(--afss-radius-md);
+  border: 1px solid #475569;
+  background-color: var(--afss-bg-header-control);
+  color: #f8fafc;
+  cursor: pointer;
+}
+
+.afss-cad-modal-btn:hover:not(:disabled) {
+  background-color: #334155;
+}
+
+.afss-cad-modal-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.afss-cad-modal-btn--warn {
+  background-color: var(--afss-warn-tag-bg);
+  border-color: var(--afss-warn-border);
+  color: var(--afss-warn-text);
+}
+
+.afss-cad-modal-btn--warn:hover:not(:disabled) {
+  background-color: #fde68a;
+}
+
+.afss-cad-modal-btn--primary {
+  background-color: var(--afss-accent-primary);
+  border-color: #38bdf8;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.afss-cad-modal-btn--primary:hover:not(:disabled) {
+  background-color: var(--afss-accent-primary-hover);
+}
+
+.afss-cad-modal-toolbar {
+  padding: 8px 14px;
+  background-color: var(--afss-bg-subtle);
+  border-bottom: 1px solid var(--afss-border);
+}
+
+.afss-cad-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.afss-cad-toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.afss-cad-tool-btn {
+  padding: 5px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: var(--afss-radius-md);
+  border: 1px solid var(--afss-border);
+  background-color: var(--afss-bg-surface);
+  color: var(--afss-text-primary);
+  cursor: pointer;
+}
+
+.afss-cad-tool-btn:hover:not(:disabled) {
+  background-color: var(--afss-bg-muted);
+}
+
+.afss-cad-tool-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.afss-cad-tool-btn.is-active {
+  background-color: var(--afss-accent-cobalt);
+  border-color: var(--afss-accent-cobalt);
+  color: #ffffff;
+}
+
+.afss-cad-tool-btn--accent {
+  background-color: var(--afss-accent-primary);
+  border-color: var(--afss-accent-primary);
+  color: #ffffff;
+}
+
+.afss-cad-tool-btn--accent:hover:not(:disabled) {
+  background-color: var(--afss-accent-primary-hover);
+}
+
+.afss-cad-modal-body {
+  flex: 1 1 0%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+
+.afss-cad-modal-stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--afss-bg-subtle);
+}
+
+.afss-cad-stage-viewport {
+  position: relative;
+  flex: 1 1 0%;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.afss-cad-modal-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+}
+
+.afss-cad-hud {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  pointer-events: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: var(--afss-radius-md);
+  border: 1px solid var(--afss-border);
+  background-color: rgba(255, 255, 255, 0.94);
+  color: var(--afss-text-primary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--afss-shadow-sm);
+}
+
+.afss-cad-modal-sidebar {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  border-left: 1px solid var(--afss-border);
+  background-color: var(--afss-bg-surface);
+  padding: 12px;
+}
+
+@media (max-width: 899px) {
+  .afss-cad-modal-backdrop {
+    padding: 0;
+  }
+
+  .afss-cad-modal-shell {
+    border-radius: 0;
+  }
+
+  .afss-cad-modal-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(280px, 1fr) minmax(200px, 42vh);
+  }
+
+  .afss-cad-modal-sidebar {
+    border-left: none;
+    border-top: 1px solid var(--afss-border);
+  }
+}
+
+.afss-cad-inspector-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.afss-cad-inspector-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--afss-border-subtle);
+}
+
+.afss-cad-inspector-section:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.afss-cad-inspector-heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--afss-text-secondary);
+}
+
+.afss-cad-kv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.afss-cad-kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--afss-text-secondary);
+}
+
+.afss-cad-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.afss-cad-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--afss-text-secondary);
+}
+
+.afss-cad-text-input {
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 13px;
+  border-radius: var(--afss-radius-md);
+  border: 1px solid var(--afss-border);
+  background-color: var(--afss-bg-surface);
+  color: var(--afss-text-primary);
+}
+
+.afss-cad-btn-row {
+  display: flex;
+  gap: 6px;
+}
+
+.afss-cad-sidebar-btn {
+  flex: 1 1 0%;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: var(--afss-radius-md);
+  border: 1px solid var(--afss-border);
+  background-color: var(--afss-bg-subtle);
+  color: var(--afss-text-primary);
+  cursor: pointer;
+  text-align: center;
+}
+
+.afss-cad-sidebar-btn:hover:not(:disabled) {
+  background-color: var(--afss-bg-muted);
+}
+
+.afss-cad-sidebar-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.afss-cad-sidebar-btn--primary {
+  background-color: var(--afss-accent-primary);
+  border-color: var(--afss-accent-primary);
+  color: #ffffff;
+}
+
+.afss-cad-sidebar-btn--primary:hover:not(:disabled) {
+  background-color: var(--afss-accent-primary-hover);
+}
+
+.afss-cad-sidebar-btn--danger {
+  background-color: var(--afss-block-bg);
+  border-color: var(--afss-block-border);
+  color: var(--afss-block-text);
+}
+
+.afss-cad-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.afss-cad-vertex-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: var(--afss-radius-md);
+  border: 1px solid var(--afss-border-subtle);
+  background-color: var(--afss-bg-subtle);
+}
+
+.afss-cad-vertex-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--afss-text-primary);
+}
+
+.afss-cad-vertex-card__btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.afss-cad-vertex-card__coords {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.afss-cad-mini-btn {
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: var(--afss-radius-sm);
+  border: 1px solid var(--afss-border);
+  background-color: var(--afss-bg-surface);
+  color: var(--afss-text-primary);
+  cursor: pointer;
+}
+
+.afss-cad-mini-btn.is-active {
+  background-color: var(--afss-accent-cobalt);
+  border-color: var(--afss-accent-cobalt);
+  color: #ffffff;
+}
+
+.afss-cad-mini-btn--danger {
+  border-color: #fca5a5;
+  background-color: var(--afss-block-bg);
+  color: var(--afss-block-text);
+}
+
+.afss-cad-audit-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 9px;
+  border-radius: var(--afss-radius-md);
+  border: 1px solid var(--afss-border-subtle);
+  background-color: var(--afss-bg-subtle);
+  color: var(--afss-text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.afss-cad-audit-item.is-highlighted {
+  border-color: var(--afss-accent-primary);
+  background-color: var(--afss-info-bg);
+}
+
+.afss-cad-audit-item__top,
+.afss-cad-audit-item__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.afss-cad-audit-item__meta {
+  font-size: 11px;
+  color: var(--afss-text-muted);
+}
+
+.afss-cad-zone-chip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.afss-cad-zone-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: var(--afss-radius-md);
+  border: 1px solid var(--afss-border);
+  background-color: var(--afss-bg-subtle);
+  color: var(--afss-text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.afss-cad-zone-chip.is-selected {
+  border-color: var(--afss-accent-cobalt);
+  background-color: #eff6ff;
+  color: #1e3a8a;
+}
+
+.afss-cad-zone-chip__meta {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--afss-text-muted);
+}
+
+.afss-cad-rot-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.afss-cad-rot-input {
+  width: 64px;
+  padding: 3px 6px;
+  font-size: 12px;
+  border-radius: var(--afss-radius-sm);
+  border: 1px solid var(--afss-border);
+  background-color: var(--afss-bg-surface);
+  color: var(--afss-text-primary);
+}
+
+.afss-cad-diag-ok {
+  padding: 8px 10px;
+  border-radius: var(--afss-radius-md);
+  border: 1px solid #86efac;
+  background-color: var(--afss-ok-bg);
+  color: var(--afss-ok-text);
+  font-size: 12px;
+}
+
+.afss-cad-diag-item {
+  padding: 8px 10px;
+  border-radius: var(--afss-radius-md);
+  font-size: 12px;
+}
+
+.afss-cad-diag-item.is-error {
+  border: 1px solid #fca5a5;
+  background-color: var(--afss-block-bg);
+  color: var(--afss-block-text);
+}
+
+.afss-cad-diag-item.is-warn {
+  border: 1px solid #fcd34d;
+  background-color: var(--afss-warn-bg);
+  color: var(--afss-warn-text);
 }

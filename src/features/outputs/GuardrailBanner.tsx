@@ -2,6 +2,7 @@ import { AlertTriangle, ChevronDown, ChevronUp, Info, ShieldAlert } from "lucide
 import { useState } from "react";
 import type { AFSSResult, GuardrailFlag, ProjectInput } from "../../schema/afss.schema";
 import { useAFSSStore } from "../../store/useAFSSStore";
+import { evaluateInstalledSpatialViolations } from "../canvas/sprinklerCoverage";
 import { type DisplayUnitSystem, type InputReadiness, formatDensity, formatFlow } from "./formatters";
 
 export interface GuardrailBannerProps {
@@ -108,6 +109,11 @@ export function GuardrailBanner(props: GuardrailBannerProps) {
   const storeLastResult = useAFSSStore((s) => s.lastResult);
   const projectInput = useAFSSStore((s) => s.projectInput);
   const displayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
+  const headCadMetaById = useAFSSStore((s) => s.headCadMetaById);
+  const setLayout = useAFSSStore((s) => s.setLayout);
+  const openIn25DCanvas = useAFSSStore((s) => s.openIn25DCanvas);
+  const openCadModal = useAFSSStore((s) => s.openCadModal);
+  const setMultiPumpConfig = useAFSSStore((s) => s.setMultiPumpConfig);
 
   const inputReadiness = props.inputReadiness ?? storeInputReadiness;
   const missingFields = props.missingFields ?? storeMissingFields;
@@ -247,12 +253,110 @@ export function GuardrailBanner(props: GuardrailBannerProps) {
             projectInput={projectInput}
             unitSystem={displayUnitSystem}
           />
+          {blockFlags.some(
+            (f) =>
+              f.code === "BLOCK_GRAPH_NOT_A_TREE" || f.code === "BLOCK_DEMAND_EXCEEDS_SINGLE_NFPA20_PUMP",
+          ) ? (
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "8px",
+                marginTop: "10px",
+              }}
+            >
+              {blockFlags.some((f) => f.code === "BLOCK_GRAPH_NOT_A_TREE") ? (
+                <button
+                  type="button"
+                  data-testid="btn-remediate-gridded"
+                  onClick={() => setLayout("gridded")}
+                  style={{
+                    padding: "6px 10px",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    borderRadius: "6px",
+                    border: "1px solid #991b1b",
+                    backgroundColor: "#ffffff",
+                    color: "#7f1d1d",
+                    cursor: "pointer",
+                  }}
+                >
+                  Switch to Looped / Gridded Solver
+                </button>
+              ) : null}
+              {blockFlags.some((f) => f.code === "BLOCK_DEMAND_EXCEEDS_SINGLE_NFPA20_PUMP") ? (
+                <>
+                  <button
+                    type="button"
+                    data-testid="btn-remediate-isolate-remote"
+                    onClick={() => {
+                      openIn25DCanvas();
+                      openCadModal("LAYOUT_25D");
+                    }}
+                    style={{
+                      padding: "6px 10px",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      borderRadius: "6px",
+                      border: "1px solid #0f766e",
+                      backgroundColor: "#f0fdfa",
+                      color: "#115e59",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Isolate Remote Area in 2.5D Canvas
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="btn-remediate-multipump"
+                    onClick={() => setMultiPumpConfig({ enabled: true })}
+                    style={{
+                      padding: "6px 10px",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      borderRadius: "6px",
+                      border: "1px solid #991b1b",
+                      backgroundColor: "#ffffff",
+                      color: "#7f1d1d",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Enable Multi-Pump Staging
+                  </button>
+                </>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </div>
     );
   }
 
-  const warnFlags = lastResult.flags.filter((f) => f.severity === "WARN");
+  const rawWarnFlags = lastResult.flags.filter((f) => f.severity === "WARN");
+  const hasStandbyHeads = Object.values(headCadMetaById).some((m) => m?.isStandbyHead === true);
+  const warnFlags = rawWarnFlags.flatMap((f) => {
+    if (f.code !== "WARN_SPATIAL_RED_FLAGS" || !hasStandbyHeads) {
+      return [f];
+    }
+    const installed = evaluateInstalledSpatialViolations(
+      projectInput,
+      headCadMetaById,
+      lastResult.payload?.spatialViolations ?? [],
+    );
+    if (installed.length === 0) {
+      return [];
+    }
+    const ruleList = Array.from(new Set(installed.map((v) => v.ruleCode))).join(", ");
+    return [
+      {
+        ...f,
+        message: `${installed.length} spatial code violation(s) detected on the 2.5D layout (${ruleList}). See Spatial Red-Flag panel for per-element remediation.`,
+      },
+    ];
+  });
+  if (warnFlags.length === 0) {
+    return null;
+  }
   if (compact) {
     return (
       <div

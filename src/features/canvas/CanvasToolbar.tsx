@@ -1,4 +1,5 @@
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import { computeRemoteAreaGeometry } from "../../engine/index";
 import { type CanvasSnapMode, type CanvasTool, useAFSSStore } from "../../store/useAFSSStore";
 
 const TOOL_ITEMS: Array<{ tool: CanvasTool; testId: string; label: string }> = [
@@ -11,25 +12,51 @@ const TOOL_ITEMS: Array<{ tool: CanvasTool; testId: string; label: string }> = [
   { tool: "ADD_CISTERN", testId: "canvas-tool-add-cistern", label: "+ Cistern" },
 ];
 
-export function CanvasToolbar() {
+export interface CanvasToolbarProps {
+  isModal?: boolean;
+}
+
+export function CanvasToolbar({ isModal = false }: CanvasToolbarProps = {}) {
+  const projectInput = useAFSSStore((s) => s.projectInput);
   const displayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
   const canvasTool = useAFSSStore((s) => s.canvasTool);
   const canvasSnapMode = useAFSSStore((s) => s.canvasSnapMode);
   const canvasShowFlowArrows = useAFSSStore((s) => s.canvasShowFlowArrows);
   const canvasShowPipeLabels = useAFSSStore((s) => s.canvasShowPipeLabels);
   const canvasShowSpatialFlags = useAFSSStore((s) => s.canvasShowSpatialFlags);
+  const canvasShowCoverage = useAFSSStore((s) => s.canvasShowCoverage);
   const canvasUnderlay = useAFSSStore((s) => s.canvasUnderlay);
+  const graphUndoStack = useAFSSStore((s) => s.graphUndoStack);
+  const graphRedoStack = useAFSSStore((s) => s.graphRedoStack);
 
   const setCanvasTool = useAFSSStore((s) => s.setCanvasTool);
   const setCanvasSnapMode = useAFSSStore((s) => s.setCanvasSnapMode);
   const setCanvasOverlayToggles = useAFSSStore((s) => s.setCanvasOverlayToggles);
+  const toggleCanvasShowCoverage = useAFSSStore((s) => s.toggleCanvasShowCoverage);
   const setCanvasUnderlay = useAFSSStore((s) => s.setCanvasUnderlay);
   const resetNetworkToIdealizedTree = useAFSSStore((s) => s.resetNetworkToIdealizedTree);
   const openIn25DCanvas = useAFSSStore((s) => s.openIn25DCanvas);
+  const openCadModal = useAFSSStore((s) => s.openCadModal);
+  const closeCadModal = useAFSSStore((s) => s.closeCadModal);
+  const undoCanvasGraphChange = useAFSSStore((s) => s.undoCanvasGraphChange);
+  const redoCanvasGraphChange = useAFSSStore((s) => s.redoCanvasGraphChange);
+  const isolateRemoteAreaByRadius = useAFSSStore((s) => s.isolateRemoteAreaByRadius);
+  const generateAutoLayoutAllZones = useAFSSStore((s) => s.generateAutoLayoutAllZones);
   const setWorkspaceMode = useAFSSStore((s) => s.setWorkspaceMode);
+
+  const isGraph = projectInput.network.kind === "graph";
+  const existingEdgeCount = projectInput.network.kind === "graph" ? projectInput.network.edges.length : 0;
+  const hasBoundaries =
+    projectInput.network.kind === "graph" && (projectInput.network.boundaries?.length ?? 0) > 0;
+  const activeSprinklerCount =
+    projectInput.network.kind === "graph"
+      ? projectInput.network.nodes.filter((n) => n.kind === "SPRINKLER").length
+      : 0;
+  const remoteN = isGraph ? Math.max(1, computeRemoteAreaGeometry(projectInput).totalOperatingHeadsN) : 0;
 
   const [isUnderlayOpen, setIsUnderlayOpen] = useState(false);
   const [isViewOptionsOpen, setIsViewOptionsOpen] = useState(false);
+  const [confirmAutoLayoutAll, setConfirmAutoLayoutAll] = useState(false);
   const [confirmResetGraph, setConfirmResetGraph] = useState(false);
   const [underlayScaleDraft, setUnderlayScaleDraft] = useState<string>(
     String(canvasUnderlay?.scaleFtPerPx ?? 0.1),
@@ -100,6 +127,21 @@ export function CanvasToolbar() {
     setConfirmResetGraph(false);
   };
 
+  const handleAutoLayoutAllClick = () => {
+    if (!isGraph || !hasBoundaries) return;
+    if (existingEdgeCount > 0) {
+      setConfirmAutoLayoutAll(true);
+      setConfirmResetGraph(false);
+      return;
+    }
+    generateAutoLayoutAllZones();
+  };
+
+  const handleConfirmAutoLayoutAll = () => {
+    generateAutoLayoutAllZones();
+    setConfirmAutoLayoutAll(false);
+  };
+
   const isSI = displayUnitSystem === "SI";
 
   return (
@@ -148,8 +190,151 @@ export function CanvasToolbar() {
         })}
       </div>
 
-      {/* View Options Popover, Underlay Popover, Reset & Back */}
+      {/* View Options Popover, Coverage, Undo/Redo, Underlay Popover, Reset & Modal/Back */}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+        <button
+          type="button"
+          data-testid="btn-toggle-sprinkler-coverage"
+          aria-pressed={canvasShowCoverage}
+          onClick={toggleCanvasShowCoverage}
+          style={{
+            padding: "6px 10px",
+            fontSize: "12px",
+            fontWeight: canvasShowCoverage ? 700 : 600,
+            borderRadius: "6px",
+            border: canvasShowCoverage ? "1.5px solid #0369a1" : "1px solid #cbd5e1",
+            backgroundColor: canvasShowCoverage ? "#e0f2fe" : "#ffffff",
+            color: canvasShowCoverage ? "#0c4a6e" : "#0f172a",
+            cursor: "pointer",
+          }}
+        >
+          Sprinkler Coverage
+        </button>
+
+        {confirmAutoLayoutAll ? (
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+            <button
+              type="button"
+              data-testid="btn-confirm-auto-layout-all"
+              onClick={handleConfirmAutoLayoutAll}
+              style={{
+                padding: "6px 10px",
+                fontSize: "12px",
+                fontWeight: 700,
+                borderRadius: "6px",
+                border: "1px solid #d97706",
+                backgroundColor: "#fffbeb",
+                color: "#92400e",
+                cursor: "pointer",
+              }}
+            >
+              Confirm Auto-Layout
+            </button>
+            <button
+              type="button"
+              data-testid="btn-cancel-auto-layout-all"
+              onClick={() => setConfirmAutoLayoutAll(false)}
+              style={{
+                padding: "6px 8px",
+                fontSize: "12px",
+                fontWeight: 600,
+                borderRadius: "6px",
+                border: "1px solid #cbd5e1",
+                backgroundColor: "#ffffff",
+                color: "#334155",
+                cursor: "pointer",
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            data-testid="btn-auto-layout-all"
+            disabled={!isGraph || !hasBoundaries}
+            onClick={handleAutoLayoutAllClick}
+            title="Generate NFPA 13 sprinkler heads and piping across all room zones"
+            style={{
+              padding: "6px 10px",
+              fontSize: "12px",
+              fontWeight: 600,
+              borderRadius: "6px",
+              border: "1px solid #0284c7",
+              backgroundColor: "#f0f9ff",
+              color: "#0369a1",
+              opacity: !isGraph || !hasBoundaries ? 0.5 : 1,
+              cursor: !isGraph || !hasBoundaries ? "not-allowed" : "pointer",
+            }}
+          >
+            Auto-Layout
+          </button>
+        )}
+
+        {isGraph && activeSprinklerCount > remoteN ? (
+          <button
+            type="button"
+            data-testid="btn-isolate-remote-area"
+            onClick={() => isolateRemoteAreaByRadius(remoteN)}
+            title={`Flow only the ${remoteN} hydraulically remote heads and set the remaining ${activeSprinklerCount - remoteN} heads to Standby`}
+            style={{
+              padding: "6px 10px",
+              fontSize: "12px",
+              fontWeight: 600,
+              borderRadius: "6px",
+              border: "1px solid #0f766e",
+              backgroundColor: "#f0fdfa",
+              color: "#115e59",
+              cursor: "pointer",
+            }}
+          >
+            Isolate Remote Area ({remoteN} Heads)
+          </button>
+        ) : null}
+
+        <div style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+          <button
+            type="button"
+            data-testid="btn-toolbar-undo"
+            disabled={graphUndoStack.length === 0}
+            onClick={undoCanvasGraphChange}
+            title="Undo (Ctrl+Z)"
+            style={{
+              padding: "6px 9px",
+              fontSize: "12px",
+              fontWeight: 600,
+              borderRadius: "6px",
+              border: "1px solid #cbd5e1",
+              backgroundColor: "#ffffff",
+              color: "#0f172a",
+              opacity: graphUndoStack.length === 0 ? 0.5 : 1,
+              cursor: graphUndoStack.length === 0 ? "not-allowed" : "pointer",
+            }}
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            data-testid="btn-toolbar-redo"
+            disabled={graphRedoStack.length === 0}
+            onClick={redoCanvasGraphChange}
+            title="Redo (Ctrl+Y)"
+            style={{
+              padding: "6px 9px",
+              fontSize: "12px",
+              fontWeight: 600,
+              borderRadius: "6px",
+              border: "1px solid #cbd5e1",
+              backgroundColor: "#ffffff",
+              color: "#0f172a",
+              opacity: graphRedoStack.length === 0 ? 0.5 : 1,
+              cursor: graphRedoStack.length === 0 ? "not-allowed" : "pointer",
+            }}
+          >
+            Redo
+          </button>
+        </div>
+
         <div ref={viewOptionsContainerRef} style={{ position: "relative" }}>
           <button
             type="button"
@@ -312,6 +497,26 @@ export function CanvasToolbar() {
                     onChange={(e) => setCanvasOverlayToggles({ canvasShowSpatialFlags: e.target.checked })}
                   />
                   <span>Spatial Flags</span>
+                </label>
+
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    fontSize: "12px",
+                    color: "#0f172a",
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    name="canvasShowCoverage"
+                    data-testid="checkbox-canvas-coverage"
+                    checked={canvasShowCoverage}
+                    onChange={(e) => setCanvasOverlayToggles({ canvasShowCoverage: e.target.checked })}
+                  />
+                  <span>Sprinkler Coverage</span>
                 </label>
               </div>
             </dialog>
@@ -524,7 +729,10 @@ export function CanvasToolbar() {
           <button
             type="button"
             data-testid="btn-canvas-reset-graph"
-            onClick={() => setConfirmResetGraph(true)}
+            onClick={() => {
+              setConfirmResetGraph(true);
+              setConfirmAutoLayoutAll(false);
+            }}
             style={{
               padding: "6px 10px",
               fontSize: "12px",
@@ -540,23 +748,38 @@ export function CanvasToolbar() {
           </button>
         )}
 
-        <button
-          type="button"
-          data-testid="btn-back-to-form"
-          onClick={() => setWorkspaceMode("FORM_AND_VERDICT")}
-          style={{
-            padding: "6px 12px",
-            fontSize: "12px",
-            fontWeight: 700,
-            borderRadius: "6px",
-            border: "1px solid #0f172a",
-            backgroundColor: "#0f172a",
-            color: "#ffffff",
-            cursor: "pointer",
-          }}
-        >
-          Back to Form &amp; Verdict
-        </button>
+        {!isModal ? (
+          <>
+            <button
+              type="button"
+              data-testid="btn-toolbar-open-25d-modal"
+              className="afss-btn-open-editor"
+              onClick={() => openCadModal("LAYOUT_25D")}
+            >
+              Full-Screen CAD
+            </button>
+            <button
+              type="button"
+              data-testid="btn-back-to-form"
+              onClick={() => {
+                closeCadModal();
+                setWorkspaceMode("FORM_AND_VERDICT");
+              }}
+              style={{
+                padding: "6px 12px",
+                fontSize: "12px",
+                fontWeight: 700,
+                borderRadius: "6px",
+                border: "1px solid #0f172a",
+                backgroundColor: "#0f172a",
+                color: "#ffffff",
+                cursor: "pointer",
+              }}
+            >
+              Back to Form &amp; Verdict
+            </button>
+          </>
+        ) : null}
       </div>
     </div>
   );
