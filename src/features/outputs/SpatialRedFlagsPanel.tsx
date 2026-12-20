@@ -90,9 +90,8 @@ export function SpatialRedFlagsPanel(props: SpatialRedFlagsPanelProps) {
             color: "#78350f",
           }}
         >
-          Note: <strong>{standbyCount}</strong> Standby (STBY) heads are currently excluded from hydraulic
-          flow. The engine spatial audit only evaluates the active flowing remote-area heads until all heads
-          are restored.
+          Note: <strong>{standbyCount}</strong> Standby (STBY) heads are excluded from hydraulic flow and
+          included in this installed-layout spatial audit.
         </div>
       ) : null}
 

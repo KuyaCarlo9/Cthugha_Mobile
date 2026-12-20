@@ -508,7 +508,11 @@ export function RemoteAreaAndAssumptionsL2(props: RemoteAreaAndAssumptionsL2Prop
       ) : null}
 
       {/* Tier 3 Real-Time Spatial Red-Flag Audit */}
-      <SpatialRedFlagsPanel spatialViolations={lastResult?.payload?.spatialViolations} />
+      <SpatialRedFlagsPanel
+        spatialViolations={
+          props.lastResult !== undefined ? props.lastResult?.payload?.spatialViolations : undefined
+        }
+      />
 
       {/* Tier 3 NFPA 13 Sprinkler Recommender Matrix */}
       <SprinklerRecommenderCard lastResult={lastResult} projectInput={projectInput} />
