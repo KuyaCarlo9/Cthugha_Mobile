@@ -56,13 +56,17 @@ export function NetworkDagTableEditor() {
   const solvedVelocityByEdgeId = new Map<string, number>();
   for (const row of lastResult.payload?.hydraulicSteps ?? []) {
     solvedNominalByEdgeId.set(row.edgeId, row.nominalIn);
-    solvedVelocityByEdgeId.set(row.edgeId, row.velocityFtPerSec);
+    const prevVelocity = solvedVelocityByEdgeId.get(row.edgeId);
+    if (prevVelocity === undefined || row.velocityFtPerSec > prevVelocity) {
+      solvedVelocityByEdgeId.set(row.edgeId, row.velocityFtPerSec);
+    }
   }
 
   const seedGraphFromIdealizedTree = useAFSSStore((s) => s.seedGraphFromIdealizedTree);
   const resetNetworkToIdealizedTree = useAFSSStore((s) => s.resetNetworkToIdealizedTree);
   const openIn25DCanvas = useAFSSStore((s) => s.openIn25DCanvas);
   const setAutoSizeUnlockedEdges = useAFSSStore((s) => s.setAutoSizeUnlockedEdges);
+  const upsizeHighVelocityPipes = useAFSSStore((s) => s.upsizeHighVelocityPipes);
   const toggleRiserValveId = useAFSSStore((s) => s.toggleRiserValveId);
   const updateGraphEdge = useAFSSStore((s) => s.updateGraphEdge);
   const addGraphEdgeFitting = useAFSSStore((s) => s.addGraphEdgeFitting);
@@ -79,6 +83,14 @@ export function NetworkDagTableEditor() {
   const [edgeSearch, setEdgeSearch] = useState("");
 
   const allEdges = projectInput.network.kind === "graph" ? projectInput.network.edges : [];
+  const velocityCautionFps = projectInput.heuristics.velocityCautionFtPerSec;
+  const highVelocityEdgeIds = new Set<string>();
+  for (const edge of allEdges) {
+    const velocity = solvedVelocityByEdgeId.get(edge.id);
+    if (velocity !== undefined && velocity > velocityCautionFps) {
+      highVelocityEdgeIds.add(edge.id);
+    }
+  }
   const normalizedSearch = edgeSearch.trim().toLowerCase();
   const filteredEdges = allEdges.filter((edge) => {
     if (edgeFilter === "MAINS") {
@@ -86,8 +98,7 @@ export function NetworkDagTableEditor() {
         return false;
       }
     } else if (edgeFilter === "HIGH_VEL") {
-      const velocity = solvedVelocityByEdgeId.get(edge.id);
-      if (velocity === undefined || velocity <= 20) {
+      if (!highVelocityEdgeIds.has(edge.id)) {
         return false;
       }
     }
@@ -273,6 +284,16 @@ export function NetworkDagTableEditor() {
               >
                 High Velocity
               </button>
+              {highVelocityEdgeIds.size > 0 ? (
+                <button
+                  type="button"
+                  data-testid="btn-upsize-high-velocity-pipes"
+                  onClick={() => upsizeHighVelocityPipes()}
+                  className="rounded-md border border-amber-600 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                >
+                  Upsize High-Velocity Pipes
+                </button>
+              ) : null}
             </div>
             <input
               id="network-edge-search"

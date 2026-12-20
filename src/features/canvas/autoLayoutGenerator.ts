@@ -1,7 +1,9 @@
+import pipesCatalog from "../../data/catalogs/pipes.json";
 import type {
   GraphEdge,
   GraphNode,
   NominalPipeSize,
+  PipeMaterialId,
   ProjectInput,
   RoomPolygon,
 } from "../../schema/afss.schema";
@@ -630,18 +632,77 @@ function createPipeEdge(params: {
   };
 }
 
-function selectBranchNominalIn(cumulativeHeadsOnBranch: number): NominalPipeSize {
-  return cumulativeHeadsOnBranch >= 4 ? "2" : "1-1/2";
+const NOMINAL_SIZE_ORDER = pipesCatalog.nominalSizeOrder as NominalPipeSize[];
+
+function clampMaterialNominal(materialId: PipeMaterialId, target: NominalPipeSize): NominalPipeSize {
+  const material = pipesCatalog.materials[materialId];
+  const ids = material?.internalDiametersIn as Record<string, number | undefined> | undefined;
+  if (!ids || typeof ids[target] === "number") {
+    return target;
+  }
+
+  const available = NOMINAL_SIZE_ORDER.filter((sz) => typeof ids[sz] === "number");
+  if (available.length === 0) {
+    return target;
+  }
+
+  const targetIdx = NOMINAL_SIZE_ORDER.indexOf(target);
+  if (targetIdx === -1) {
+    return available[0];
+  }
+
+  let best = available[0];
+  let bestDist = Math.abs(NOMINAL_SIZE_ORDER.indexOf(best) - targetIdx);
+  for (let i = 1; i < available.length; i++) {
+    const cand = available[i];
+    const dist = Math.abs(NOMINAL_SIZE_ORDER.indexOf(cand) - targetIdx);
+    if (dist < bestDist) {
+      best = cand;
+      bestDist = dist;
+    }
+  }
+  return best;
+}
+
+function isHighFlowHazard(projectInput: Pick<ProjectInput, "hazardClass" | "kFactor">): boolean {
+  return (
+    projectInput.hazardClass === "EH1" ||
+    projectInput.hazardClass === "EH2" ||
+    projectInput.hazardClass === "STORAGE_OVER_12FT" ||
+    projectInput.kFactor >= 11.2
+  );
+}
+
+function selectBranchNominalIn(
+  cumulativeHeadsOnBranch: number,
+  highFlowHazard: boolean,
+  materialId: PipeMaterialId,
+): NominalPipeSize {
+  const target: NominalPipeSize = highFlowHazard
+    ? cumulativeHeadsOnBranch >= 3
+      ? "2-1/2"
+      : "2"
+    : cumulativeHeadsOnBranch >= 4
+      ? "2"
+      : "1-1/2";
+  return clampMaterialNominal(materialId, target);
+}
+
+function selectCrossMainNominalIn(highFlowHazard: boolean, materialId: PipeMaterialId): NominalPipeSize {
+  return clampMaterialNominal(materialId, highFlowHazard ? "6" : "4");
+}
+
+function selectFeedMainNominalIn(materialId: PipeMaterialId): NominalPipeSize {
+  return clampMaterialNominal(materialId, "6");
 }
 
 function selectRiserNominalIn(
   totalHeadCount: number,
-  hazardClass: ProjectInput["hazardClass"],
+  highFlowHazard: boolean,
+  materialId: PipeMaterialId,
 ): NominalPipeSize {
-  if (totalHeadCount >= 80 || hazardClass === "EH1" || hazardClass === "EH2") {
-    return "8";
-  }
-  return "6";
+  const target: NominalPipeSize = highFlowHazard || totalHeadCount >= 80 ? "8" : "6";
+  return clampMaterialNominal(materialId, target);
 }
 
 /**
@@ -659,6 +720,8 @@ function buildZonePipeNetwork(params: {
   const limits = resolveNfpa13CoverageLimits(projectInput);
   const sMax = limits.maxSpacingFt;
   const materialId = projectInput.pipeMaterialId;
+  const highFlowHazard = isHighFlowHazard(projectInput);
+  const crossMainNominalIn = selectCrossMainNominalIn(highFlowHazard, materialId);
   const layout = projectInput.layout;
   const zoneTag = sanitizeIdToken(plan.zone.id);
 
@@ -774,7 +837,7 @@ function buildZonePipeNetwork(params: {
       if (u.kind === "SPRINKLER") {
         headsSoFar++;
       }
-      const nom = selectBranchNominalIn(Math.max(1, headsSoFar));
+      const nom = selectBranchNominalIn(Math.max(1, headsSoFar), highFlowHazard, materialId);
       if (u.kind === "SPRINKLER" && v.kind === "SPRINKLER" && dist2D(u, v) > sMax - 0.02) {
         const midId = makeUniqueId(`J_${zoneTag}_BR${branchIdx}_GAP${i}`, usedNodeIds);
         const midNode = registerNode({
@@ -828,7 +891,7 @@ function buildZonePipeNetwork(params: {
         group: "BRANCH",
         fromNode: fillNode,
         toNode: targetNode,
-        nominalIn: "1-1/2",
+        nominalIn: selectBranchNominalIn(1, highFlowHazard, materialId),
         materialId,
       }),
     );
@@ -878,7 +941,7 @@ function buildZonePipeNetwork(params: {
           group: "CROSS_MAIN",
           fromNode: nearJunctions[i],
           toNode: nearJunctions[i + 1],
-          nominalIn: "4",
+          nominalIn: crossMainNominalIn,
           materialId,
         }),
       );
@@ -892,7 +955,7 @@ function buildZonePipeNetwork(params: {
           group: "CROSS_MAIN",
           fromNode: farJunctions[i],
           toNode: farJunctions[i + 1],
-          nominalIn: "4",
+          nominalIn: crossMainNominalIn,
           materialId,
         }),
       );
@@ -957,7 +1020,7 @@ function buildZonePipeNetwork(params: {
         group: "CROSS_MAIN",
         fromNode: crossMainJunctions[i],
         toNode: crossMainJunctions[i + 1],
-        nominalIn: "4",
+        nominalIn: crossMainNominalIn,
         materialId,
       }),
     );
@@ -1016,6 +1079,8 @@ function generateAllZonesLayout(
 ): GenerateNfpa13AutoLayoutResult {
   const layout = projectInput.layout;
   const materialId = projectInput.pipeMaterialId;
+  const highFlowHazard = isHighFlowHazard(projectInput);
+  const feedMainNominalIn = selectFeedMainNominalIn(materialId);
 
   const usedNodeIds = new Set<string>();
   const usedEdgeIds = new Set<string>();
@@ -1136,7 +1201,7 @@ function generateAllZonesLayout(
           group: "FEED_MAIN",
           fromNode: outletNode,
           toNode: bestTarget,
-          nominalIn: "6",
+          nominalIn: feedMainNominalIn,
           materialId,
         }),
       );
@@ -1152,7 +1217,7 @@ function generateAllZonesLayout(
                 group: "FEED_MAIN",
                 fromNode: farTieNode,
                 toNode: bestTarget,
-                nominalIn: "6",
+                nominalIn: feedMainNominalIn,
                 materialId,
               }),
             );
@@ -1166,7 +1231,7 @@ function generateAllZonesLayout(
                 group: "FEED_MAIN",
                 fromNode: farFeedNode,
                 toNode: riserTopNode,
-                nominalIn: "6",
+                nominalIn: feedMainNominalIn,
                 materialId,
               }),
             );
@@ -1177,7 +1242,7 @@ function generateAllZonesLayout(
   }
 
   // 4. Stack vertical RISER (6"-8") from highest band Riser Top down through lower band taps to R_BASE
-  const riserNominalIn = selectRiserNominalIn(totalHeadCount, projectInput.hazardClass);
+  const riserNominalIn = selectRiserNominalIn(totalHeadCount, highFlowHazard, materialId);
   const riserChain: GraphNode[] = [
     ...builtBands.map((b) => b.riserTopNode).sort((a, b) => b.zFt - a.zFt),
     rBase,
@@ -1306,6 +1371,8 @@ function generateSingleZoneLayout(
   const targetBandKey = resolveZoneElevationBandKey(targetZone, zoneCadMetaById);
   const layout = projectInput.layout;
   const materialId = projectInput.pipeMaterialId;
+  const highFlowHazard = isHighFlowHazard(projectInput);
+  const feedMainNominalIn = selectFeedMainNominalIn(materialId);
 
   // 1. Identify existing SPRINKLERs belonging to targetZone on its elevation plane
   const removedIds = new Set<string>();
@@ -1527,7 +1594,7 @@ function generateSingleZoneLayout(
         group: "RISER",
         fromNode: riserTap,
         toNode: rBase,
-        nominalIn: selectRiserNominalIn(totalHeads, projectInput.hazardClass),
+        nominalIn: selectRiserNominalIn(totalHeads, highFlowHazard, materialId),
         materialId,
       }),
     );
@@ -1540,7 +1607,7 @@ function generateSingleZoneLayout(
       group: "FEED_MAIN",
       fromNode: outletNode,
       toNode: anchorNode,
-      nominalIn: "6",
+      nominalIn: feedMainNominalIn,
       materialId,
     }),
   );
@@ -1554,7 +1621,7 @@ function generateSingleZoneLayout(
           group: "FEED_MAIN",
           fromNode: farTieNode,
           toNode: anchorNode,
-          nominalIn: "6",
+          nominalIn: feedMainNominalIn,
           materialId,
         }),
       );

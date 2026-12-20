@@ -1,4 +1,5 @@
 import { generateNfpa13AutoLayout } from "../features/canvas/autoLayoutGenerator";
+import { upsizeHighVelocityGraphEdges } from "../features/canvas/autoUpsizePipes";
 import {
   computePolygonBounds,
   rotatePolygonVertices,
@@ -227,6 +228,7 @@ export interface AFSSStoreState {
   clearGraphEdgeFittings: (edgeId: string) => void;
   clearEdgeFittings: (edgeId: string) => void;
   setAutoSizeUnlockedEdges: (enabled: boolean) => void;
+  upsizeHighVelocityPipes: () => { resizedCount: number; passes: number };
   setRiserValveIds: (ids: ValveAssemblyId[]) => void;
   toggleRiserValveId: (id: ValveAssemblyId) => void;
   setRiserCustomValveLossPsi: (psi?: number) => void;
@@ -2090,6 +2092,40 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
         },
       })),
 
+    upsizeHighVelocityPipes: () => {
+      let resizedCount = 0;
+      let passes = 0;
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const res = upsizeHighVelocityGraphEdges(state.projectInput);
+        passes = res.passes;
+        resizedCount = res.resizedEdgeIds.length;
+        if (res.resizedEdgeIds.length === 0) {
+          return { projectInput: state.projectInput };
+        }
+        const undoSnapshot = captureGraphSnapshot(state);
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              edges: res.nextEdges,
+            },
+          },
+          extra: undoSnapshot
+            ? {
+                graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                graphRedoStack: [],
+              }
+            : undefined,
+        };
+      });
+      return { resizedCount, passes };
+    },
+
     setRiserValveIds: (ids) =>
       applyInputUpdate((state) => ({
         projectInput: {
@@ -3151,22 +3187,39 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
             ...(isFlowing ? { kFactor: n.kFactor ?? state.projectInput.kFactor } : {}),
           };
         });
-        saveToStorage({
-          projectInput: state.projectInput,
-          displayUnitSystem: state.displayUnitSystem,
-          municipalDraft: state.municipalDraft,
-          zoneCadMetaById: state.zoneCadMetaById,
-          headCadMetaById: nextHeadCadMetaById,
-        });
-        return {
-          projectInput: {
+        let nextEdges = state.projectInput.network.edges;
+        if (state.projectInput.autoSizeUnlockedEdges && state.projectInput.layout === "gridded") {
+          const candidateInput: ProjectInput = {
             ...state.projectInput,
             schemaVersion: CURRENT_SCHEMA_VERSION,
             network: {
               ...state.projectInput.network,
               nodes: nextNodes,
             },
+          };
+          const upsizeRes = upsizeHighVelocityGraphEdges(candidateInput);
+          if (upsizeRes.resizedEdgeIds.length > 0) {
+            nextEdges = upsizeRes.nextEdges;
+          }
+        }
+        const nextProjectInput: ProjectInput = {
+          ...state.projectInput,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
+          network: {
+            ...state.projectInput.network,
+            nodes: nextNodes,
+            edges: nextEdges,
           },
+        };
+        saveToStorage({
+          projectInput: nextProjectInput,
+          displayUnitSystem: state.displayUnitSystem,
+          municipalDraft: state.municipalDraft,
+          zoneCadMetaById: state.zoneCadMetaById,
+          headCadMetaById: nextHeadCadMetaById,
+        });
+        return {
+          projectInput: nextProjectInput,
           extra: {
             headCadMetaById: nextHeadCadMetaById,
             ...(undoSnapshot

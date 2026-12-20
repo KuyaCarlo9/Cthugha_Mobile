@@ -164,7 +164,8 @@ describe("NFPA 13 Auto-Layout Generator (Phase 2A)", () => {
           expect(generated.headCount).toBeGreaterThanOrEqual(4);
           expect(generated.edgeCount).toBe(generated.edges.length);
 
-          // Verify edge metadata & classification contract
+          // Verify edge metadata & classification contract (including hazard-aware high-flow sizing)
+          const isHighFlow = hazardClass === "EH1";
           for (const edge of generated.edges) {
             expect(edge.isSizeLocked).toBe(false);
             expect(edge.autoDetectFittings).toBe(true);
@@ -172,13 +173,13 @@ describe("NFPA 13 Auto-Layout Generator (Phase 2A)", () => {
             expect(edge.materialId).toBe(baseInput.pipeMaterialId);
             expect(edge.lengthFt).toBeGreaterThan(0);
             if (edge.group === "RISER") {
-              expect(["6", "8"]).toContain(edge.nominalIn);
+              expect(isHighFlow ? ["8"] : ["6", "8"]).toContain(edge.nominalIn);
             } else if (edge.group === "FEED_MAIN") {
               expect(edge.nominalIn).toBe("6");
             } else if (edge.group === "CROSS_MAIN") {
-              expect(edge.nominalIn).toBe("4");
+              expect(edge.nominalIn).toBe(isHighFlow ? "6" : "4");
             } else {
-              expect(["1-1/2", "2"]).toContain(edge.nominalIn);
+              expect(isHighFlow ? ["2", "2-1/2"] : ["1-1/2", "2"]).toContain(edge.nominalIn);
             }
           }
 

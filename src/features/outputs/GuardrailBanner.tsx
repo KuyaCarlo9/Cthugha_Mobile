@@ -114,6 +114,7 @@ export function GuardrailBanner(props: GuardrailBannerProps) {
   const openIn25DCanvas = useAFSSStore((s) => s.openIn25DCanvas);
   const openCadModal = useAFSSStore((s) => s.openCadModal);
   const setMultiPumpConfig = useAFSSStore((s) => s.setMultiPumpConfig);
+  const upsizeHighVelocityPipes = useAFSSStore((s) => s.upsizeHighVelocityPipes);
 
   const inputReadiness = props.inputReadiness ?? storeInputReadiness;
   const missingFields = props.missingFields ?? storeMissingFields;
@@ -417,6 +418,12 @@ export function GuardrailBanner(props: GuardrailBannerProps) {
     );
   }
 
+  const hasVelocityWarning =
+    projectInput.network.kind === "graph" &&
+    warnFlags.some(
+      (f) => f.code === "WARN_VELOCITY_CAUTION_20FPS" || f.code === "WARN_VELOCITY_CRITICAL_32FPS",
+    );
+
   return (
     <div
       data-testid="guardrail-banner-warn"
@@ -449,6 +456,34 @@ export function GuardrailBanner(props: GuardrailBannerProps) {
           projectInput={projectInput}
           unitSystem={displayUnitSystem}
         />
+        {hasVelocityWarning ? (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "8px",
+              marginTop: "10px",
+            }}
+          >
+            <button
+              type="button"
+              data-testid="btn-remediate-upsize-velocity"
+              onClick={() => upsizeHighVelocityPipes()}
+              style={{
+                padding: "6px 10px",
+                fontSize: "12px",
+                fontWeight: 600,
+                borderRadius: "6px",
+                border: "1px solid #b45309",
+                backgroundColor: "#ffffff",
+                color: "#78350f",
+                cursor: "pointer",
+              }}
+            >
+              Upsize High-Velocity Pipes
+            </button>
+          </div>
+        ) : null}
       </div>
     </div>
   );
