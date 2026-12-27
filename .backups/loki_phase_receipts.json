@@ -149,5 +149,49 @@
       "passed": true,
       "summary": "Updated src/App.tsx to wrap the app in MobileViewportShell and route appMode across HomeLauncher (HOME), QuickComputeView (QUICK_COMPUTE), and a clean FloorPlanPlaceholder card (data-testid=\"floor-plan-placeholder\", FLOOR_PLAN) while keeping named and default App exports. Updated legacy SplitWorkspace/TopBar tests in tests/unit/workspace-shell.spec.ts to render SplitWorkspace (and TopBar+SplitWorkspace for the BLOCK export check) directly without expecting the old desktop cold-load on App. Added tests/unit/v5-mobile-shell-and-quick-compute.spec.ts covering HOME cold-load inside mobile-viewport-frame, Quick Compute isolation (no Floor Plan/BOQ controls), Back to Home and FLOOR_PLAN placeholder navigation, Confirm dialog & Undo toast callbacks, GM-51 anti-cockpit button compliance, and GM-58 offline-only button checks. Verification passed: npx tsc --noEmit (exit 0) and Vitest (2 files, 8 tests passed)."
     }
+  },
+  "T5-P4": {
+    "T5-P4-A": {
+      "filesWritten": [
+        "src/features/mobile/floorplan/FloorSwitcherBar.tsx"
+      ],
+      "moduleId": "T5-P4-A",
+      "passed": true,
+      "summary": "Created src/features/mobile/floorplan/FloorSwitcherBar.tsx (347 lines) with horizontal scrollable floor tabs (data-testid=\"floor-switcher-bar\"), unit-aware slab elevation formatting (+0.0 m / +0.0 ft), inline Add/Edit Floor form converting SI/US inputs via ftToM/mToFt, and Copy/Edit/Delete Floor actions with destructive confirm dialog. Verified with Biome check and npx tsc --noEmit (exit code 0)."
+    },
+    "T5-P4-B": {
+      "filesWritten": [
+        "src/features/mobile/floorplan/RoomFormSheet.tsx"
+      ],
+      "moduleId": "T5-P4-B",
+      "passed": true,
+      "summary": "Created mobile-first explicit room form sheet at src/features/mobile/floorplan/RoomFormSheet.tsx exporting RoomFormSheet and RoomFormSheetProps. Supports create and edit modes, SI/US canonical unit conversion via ftToM/mToFt, explicit non-hidden fields (room name, occupancy label, Rectangle L\u00d7W vs Custom Polygon with >=3 corners and + Add Corner / Remove Corner, required hazard class, ceiling height with live >15 ft amber and >30 ft red notices, sprinkler type with EXCLUDED note, K-factor 5.6\u201333.6, temperature rating 155\u2013360 \u00b0F, ceiling construction), inline validation, Cancel / Save Room / Save & Copy actions calling addRoomWithDetails, updateRoomDetails, and copyRoom, >=44px tap targets, max-width 430px dialog layout, zero GM-51 forbidden button labels, Biome check clean (0 errors), and npx tsc --noEmit passed (exit 0). Component body is 330 lines (<=350)."
+    },
+    "T5-P4-C": {
+      "filesWritten": [
+        "src/features/mobile/floorplan/RoomListPanel.tsx"
+      ],
+      "moduleId": "T5-P4-C",
+      "passed": true,
+      "summary": "Implemented src/features/mobile/floorplan/RoomListPanel.tsx (326 lines) exporting RoomListPanel. Reads projectInput.network, projectInput.floors, displayUnitSystem, copyRoom, deleteRoom, and openConfirmDialog from useAFSSStore; filters boundaries by floorId (mapping undefined floorId to the first floor); renders an empty state card with 'No rooms on this floor yet' and data-testid='add-first-room-btn'; renders room cards (data-testid='room-card-<id>') with color-coded hazard badges (LH/OH1/OH2/EH1/EH2/STORAGE), EXCLUDED badge when excluded, shoelace area and ceiling height formatted in SI/US units via ftToM/ft2ToM2, sprinkler type and K-factor, high-ceiling amber pill for ceilingHeightFt > 15, >= 44px Edit/Copy/Delete touch buttons (Delete via openConfirmDialog), and bottom Add Room button (data-testid='add-room-btn'). Verified with npx tsc --noEmit and npx biome check."
+    },
+    "T5-P4-D": {
+      "filesWritten": [
+        "src/features/mobile/floorplan/MobileFloorGridCanvas.tsx"
+      ],
+      "moduleId": "T5-P4-D",
+      "passed": true,
+      "summary": "Created src/features/mobile/floorplan/MobileFloorGridCanvas.tsx (323 lines) with a touch-optimized SVG floor grid (data-testid=\"mobile-floor-grid-svg\", touchAction: \"none\"), distinct hazard fills for LH/OH1/OH2/EH1/EH2/STORAGE_OVER_12FT/EXCLUDED with centered label, hazard tag, and unit-aware dimensions (ftToM/mToFt), snapped pointer drag room translation (1 ft US / 0.5 m SI) via moveRoomOnFloor, draggable corner vertex handles via updateRoomVertex, crisp Riser Entry marker (R), >=44px zoom (- / + / Fit) buttons compliant with GM-51, and jsdom-safe getScreenCTM/bounding-box coordinate math. Verified with npx biome check --write (0 issues, 323 lines) and npx tsc --noEmit (exit 0)."
+    },
+    "T5-P4-E": {
+      "filesWritten": [
+        "src/features/mobile/floorplan/FloorPlanWorkspace.tsx",
+        "src/App.tsx",
+        "tests/unit/v5-floorplan-rooms.spec.ts"
+      ],
+      "moduleId": "T5-P4-E",
+      "passed": true,
+      "summary": "Implemented FloorPlanWorkspace (345 lines) with ensureFloorsInitialized(), 3-step mobile stepper (1. Rooms, 2. Sprinklers, 3. Package), Step 1 composition (FloorSwitcherBar, MobileFloorGridCanvas, RoomListPanel, RoomFormSheet, sticky Next: Sprinklers CTA), and Step 2/3 placeholder cards; replaced FloorPlanPlaceholder in src/App.tsx; added tests/unit/v5-floorplan-rooms.spec.ts covering floor creation/copy, room add/copy/delete confirmation modal, high-ceiling >15ft/>30ft live warnings, Custom Polygon vertex addition, and GM-51 button compliance. Passed npx tsc --noEmit, npx vitest run tests/unit/v5-floorplan-rooms.spec.ts (5/5 tests), and npx biome check on all 3 owned files. Note for orchestrator: tests/unit/v5-mobile-shell-and-quick-compute.spec.ts (outside T5-P4-E ownership) still expects floor-plan-placeholder and will need updating when running full suite."
+    }
   }
 }

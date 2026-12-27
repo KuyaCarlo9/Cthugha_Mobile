@@ -46,7 +46,7 @@ describe("v5 Mobile Shell & Quick Compute (T5-P3-E)", () => {
     expect(screen.getByTestId("launch-quick-compute-btn")).toBeInTheDocument();
     expect(screen.getByTestId("launch-floor-plan-btn")).toBeInTheDocument();
     expect(screen.queryByTestId("quick-compute-view")).toBeNull();
-    expect(screen.queryByTestId("floor-plan-placeholder")).toBeNull();
+    expect(screen.queryByTestId("floor-plan-workspace")).toBeNull();
     expect(screen.queryByTestId("mobile-back-home-btn")).toBeNull();
 
     assertAllButtonsCompliant(container);
@@ -64,7 +64,7 @@ describe("v5 Mobile Shell & Quick Compute (T5-P3-E)", () => {
     expect(screen.getByTestId("mobile-mode-pill")).toHaveTextContent("Quick Compute");
 
     // No Floor Plan / BOQ controls visible inside Quick Compute
-    expect(screen.queryByTestId("floor-plan-placeholder")).toBeNull();
+    expect(screen.queryByTestId("floor-plan-workspace")).toBeNull();
     expect(screen.queryByTestId("launch-floor-plan-btn")).toBeNull();
     const quickViewText = screen.getByTestId("quick-compute-view").textContent ?? "";
     expect(quickViewText).not.toMatch(/\bBOQ\b/);
@@ -79,17 +79,17 @@ describe("v5 Mobile Shell & Quick Compute (T5-P3-E)", () => {
     expect(screen.queryByTestId("quick-compute-view")).toBeNull();
   });
 
-  it("routes FLOOR_PLAN mode to placeholder card and returns to Home cleanly", () => {
+  it("routes FLOOR_PLAN mode to FloorPlanWorkspace and returns to Home cleanly", () => {
     const { container } = render(React.createElement(App));
 
     fireEvent.click(screen.getByTestId("launch-floor-plan-btn"));
 
     expect(useAFSSStore.getState().appMode).toBe("FLOOR_PLAN");
-    expect(screen.getByTestId("floor-plan-placeholder")).toBeInTheDocument();
+    expect(screen.getByTestId("floor-plan-workspace")).toBeInTheDocument();
     expect(screen.getByTestId("mobile-mode-pill")).toHaveTextContent("Floor Plan");
     assertAllButtonsCompliant(container);
 
-    fireEvent.click(screen.getByTestId("floor-plan-placeholder-back-btn"));
+    fireEvent.click(screen.getByTestId("mobile-back-home-btn"));
     expect(useAFSSStore.getState().appMode).toBe("HOME");
     expect(screen.getByTestId("home-launcher")).toBeInTheDocument();
   });
