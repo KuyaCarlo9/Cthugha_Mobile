@@ -114,7 +114,7 @@ describe("v5 Sprinkler Placement: Auto vs Manual & Zone Proof (T5-P5-D)", () => 
     expect(screen.getByTestId("floorplan-step-sprinklers-panel")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("next-to-deliverables-btn"));
-    expect(screen.getByTestId("step-deliverables-placeholder")).toBeInTheDocument();
+    expect(screen.getByTestId("deliverables-hub")).toBeInTheDocument();
   });
 
   it("places heads across non-excluded rooms on Auto Layout All Floors and updates ZoneComparisonDrawer", () => {

@@ -1,8 +1,9 @@
-import { ArrowLeft, ArrowRight, FileCheck2, Layers } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { type CSSProperties, useEffect, useState } from "react";
 import type { RoomPolygon } from "../../../schema/afss.schema";
 import type { FloorPlanStep } from "../../../store/slices/mobileAppSlice";
 import { useAFSSStore } from "../../../store/useAFSSStore";
+import { DeliverablesHub } from "../deliverables/DeliverablesHub";
 import { FloorSwitcherBar } from "./FloorSwitcherBar";
 import { MobileFloorGridCanvas } from "./MobileFloorGridCanvas";
 import { MobileSprinklerCanvas } from "./MobileSprinklerCanvas";
@@ -47,7 +48,7 @@ const NAV_BTN_BASE: CSSProperties = {
  * Multi-floor Floor Plan Builder workspace with a 3-step mobile stepper:
  * 1. Rooms (Floors, Touch Grid, Room List & Explicit Form Sheet)
  * 2. Sprinklers (Auto Layout vs Manual Tap-to-Place & Zone Proof)
- * 3. Package (placeholder ready for Phase 6)
+ * 3. Package (7-part BFP/NFPA Deliverables Hub & Editable Previews)
  */
 export function FloorPlanWorkspace() {
   const floors = useAFSSStore((s) => s.projectInput.floors);
@@ -260,80 +261,7 @@ export function FloorPlanWorkspace() {
         </section>
       )}
 
-      {floorPlanStep === "DELIVERABLES" && (
-        <section
-          data-testid="step-deliverables-placeholder"
-          aria-label="Deliverables Package Step"
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            gap: 12,
-            padding: 20,
-            textAlign: "center",
-            borderRadius: 12,
-            border: "1px solid #cbd5e1",
-            backgroundColor: "#ffffff",
-            boxShadow: "0 1px 2px rgba(15, 23, 42, 0.06)",
-          }}
-        >
-          <div
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 48,
-              height: 48,
-              borderRadius: 12,
-              backgroundColor: "#f0fdf4",
-              color: "#15803d",
-            }}
-          >
-            <FileCheck2 size={24} aria-hidden="true" />
-          </div>
-          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#0f172a" }}>
-            Package &amp; Deliverables
-          </h2>
-          <p style={{ margin: 0, fontSize: 12, lineHeight: 1.5, color: "#475569" }}>
-            Blueprint, general notes, detailed BOQ, equipment schedule, material takeoff, and program of works
-            will appear here in the next phase.
-          </p>
-          <div style={{ display: "flex", width: "100%", gap: 8, marginTop: 4 }}>
-            <button
-              type="button"
-              data-testid="back-to-sprinklers-btn"
-              onClick={() => setFloorPlanStep("SPRINKLERS")}
-              style={{
-                ...NAV_BTN_BASE,
-                flex: 1,
-                border: "1px solid #cbd5e1",
-                backgroundColor: "#f8fafc",
-                color: "#0f172a",
-                fontSize: 13,
-              }}
-            >
-              <ArrowLeft size={16} aria-hidden="true" />
-              <span>Back to Sprinklers</span>
-            </button>
-            <button
-              type="button"
-              data-testid="back-to-rooms-from-package-btn"
-              onClick={() => setFloorPlanStep("ROOMS")}
-              style={{
-                ...NAV_BTN_BASE,
-                flex: 1,
-                border: "1px solid #cbd5e1",
-                backgroundColor: "#ffffff",
-                color: "#334155",
-                fontSize: 13,
-              }}
-            >
-              <Layers size={16} aria-hidden="true" />
-              <span>Edit Rooms</span>
-            </button>
-          </div>
-        </section>
-      )}
+      {floorPlanStep === "DELIVERABLES" && <DeliverablesHub />}
     </div>
   );
 }

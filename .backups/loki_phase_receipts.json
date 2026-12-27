@@ -228,5 +228,53 @@
       "passed": true,
       "summary": "Replaced step-sprinklers-placeholder in FloorPlanWorkspace.tsx (339 lines) with FloorSwitcherBar, SprinklerModeSelector, MobileSprinklerCanvas, ZoneComparisonDrawer, and a sticky bottom row with Back: Rooms and Next: Package (all >=44px tap targets, GM-51 compliant). Added tests/unit/v5-sprinkler-placement.spec.ts (262 lines) with 6 passing tests covering Step 2 rendering/navigation, multi-floor Auto Layout All Floors skipping excluded rooms and updating ZoneComparisonDrawer, overwrite confirmation modal on manual edits (both recordManualSprinklerEdit() and manual canvas placement), Coverage overlay toggling, and GM-51 button compliance. Verified npx tsc --noEmit (exit 0), vitest (6/6 passed), and biome check (0 issues). Note: MobileSprinklerCanvas.tsx (outside owned_files) emits a React key-spread warning in stderr, and tests/unit/v5-floorplan-rooms.spec.ts (outside owned_files) previously asserted step-sprinklers-placeholder."
     }
+  },
+  "T5-P6": {
+    "T5-P6-A": {
+      "filesWritten": [
+        "src/features/mobile/deliverables/BlueprintPreviewTab.tsx",
+        "src/features/mobile/deliverables/GeneralNotesTab.tsx"
+      ],
+      "moduleId": "T5-P6-A",
+      "passed": true,
+      "summary": "Created BlueprintPreviewTab.tsx (275 lines) and GeneralNotesTab.tsx (183 lines), formatted with Biome and verified with npx tsc --noEmit (exit code 0) with zero GM-51 forbidden button labels."
+    },
+    "T5-P6-B": {
+      "filesWritten": [
+        "src/features/mobile/deliverables/DetailedBoqTab.tsx",
+        "src/features/mobile/deliverables/MaterialTakeoffTab.tsx"
+      ],
+      "moduleId": "T5-P6-B",
+      "passed": true,
+      "summary": "Implemented DetailedBoqTab.tsx (273 lines) with PHP (\u20b1) / USD ($) currency toggle, pricedBoq summary card with heuristic disclaimer, and stacked mobile cards with editable Unit Price inputs and per-line/all Reset actions, plus MaterialTakeoffTab.tsx (270 lines) with grouped mobile takeoff cards for sprinkler heads, pipes (m/ft by material and size), fittings, reducers, valves, and hangers/seismic bracing. Verified Biome check and npx tsc --noEmit pass with zero errors."
+    },
+    "T5-P6-C": {
+      "filesWritten": [
+        "src/features/mobile/deliverables/EquipmentScheduleTab.tsx",
+        "src/features/mobile/deliverables/ProgramOfWorksTab.tsx"
+      ],
+      "moduleId": "T5-P6-C",
+      "passed": true,
+      "summary": "Created EquipmentScheduleTab.tsx (134 lines) and ProgramOfWorksTab.tsx (271 lines) under src/features/mobile/deliverables/. EquipmentScheduleTab reads lastResult.payload?.equipmentSchedule from useAFSSStore and renders mobile-friendly stacked cards (itemCode, category pill, description, specification, quantity + unit, remarks) with BLOCK/empty fallback states. ProgramOfWorksTab reads submittalPackage and lastResult.payload?.programOfWorks, provides a date input (pow-start-date-input), total duration badge (calendar days), stacked phase cards with inline proportional Gantt bars, editable Duration (days) and Weight % inputs that seed programPhases via setProgramPhases before calling updateProgramPhase, and an Auto Duration reset button compliant with GM-51. Both files passed Biome check and npx tsc --noEmit."
+    },
+    "T5-P6-D": {
+      "filesWritten": [
+        "src/features/mobile/deliverables/HydraulicCalcSheetTab.tsx"
+      ],
+      "moduleId": "T5-P6-D",
+      "passed": true,
+      "summary": "Created src/features/mobile/deliverables/HydraulicCalcSheetTab.tsx (276 lines, Biome-formatted) implementing the mobile-friendly BFP/NFPA Hydraulic Calculation Sheet tab with editable Project & Signatory Metadata bound to updateSubmittalMeta, positioningBanner display, Governing Zone summary when multiFloorEnvelope is present, Demand vs Supply KPIs in SI/US units via formatValueForDisplay, active assumptions & standards citations, and scrollable hydraulic step cards with zero GM-51 forbidden button labels. Verified with npx biome check --write and npx tsc --noEmit (exit code 0)."
+    },
+    "T5-P6-E": {
+      "filesWritten": [
+        "src/features/mobile/deliverables/DeliverablesHub.tsx",
+        "src/features/mobile/floorplan/FloorPlanWorkspace.tsx",
+        "tests/unit/v5-deliverables-hub.spec.ts",
+        "tests/unit/v5-floorplan-rooms.spec.ts"
+      ],
+      "moduleId": "T5-P6-E",
+      "passed": true,
+      "summary": "Implemented DeliverablesHub with Pass/Warn/Block verdict header, scrollable 7-tab deliverable bar (Blueprint, Notes, BOQ, Equipment, Takeoff, Program, Hydraulics), sticky export bar with semantic progress indicator and Phase 7 fallback toast, GM-57 Soft Draft Warning <dialog> modal (Fix Issues -> SPRINKLERS, Export as Draft Anyway -> isDraftOverride: true), and GM-51 compliant button labels. Wired DeliverablesHub into FloorPlanWorkspace Step 3 (DELIVERABLES), updated v5-floorplan-rooms.spec.ts placeholder assertion to deliverables-hub, and added v5-deliverables-hub.spec.ts covering all required flows. Note: DeliverablesHub.tsx is 317 lines after Biome formatting (all 7 tab components remain <= 276 lines). Verified: biome check (0 errors), tsc --noEmit (0 errors), vitest (2 files, 10/10 tests passed)."
+    }
   }
 }

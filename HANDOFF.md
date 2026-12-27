@@ -1,6 +1,6 @@
 # Project Handoff
-- **Updated:** 2026-12-27 22:32
-- **Milestone:** v5.0.0 Redesign — T5-P6 (7-Part BFP/NFPA Deliverables Hub) | Ledger: GM-01..GM-58
+- **Updated:** 2026-12-27 22:46
+- **Milestone:** v5.0.0 Redesign — T5-P7 (Vector Blueprint & 7-Sheet PDF Exporter) | Ledger: GM-01..GM-58
 - **Status:** In Progress
 - **Autopilot:** Strikes: 0/3 | Watchdog: Inactive
 
@@ -18,16 +18,18 @@
 - [x] T5-P2: L2 Modular store slices & multiFloorAutoLayout (183/183 unit, 82/82 golden) (`1338c38`)
 - [x] T5-P3: L3/L2 Mobile-only shell, 2-Card Home & Quick Compute (188/188 unit, build ok) (`99348df`)
 - [x] T5-P4: L2 Floor tabs, explicit room forms & touch grid (193/193 unit, build ok) (`17a79e3`)
-- [x] T5-P5: L2 Auto Layout vs Manual tap-to-place & zone proof (199/199 unit, build ok)
-- [ ] T5-P6: L2 7-part BFP/NFPA deliverables hub & editable previews
+- [x] T5-P5: L2 Auto Layout vs Manual tap-to-place & zone proof (199/199 unit, build ok) (`869e814`)
+- [x] T5-P6: L2 7-part BFP/NFPA deliverables hub & editable previews (204/204 unit, build ok)
 - [ ] T5-P7: L2 Vector blueprint & 7-sheet PDF package exporter
 - [ ] T5-P8: L1 E2E gates (25..27 + legacy nav), Audi-Thor audit & v5.0.0 tag
 
 ## Active Files
-- `src/features/mobile/deliverables/*` — new in T5-P6
+- `src/export/blueprintPdfVector.ts` — new in T5-P7
+- `src/export/submittalSheetsPdf.ts` — new in T5-P7
+- `src/export/packagePdfAssembler.ts` — new in T5-P7
 
 ## Open Blockers
 - None
 
 ## Exact Next Step
-1. Commit T5-P5, then execute `T5-P6` via `phase_runner.py`.
+1. Commit T5-P6, then execute `T5-P7` via `phase_runner.py`.

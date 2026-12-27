@@ -64,7 +64,7 @@ describe("v5 Floor Plan Workspace: Floors, Rooms & Touch Grid (T5-P4-E)", () => 
 
     // Step 2 -> Step 3 via stepper button
     fireEvent.click(screen.getByTestId("floorplan-step-deliverables"));
-    expect(screen.getByTestId("step-deliverables-placeholder")).toBeInTheDocument();
+    expect(screen.getByTestId("deliverables-hub")).toBeInTheDocument();
     assertButtonsCompliant(container);
 
     // Step 3 -> Step 1 via stepper button
