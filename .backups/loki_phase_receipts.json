@@ -276,5 +276,40 @@
       "passed": true,
       "summary": "Implemented DeliverablesHub with Pass/Warn/Block verdict header, scrollable 7-tab deliverable bar (Blueprint, Notes, BOQ, Equipment, Takeoff, Program, Hydraulics), sticky export bar with semantic progress indicator and Phase 7 fallback toast, GM-57 Soft Draft Warning <dialog> modal (Fix Issues -> SPRINKLERS, Export as Draft Anyway -> isDraftOverride: true), and GM-51 compliant button labels. Wired DeliverablesHub into FloorPlanWorkspace Step 3 (DELIVERABLES), updated v5-floorplan-rooms.spec.ts placeholder assertion to deliverables-hub, and added v5-deliverables-hub.spec.ts covering all required flows. Note: DeliverablesHub.tsx is 317 lines after Biome formatting (all 7 tab components remain <= 276 lines). Verified: biome check (0 errors), tsc --noEmit (0 errors), vitest (2 files, 10/10 tests passed)."
     }
+  },
+  "T5-P7": {
+    "T5-P7-A": {
+      "filesWritten": [
+        "src/export/blueprintPdfVector.ts"
+      ],
+      "moduleId": "T5-P7-A",
+      "passed": true,
+      "summary": "Created pure client-side PDF 1.4 vector floor-plan generator src/export/blueprintPdfVector.ts (362 lines, Biome-formatted, zero DOM/React/Node imports). Exports PdfPageSpec, escapePdfTextLiteral (WinAnsi/ASCII transliteration including PHP/superscripts/inequalities/arrows/bullets and PDF literal escaping), and buildFloorBlueprintPages (1 landscape Letter 792x612 pt sheet per sorted floor or virtual 1F with border/grid, scaled rooms/pipes/sprinklers/riser callouts, spatial-violation highlights, legend, fit-to-sheet scale bar, and BFP/PME title block). Verified with npx biome check --write (exit 0) and npx tsc --noEmit (exit 0)."
+    },
+    "T5-P7-B": {
+      "filesWritten": [
+        "src/export/submittalSheetsPdf.ts"
+      ],
+      "moduleId": "T5-P7-B",
+      "passed": true,
+      "summary": "Created src/export/submittalSheetsPdf.ts (340 lines, pure client-side PDF 1.4 Type1 Helvetica/Helvetica-Bold page builders, zero DOM/React/Node imports) exporting PdfPageSpec and all 6 portrait Letter (612x792 pt) submittal sheet builders: buildGeneralNotesPages, buildDetailedBoqPages, buildEquipmentSchedulePages, buildMaterialTakeoffPages, buildProgramOfWorksPages (with vector horizontal Gantt bars using re/f), and buildHydraulicCalcSheetPages. Includes local WinAnsi sanitizer pdfStr (PHP, ^2, ^3, ->, ASCII escaping), word wrapping, pagination, title/header chrome, and PME/PRC signature block. Verified with npx tsc --noEmit (exit 0)."
+    },
+    "T5-P7-C": {
+      "filesWritten": [
+        "src/export/packagePdfAssembler.ts"
+      ],
+      "moduleId": "T5-P7-C",
+      "passed": true,
+      "summary": "Created src/export/packagePdfAssembler.ts (354 lines) implementing DeliverableSheetKey, ProgressCallback, assemblePdf14Bytes (PDF 1.4 Type1 Helvetica/Helvetica-Bold WinAnsi encoder with non-WinAnsi sanitization, per-page MediaBox, draft override red top banner + diagonal stroke watermark, Page X of Y footer, and byte-accurate xref/trailer/startxref/%%EOF), yielded 6-stage buildCombinedSubmittalPackagePdfBytes, buildSingleDeliverablePdfBytes, exportCombinedSubmittalPackagePdf, and exportSingleDeliverablePdf. Verified with npx tsc --noEmit (exit 0) and npx biome check (0 issues)."
+    },
+    "T5-P7-D": {
+      "filesWritten": [
+        "src/features/mobile/deliverables/DeliverablesHub.tsx",
+        "tests/unit/v5-pdf-package-export.spec.ts"
+      ],
+      "moduleId": "T5-P7-D",
+      "passed": true,
+      "summary": "Wired DeliverablesHub.tsx default export handlers to exportCombinedSubmittalPackagePdf and exportSingleDeliverablePdf with { message: \"PDF exported.\", tone: \"success\" } toast on completion, error toast on failure, and exporting/progress reset in finally while preserving progress bar, disabled states, Soft Draft Warning modal, and GM-51 button naming. Added tests/unit/v5-pdf-package-export.spec.ts covering combined PDF 1.4 structure (>= 8 pages), all 7 DeliverableSheetKey single-sheet exports, draft watermark toggle, non-ASCII sanitization (PHP, ^2, >=, ->), ascending onProgress callbacks to 100, landscape 792x612 floor blueprint pages with room labels/vector ops, and DeliverablesHub default export toast/error behavior. Verification: npx tsc --noEmit passed (0 errors), Biome check passed on both owned files, and tests/unit/v5-pdf-package-export.spec.ts passed (7/7). Note: tests/unit/v5-deliverables-hub.spec.ts (outside owned_files, not modified) had 4/5 passing; its obsolete Phase 6 test \"shows Phase 7 ready toast when no export handler prop is passed and status is OK\" (line 199) failed synchronously expecting the removed placeholder message \"Export ready in Phase 7 PDF engine\" and should be updated by the orchestrator."
+    }
   }
 }

@@ -16,6 +16,10 @@ import {
 } from "lucide-react";
 import { type ComponentType, useState } from "react";
 import { formatValueForDisplay } from "../../../engine/units";
+import {
+  exportCombinedSubmittalPackagePdf,
+  exportSingleDeliverablePdf,
+} from "../../../export/packagePdfAssembler";
 import type { DeliverableTabId } from "../../../store/slices/mobileAppSlice";
 import { useAFSSStore } from "../../../store/useAFSSStore";
 import { BlueprintPreviewTab } from "./BlueprintPreviewTab";
@@ -82,6 +86,7 @@ const TAB_CLS =
 const pl = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 export function DeliverablesHub({ onExportFullPackage, onExportSingleSheet }: DeliverablesHubProps) {
+  const projectInput = useAFSSStore((s) => s.projectInput);
   const lastResult = useAFSSStore((s) => s.lastResult);
   const unitSys = useAFSSStore((s) => s.displayUnitSystem);
   const activeTab = useAFSSStore((s) => s.activeDeliverableTab);
@@ -111,17 +116,14 @@ export function DeliverablesHub({ onExportFullPackage, onExportSingleSheet }: De
     : "—";
 
   const execute = async (scope: ExportScope, isDraftOverride: boolean) => {
+    const baseOpts = { input: projectInput, result: lastResult, unitSystem: unitSys };
     const fn =
       scope === "FULL"
-        ? onExportFullPackage
+        ? (onExportFullPackage ??
+          ((o: ExportHandlerOptions) => exportCombinedSubmittalPackagePdf({ ...baseOpts, ...o })))
         : onExportSingleSheet
           ? (o: ExportHandlerOptions) => onExportSingleSheet(activeTab, o)
-          : undefined;
-    if (!fn)
-      return showToast({
-        message: `Export ready in Phase 7 PDF engine${isDraftOverride ? " (DRAFT)" : ""}`,
-        tone: isDraftOverride ? "warn" : "info",
-      });
+          : (o: ExportHandlerOptions) => exportSingleDeliverablePdf(activeTab, { ...baseOpts, ...o });
     setExporting(true);
     setProg({ pct: 5, label: scope === "FULL" ? "Preparing 7-part package..." : "Preparing sheet..." });
     try {
@@ -130,8 +132,8 @@ export function DeliverablesHub({ onExportFullPackage, onExportSingleSheet }: De
         onProgress: (p, l) => setProg({ pct: Math.max(0, Math.min(100, p)), label: l }),
       });
       showToast({
-        message: `${scope === "FULL" ? "Package" : "Sheet"} exported${isDraftOverride ? " as DRAFT" : ""}`,
-        tone: isDraftOverride ? "warn" : "success",
+        message: "PDF exported.",
+        tone: "success",
       });
     } catch {
       showToast({ message: "Export failed. Please try again.", tone: "error" });

@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as packagePdfAssembler from "../../src/export/packagePdfAssembler";
 import { DeliverablesHub } from "../../src/features/mobile/deliverables/DeliverablesHub";
 import type { DeliverableTabId } from "../../src/store/slices/mobileAppSlice";
 import { useAFSSStore } from "../../src/store/useAFSSStore";
@@ -178,12 +179,13 @@ describe("DeliverablesHub (T5-P6-E)", () => {
     expect(screen.getByTestId("export-full-package-btn")).not.toBeDisabled();
   });
 
-  it("shows Phase 7 ready toast when no export handler prop is passed and status is OK", () => {
+  it("invokes the default Phase 7 PDF export handler and shows exported toast when status is OK", async () => {
     const baseResult = useAFSSStore.getState().lastResult;
     useAFSSStore.setState({
       lastResult: {
         ...baseResult,
         status: "OK",
+        flags: [],
         payload: baseResult.payload
           ? {
               ...baseResult.payload,
@@ -192,10 +194,19 @@ describe("DeliverablesHub (T5-P6-E)", () => {
           : baseResult.payload,
       },
     });
+    const singleSpy = vi
+      .spyOn(packagePdfAssembler, "exportSingleDeliverablePdf")
+      .mockResolvedValue(undefined);
 
     render(React.createElement(DeliverablesHub));
-    fireEvent.click(screen.getByTestId("export-single-sheet-btn"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("export-single-sheet-btn"));
+    });
     expect(screen.queryByTestId("soft-draft-warning-modal")).toBeNull();
-    expect(useAFSSStore.getState().toastBanner?.message).toBe("Export ready in Phase 7 PDF engine");
+    expect(singleSpy).toHaveBeenCalledTimes(1);
+    expect(useAFSSStore.getState().toastBanner).toMatchObject({
+      message: "PDF exported.",
+      tone: "success",
+    });
   });
 });
