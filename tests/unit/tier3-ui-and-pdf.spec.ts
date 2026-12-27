@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { App } from "../../src/App";
+import { SplitWorkspace } from "../../src/features/workspace/SplitWorkspace";
 import { solve } from "../../src/engine";
 import { buildPdfReportBytes } from "../../src/export/PdfReportDocument";
 import { NetworkDagTableEditor } from "../../src/features/inputs/tier2/NetworkDagTableEditor";
@@ -153,8 +153,15 @@ describe("Tier 3 UI Components, 2.5D Workspace & PDF Report Sections", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("enforces cold-load E2E-01 & E2E-02 invariants on App and switches cleanly to CANVAS_25D via TopBar and NetworkDagTableEditor", () => {
-    const { container } = render(React.createElement(App));
+  it("enforces cold-load E2E-01 & E2E-02 invariants on TopBar/SplitWorkspace and switches cleanly to CANVAS_25D via TopBar and NetworkDagTableEditor", () => {
+    const { container } = render(
+      React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(TopBar),
+        React.createElement(SplitWorkspace),
+      ),
+    );
 
     // Cold load: zero <table>/<td>, zero buttons matching /calculate|submit|run/i
     expect(container.querySelectorAll("table td")).toHaveLength(0);

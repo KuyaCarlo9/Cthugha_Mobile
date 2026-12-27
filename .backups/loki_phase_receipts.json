@@ -104,5 +104,50 @@
       "passed": true,
       "summary": "Surgically wired createMobileAppSlice, createMultiFloorRoomsSlice, and createSubmittalPackageSlice into src/store/useAFSSStore.ts, added applyMultiFloorAutoLayout (calls generateMultiFloorAutoLayout, pushes undo snapshot, clears hasManualSprinklerEdits, updates graph nodes/edges, triggers solve, and shows success toast) and recordManualSprinklerEdit, wired multiFloorRoomsSlice notifyUndo to toast banner with Undo callback restoring floors+boundaries, and updated persistence save path (writeSnapshotToStorageNow, saveToStorage, flushPendingStorageSave, buildDerivedUpdate, setDisplayUnitSystem, updateZoneCadMeta, updateHeadCadMeta) to set lastAutoSavedIso atomically on localStorage writes. Created tests/unit/v5-store-and-multifloor-layout.spec.ts covering all three slices, toast/undo restoration, lastAutoSavedIso, generateMultiFloorAutoLayout + solve() tree DAG and multiFloorEnvelope integration, and store wiring. Verified with npx tsc --noEmit and npx vitest run tests/unit/v5-store-and-multifloor-layout.spec.ts (9/9 passed)."
     }
+  },
+  "T5-P3": {
+    "T5-P3-A": {
+      "filesWritten": [
+        "src/styles/mobile-shell.css"
+      ],
+      "moduleId": "T5-P3-A",
+      "passed": true,
+      "summary": "Created src/styles/mobile-shell.css (350 lines) implementing the mobile-only <= 430px shell frame inside a #0f172a backdrop, sticky topbar, body, compact footer, >= 44px touch-safe button variants, cards, 2-card launcher cards (#0284c7 compute and #059669 floor plan accents), status pills, horizontal scrollable chip tabs, sticky bottom bar, centered mobile toast with Undo action, bottom-sheet modal classes, and max-width 430px responsive frame rule. Verified with `echo \"CSS authored\"` and line-count check."
+    },
+    "T5-P3-B": {
+      "filesWritten": [
+        "src/features/mobile/MobileTopBar.tsx",
+        "src/features/mobile/MobileViewportShell.tsx"
+      ],
+      "moduleId": "T5-P3-B",
+      "passed": true,
+      "summary": "Implemented MobileTopBar.tsx and MobileViewportShell.tsx per T5-P3-B specification with >= 44px tap targets, GM-51 compliant button labels, accessible toast and confirmation modal sheet, and verified via biome check and tsc --noEmit (exit code 0)."
+    },
+    "T5-P3-C": {
+      "filesWritten": [
+        "src/features/mobile/HomeLauncher.tsx"
+      ],
+      "moduleId": "T5-P3-C",
+      "passed": true,
+      "summary": "Created src/features/mobile/HomeLauncher.tsx (333 lines) with the 2-card mobile launcher (Quick Compute and Floor Plan), offline device-local badge, and local Saved Projects list with Open, Duplicate, and confirm-dialog-guarded Delete actions. Verified Biome check and npx tsc --noEmit pass with exit code 0."
+    },
+    "T5-P3-D": {
+      "filesWritten": [
+        "src/features/mobile/QuickComputeView.tsx"
+      ],
+      "moduleId": "T5-P3-D",
+      "passed": true,
+      "summary": "Created src/features/mobile/QuickComputeView.tsx with compact Quick Compute header, single-column layout reusing GuardrailBanner, ExecutiveVerdictCardsL1, PrimaryInputsL1, EngineeringDefaultsDrawerL2, SupplyDemandChartL2, RemoteAreaAndAssumptionsL2, and EngineeringProofTabsL3, plus 44px+ sticky Save Snapshot and Export Calc Sheet PDF actions. Verified with npx tsc --noEmit and npx biome check."
+    },
+    "T5-P3-E": {
+      "filesWritten": [
+        "src/App.tsx",
+        "tests/unit/v5-mobile-shell-and-quick-compute.spec.ts",
+        "tests/unit/workspace-shell.spec.ts"
+      ],
+      "moduleId": "T5-P3-E",
+      "passed": true,
+      "summary": "Updated src/App.tsx to wrap the app in MobileViewportShell and route appMode across HomeLauncher (HOME), QuickComputeView (QUICK_COMPUTE), and a clean FloorPlanPlaceholder card (data-testid=\"floor-plan-placeholder\", FLOOR_PLAN) while keeping named and default App exports. Updated legacy SplitWorkspace/TopBar tests in tests/unit/workspace-shell.spec.ts to render SplitWorkspace (and TopBar+SplitWorkspace for the BLOCK export check) directly without expecting the old desktop cold-load on App. Added tests/unit/v5-mobile-shell-and-quick-compute.spec.ts covering HOME cold-load inside mobile-viewport-frame, Quick Compute isolation (no Floor Plan/BOQ controls), Back to Home and FLOOR_PLAN placeholder navigation, Confirm dialog & Undo toast callbacks, GM-51 anti-cockpit button compliance, and GM-58 offline-only button checks. Verification passed: npx tsc --noEmit (exit 0) and Vitest (2 files, 8 tests passed)."
+    }
   }
 }

@@ -3,12 +3,11 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { App } from "../../src/App";
 import { SplitWorkspace } from "../../src/features/workspace/SplitWorkspace";
 import { TopBar } from "../../src/features/workspace/TopBar";
 import { useAFSSStore } from "../../src/store/useAFSSStore";
 
-describe("Workspace Shell Components (TopBar, SplitWorkspace, App)", () => {
+describe("Workspace Shell Components (TopBar, SplitWorkspace)", () => {
   beforeEach(() => {
     if (window.localStorage && typeof window.localStorage.clear === "function") {
       window.localStorage.clear();
@@ -81,7 +80,7 @@ describe("Workspace Shell Components (TopBar, SplitWorkspace, App)", () => {
       value: 1440,
     });
 
-    const { unmount } = render(React.createElement(App));
+    const { unmount } = render(React.createElement(SplitWorkspace));
     expect(screen.getByTestId("split-workspace-desktop")).toBeInTheDocument();
     expect(screen.getByTestId("workspace-left-pane")).toBeInTheDocument();
     expect(screen.getByTestId("workspace-right-pane")).toBeInTheDocument();
@@ -130,7 +129,14 @@ describe("Workspace Shell Components (TopBar, SplitWorkspace, App)", () => {
   });
 
   it("disables btn-export-pdf when lastResult.status is BLOCK (Live #3)", () => {
-    render(React.createElement(App));
+    render(
+      React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(TopBar),
+        React.createElement(SplitWorkspace),
+      ),
+    );
     expect(screen.getByTestId("btn-export-pdf")).not.toBeDisabled();
 
     fireEvent.change(screen.getByTestId("select-hazard-class"), {
