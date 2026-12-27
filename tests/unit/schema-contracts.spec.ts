@@ -494,12 +494,13 @@ describe("L1-GRILL-ME Schema Contracts, Catalogs & Migrations (GM-21, GM-25, GM-
   });
 
   describe("5. parseAndMigrateProjectInput, migrateProjectInputV1ToV2, migrateProjectInputV2ToV3 & migrateV1ToV2Preview", () => {
-    it("maintains round-trip determinism across v1->v2->v3->v4 migration, raw objects, and serialized JSON strings", () => {
-      expect(CURRENT_SCHEMA_VERSION).toBe(4);
+    it("maintains round-trip determinism across v1->v2->v3->v4->v5 migration, raw objects, and serialized JSON strings", () => {
+      expect(CURRENT_SCHEMA_VERSION).toBe(5);
       expect(typeof SCHEMA_VERSION_DISPATCH_TABLE[1]).toBe("function");
       expect(typeof SCHEMA_VERSION_DISPATCH_TABLE[2]).toBe("function");
       expect(typeof SCHEMA_VERSION_DISPATCH_TABLE[3]).toBe("function");
       expect(typeof SCHEMA_VERSION_DISPATCH_TABLE[4]).toBe("function");
+      expect(typeof SCHEMA_VERSION_DISPATCH_TABLE[5]).toBe("function");
 
       const raw = {
         ...buildMinimalValidV1Input(),
@@ -515,7 +516,7 @@ describe("L1-GRILL-ME Schema Contracts, Catalogs & Migrations (GM-21, GM-25, GM-
       };
 
       const pass1 = parseAndMigrateProjectInput(raw);
-      expect(pass1.schemaVersion).toBe(4);
+      expect(pass1.schemaVersion).toBe(5);
       expect(pass1.sprinklerCurveMode).toBe("STANDARD_SPRAY");
       expect(pass1.autoSizeUnlockedEdges).toBe(false);
       expect(pass1.riserValveIds).toEqual([]);
@@ -578,7 +579,8 @@ describe("L1-GRILL-ME Schema Contracts, Catalogs & Migrations (GM-21, GM-25, GM-
       expect(t3Input.maxAmbientCeilingTempF).toBe(175);
       expect(t3Input.ceilingConstruction).toBe("EXPOSED_UNOBSTRUCTED");
       expect(parseAndMigrateProjectInput(t3Input, { preserveV3: true })).toEqual(t3Input);
-      expect(parseAndMigrateProjectInput(t3Input).schemaVersion).toBe(4);
+      expect(parseAndMigrateProjectInput(t3Input, { preserveV4: true }).schemaVersion).toBe(4);
+      expect(parseAndMigrateProjectInput(t3Input).schemaVersion).toBe(5);
     });
 
     it("rejects unsupported schemaVersion or malformed JSON payloads deterministically", () => {

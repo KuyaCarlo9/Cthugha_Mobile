@@ -1,0 +1,38 @@
+{
+  "edition": "NFPA13_2022_NFPA20_2022_NFPA22_2023_RA9514_2019",
+  "source": "bfp-ra9514-nfpa-template",
+  "page1Title": "GENERAL NOTES — AUTOMATIC FIRE SPRINKLER SYSTEM (SHEET 1 OF 2)",
+  "page2Title": "GENERAL NOTES — FIRE PUMP, WATER SUPPLY, STANDPIPE & COMMISSIONING (SHEET 2 OF 2)",
+  "page1Notes": [
+    "All automatic fire sprinkler system (AFSS) design, fabrication, installation, and testing shall strictly comply with RA 9514 (Fire Code of the Philippines) RIRR 2019, NFPA 13 (2022 Edition), and Bureau of Fire Protection (BFP) regulations.",
+    "All equipment, sprinklers, valves, switches, grooved couplings, and fire protection devices shall be UL-listed and/or FM-approved for fire protection service.",
+    "Aboveground sprinkler piping shall be Black Steel Schedule 40 conforming to ASTM A53 Grade B or ASTM A795, unless otherwise specified. Pipe sizes 2 in (DN50) and smaller shall be threaded; sizes 2-1/2 in (DN65) and larger shall be welded or roll-grooved with listed couplings.",
+    "Exposed steel piping shall be wire-brushed, primed with corrosion-inhibiting primer, and finished with two coats of signal red enamel paint (or owner-approved identification color per BFP standards).",
+    "Pipe hangers, clevis rods, U-hangers, trapeze assemblies, and longitudinal/lateral seismic sway bracing shall be installed in strict accordance with NFPA 13 Chapter 17 and Chapter 18.",
+    "All new aboveground sprinkler piping shall be hydrostatically tested at a minimum pressure of 200 psi (13.8 bar) for two (2) continuous hours with zero pressure drop and no visible leakage, or 50 psi above maximum working pressure when system pressure exceeds 150 psi.",
+    "Underground supply mains and overhead feed/cross mains shall be thoroughly flushed prior to connecting risers and sprinkler branch lines, with discharge directed away from building finishes and electrical equipment.",
+    "Floor control valve assemblies shall include a supervised OS&Y or butterfly gate valve with tamper switch, UL/FM vane-type waterflow switch, pressure gauge, and a 1 in (DN25) inspector's test and drain valve connected to a permanent drain riser.",
+    "A minimum vertical clearance of 18 in (457 mm) shall be maintained at all times below sprinkler deflectors to the top of storage, shelving, or partitions.",
+    "Sprinkler head positioning relative to structural beams, HVAC ducts, light fixtures, soffits, and ceilings shall satisfy NFPA 13 obstruction rules to preserve unobstructed discharge patterns.",
+    "Combustible concealed spaces above suspended ceilings, below floors, or within wall cavities shall be provided with sprinkler protection unless specifically exempted by NFPA 13.",
+    "Where CPVC piping (ASTM F442 / UL 1821, SDR 13.5) is permitted, it shall be restricted to wet-pipe systems in Light Hazard occupancies (or listed Ordinary Hazard applications), maximum 3 in (DN80) nominal size, and shielded from incompatible chemicals, direct sunlight, and ambient temperatures exceeding listing limits.",
+    "Sprinkler temperature ratings shall be selected per maximum expected ambient ceiling temperature (Ordinary 155 F / 68 C standard; Intermediate 200 F / 93 C near heat sources or glass skylights). A spare sprinkler cabinet containing listed spare heads of each type/temperature and the manufacturer's wrench shall be mounted at the main riser.",
+    "Flexible couplings or seismic loops shall be installed across all building structural expansion joints, seismic separations, and at riser base transitions to accommodate differential movement."
+  ],
+  "page2Notes": [
+    "Fire pump installation shall comply with NFPA 20 (2022 Edition). Main fire pumps shall be UL-listed/FM-approved horizontal split-case, vertical inline, or vertical turbine units sized so churn pressure does not exceed 140% of rated pressure and 150% rated flow delivers at least 65% of rated head.",
+    "A UL-listed/FM-approved jockey (pressure maintenance) pump shall be provided with dedicated sensing lines, bronze/stainless internals, and pressure switches staged to maintain system pressure above main fire pump cut-in pressure.",
+    "Fire pump and jockey pump controllers shall be UL-listed/FM-approved, NEMA-rated for the pump room environment, and wired to normal and emergency/standby power via an automatic transfer switch where required by RA 9514 and NFPA 20.",
+    "Pump suction piping shall minimize bends, include an eccentric reducer installed flat-side-on-top directly upstream of the pump flange, a supervised OS&Y gate valve, and maintain suction velocity at or below 15 ft/s at 150% of rated pump flow.",
+    "A listed pressure relief valve (where churn exceeds system working rating), automatic air release valve, casing relief valve, and a dedicated test header or calibrated flow meter loop shall be installed per NFPA 20.",
+    "Dedicated fire water cistern / reserve tank shall comply with NFPA 22 (2023 Edition), providing full effective storage volume for the governing hazard duration plus required freeboard (minimum 10% typical) and unusable bottom dead zone.",
+    "The fire water cistern shall be equipped with a listed anti-vortex suction plate, overflow pipe, sump drain, lockable watertight access hatch, visual/electronic water level indicator, and automatic domestic refill float valve.",
+    "At least one Fire Department Connection (FDC) siamese assembly with two 2-1/2 in (65 mm) female NST swivel inlets, protective caps, swing check valve, and automatic ball drip drain shall be installed on the street-facing exterior wall between 18 in and 48 in above finished grade.",
+    "Combined or separate standpipe systems shall comply with NFPA 14 (2019 Edition), with Class I / Class III hose valves at each required stair landing and roof manifold. Listed pressure-reducing valves (PRVs) shall be provided wherever residual pressure exceeds 100 psi (or static pressure exceeds 175 psi).",
+    "All vertical fire risers, standpipes, and pump room discharge headers shall be rigidly supported, seismically braced, and fitted with approved pipe sleeves and UL-listed firestop sealant at all fire-rated floor and wall penetrations.",
+    "Final acceptance testing shall be witnessed by the owner's representative, PRC-licensed PME, and local BFP Fire Marshal, covering hydrostatic testing, flushing, main drain test, alarm trip test, and fire pump performance curve testing at churn (0%), 100%, and 150% rated flow.",
+    "All tamper switches, waterflow switches, pump running, power failure, phase reversal, and low cistern water level signals shall be monitored by the building Fire Detection and Alarm System (FDAS) and annunciated at the fire command center.",
+    "Upon completion, the contractor shall submit complete as-built drawings, UL/FM product cut sheets, test certificates, and O&M manuals signed and sealed by a PRC-registered Professional Mechanical Engineer (PME).",
+    "A permanently engraved, corrosion-resistant hydraulic calculation data placard conforming to NFPA 13 shall be securely affixed at each riser control valve assembly and inside the fire pump room."
+  ]
+}

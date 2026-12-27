@@ -1,6 +1,45 @@
 import { z } from "zod";
+import {
+  type EquipmentScheduleRow,
+  EquipmentScheduleRowSchema,
+  type FloorLevelSpec,
+  FloorLevelSpecSchema,
+  type MultiFloorEnvelopeResult,
+  MultiFloorEnvelopeResultSchema,
+  type PricedBoqResult,
+  PricedBoqResultSchema,
+  type ProgramOfWorksResult,
+  ProgramOfWorksResultSchema,
+  type RoomSprinklerType,
+  RoomSprinklerTypeSchema,
+  type SubmittalPackageConfig,
+  SubmittalPackageConfigSchema,
+} from "./v5Submittal.schema";
 
-export const SchemaVersionSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]);
+export {
+  type EquipmentScheduleRow,
+  EquipmentScheduleRowSchema,
+  type FloorLevelSpec,
+  FloorLevelSpecSchema,
+  type MultiFloorEnvelopeResult,
+  MultiFloorEnvelopeResultSchema,
+  type PricedBoqResult,
+  PricedBoqResultSchema,
+  type ProgramOfWorksResult,
+  ProgramOfWorksResultSchema,
+  type RoomSprinklerType,
+  RoomSprinklerTypeSchema,
+  type SubmittalPackageConfig,
+  SubmittalPackageConfigSchema,
+};
+
+export const SchemaVersionSchema = z.union([
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+  z.literal(4),
+  z.literal(5),
+]);
 export type SchemaVersion = z.infer<typeof SchemaVersionSchema>;
 
 export const CeilingConstructionSchema = z.enum([
@@ -165,6 +204,13 @@ export const RoomPolygonSchema = z.object({
   label: z.string().default("Protected Zone"),
   verticesFt: z.array(z.object({ xFt: z.number().finite(), yFt: z.number().finite() })).min(3),
   ceilingHeightFt: z.number().positive(),
+  floorId: z.string().min(1).optional(),
+  hazardClass: HazardClassSchema.optional(),
+  sprinklerType: RoomSprinklerTypeSchema.optional(),
+  kFactor: KFactorSchema.optional(),
+  temperatureRatingF: z.number().min(100).max(650).optional(),
+  ceilingConstruction: CeilingConstructionSchema.optional(),
+  occupancyLabel: z.string().max(120).optional(),
 });
 export type RoomPolygon = z.infer<typeof RoomPolygonSchema>;
 
@@ -360,6 +406,9 @@ export const ProjectInputSchema = z.object({
   highRisePrvConfig: HighRisePrvConfigSchema.optional(),
   permitSubmittal: PermitSubmittalConfigSchema.optional(),
   costOptimizeGrid: z.boolean().optional(),
+  // Tier 5 Multi-Floor & Submittal Package Hooks
+  floors: z.array(FloorLevelSpecSchema).optional(),
+  submittalPackage: SubmittalPackageConfigSchema.optional(),
 });
 
 export type ProjectInput = z.infer<typeof ProjectInputSchema>;
@@ -836,6 +885,11 @@ export const AFSSResultSchema = z.object({
           ),
         })
         .optional(),
+      // Tier 5 Multi-Floor & Submittal Payload Extensions
+      multiFloorEnvelope: MultiFloorEnvelopeResultSchema.optional(),
+      equipmentSchedule: z.array(EquipmentScheduleRowSchema).optional(),
+      pricedBoq: PricedBoqResultSchema.optional(),
+      programOfWorks: ProgramOfWorksResultSchema.optional(),
     })
     .nullable(),
 });

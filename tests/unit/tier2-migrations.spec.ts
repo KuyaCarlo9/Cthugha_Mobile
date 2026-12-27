@@ -183,13 +183,14 @@ describe("Tier 2 Catalog Contracts & Deterministic v1 -> v2 Schema Migrations (G
     });
   });
 
-  describe("4. Deterministic migrateProjectInputV1ToV2, V2ToV3, V3ToV4 & parseAndMigrateProjectInput contracts (GM-29, GM-42, GM-48)", () => {
+  describe("4. Deterministic migrateProjectInputV1ToV2, V2ToV3, V3ToV4, V4ToV5 & parseAndMigrateProjectInput contracts (GM-29, GM-42, GM-48)", () => {
     it("upgrades v1 to v2 purely and idempotently with explicit Tier 2 defaults and zero input mutation", () => {
-      expect(CURRENT_SCHEMA_VERSION).toBe(4);
+      expect(CURRENT_SCHEMA_VERSION).toBe(5);
       expect(typeof SCHEMA_VERSION_DISPATCH_TABLE[1]).toBe("function");
       expect(typeof SCHEMA_VERSION_DISPATCH_TABLE[2]).toBe("function");
       expect(typeof SCHEMA_VERSION_DISPATCH_TABLE[3]).toBe("function");
       expect(typeof SCHEMA_VERSION_DISPATCH_TABLE[4]).toBe("function");
+      expect(typeof SCHEMA_VERSION_DISPATCH_TABLE[5]).toBe("function");
 
       const originalV1 = buildV1Project({
         kFactor: 8.0,
@@ -247,12 +248,12 @@ describe("Tier 2 Catalog Contracts & Deterministic v1 -> v2 Schema Migrations (G
       });
 
       const migrated = parseAndMigrateProjectInput(JSON.stringify(customV1));
-      expect(migrated.schemaVersion).toBe(4);
+      expect(migrated.schemaVersion).toBe(5);
       expect(migrated.sprinklerCurveMode).toBe("EXTENDED_COVERAGE");
       expect(migrated.autoSizeUnlockedEdges).toBe(true);
       expect(migrated.riserValveIds).toEqual(["RPZ_BACKFLOW", "WET_ALARM_CHECK"]);
 
-      // Preserving v1, v2, or v3 when explicitly requested
+      // Preserving v1, v2, v3, or v4 when explicitly requested
       const preserved = parseAndMigrateProjectInput(customV1, { preserveV1: true });
       expect(preserved.schemaVersion).toBe(1);
       expect(preserved).toEqual(customV1);
@@ -261,16 +262,18 @@ describe("Tier 2 Catalog Contracts & Deterministic v1 -> v2 Schema Migrations (G
       expect(preservedV2.schemaVersion).toBe(2);
       const preservedV3 = parseAndMigrateProjectInput(customV1, { preserveV3: true });
       expect(preservedV3.schemaVersion).toBe(3);
+      const preservedV4 = parseAndMigrateProjectInput(customV1, { preserveV4: true });
+      expect(preservedV4.schemaVersion).toBe(4);
       expect(migrateProjectInputV2ToV3(preservedV2)).toEqual(preservedV3);
 
-      // Omitting schemaVersion defaults to CURRENT_SCHEMA_VERSION (4)
+      // Omitting schemaVersion defaults to CURRENT_SCHEMA_VERSION (5)
       const { schemaVersion: _omitted, ...versionless } = customV1;
-      const defaultedV4 = parseAndMigrateProjectInput(versionless);
-      expect(defaultedV4.schemaVersion).toBe(4);
+      const defaultedV5 = parseAndMigrateProjectInput(versionless);
+      expect(defaultedV5.schemaVersion).toBe(5);
 
       // Unsupported versions rejected cleanly
-      expect(() => parseAndMigrateProjectInput({ ...customV1, schemaVersion: 5 })).toThrow(
-        /Unsupported schemaVersion 5/,
+      expect(() => parseAndMigrateProjectInput({ ...customV1, schemaVersion: 6 })).toThrow(
+        /Unsupported schemaVersion 6/,
       );
       expect(() => parseAndMigrateProjectInput({ ...customV1, schemaVersion: 1.5 })).toThrow(
         /Invalid schemaVersion/,
@@ -374,12 +377,14 @@ describe("Tier 2 Catalog Contracts & Deterministic v1 -> v2 Schema Migrations (G
         const v2FromDirect = migrateProjectInputV1ToV2(v1);
         const v2FromJson = parseAndMigrateProjectInput(JSON.stringify(v1), { preserveV2: true });
         const v3FromJson = parseAndMigrateProjectInput(JSON.stringify(v1), { preserveV3: true });
-        const v4FromJson = parseAndMigrateProjectInput(JSON.stringify(v1));
+        const v4FromJson = parseAndMigrateProjectInput(JSON.stringify(v1), { preserveV4: true });
+        const v5FromJson = parseAndMigrateProjectInput(JSON.stringify(v1));
 
         expect(v2FromJson).toEqual(v2FromDirect);
         expect(v2FromDirect.schemaVersion).toBe(2);
         expect(v3FromJson.schemaVersion).toBe(3);
         expect(v4FromJson.schemaVersion).toBe(4);
+        expect(v5FromJson.schemaVersion).toBe(5);
 
         const resV1 = AFSSResultSchema.parse(solve(v1));
         const resV2 = AFSSResultSchema.parse(solve(v2FromDirect));

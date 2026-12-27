@@ -1,0 +1,39 @@
+{
+  "T5-P0": {
+    "T5-P0-A": {
+      "filesWritten": [
+        "MASTER_PLAN.md",
+        "scripts/check-governance.ts"
+      ],
+      "moduleId": "T5-P0-A",
+      "passed": true,
+      "summary": "Appended GM-52 through GM-58 rows to MASTER_PLAN.md \u00a70.1 Decision Ledger table (escaping markdown table pipes in GM-58 to match GM-48 style) and updated scripts/check-governance.ts loop bound from 50 to 58 and log text to GM-01..GM-58 without altering REQUIRED_L0_FILES. Verified with npx tsx scripts/check-governance.ts (58/58 Decision Ledger rows matched, exit code 0)."
+    },
+    "T5-P0-B": {
+      "filesWritten": [
+        "src/schema/v5Submittal.schema.ts",
+        "src/data/catalogs/generalNotesTemplates.json",
+        "src/data/catalogs/phUnitPricing.json"
+      ],
+      "moduleId": "T5-P0-B",
+      "passed": true,
+      "summary": "Created v5 submittal Zod schemas and inferred TypeScript types in src/schema/v5Submittal.schema.ts (152 lines, importing only zod), RA 9514 / NFPA general notes templates in src/data/catalogs/generalNotesTemplates.json (14 notes per sheet), and Philippine heuristic unit pricing catalog in src/data/catalogs/phUnitPricing.json covering all nominal pipe sizes, all 9 PipeMaterialId multipliers, all 8 fitting types, all 10 ValveAssemblyId entries, and standard NFPA 20 pump sizes (100\u20135000 gpm). Verified valid JSON, Biome formatting/lint (0 errors across all 3 files), and npx tsc --noEmit (exit 0)."
+    },
+    "T5-P0-C": {
+      "filesWritten": [
+        "src/schema/afss.schema.ts",
+        "src/schema/migrations/v4-to-v5.ts",
+        "src/schema/migrations/index.ts",
+        "tests/unit/v5-schema-migration.spec.ts",
+        "tests/unit/schema-contracts.spec.ts",
+        "tests/unit/tier2-migrations.spec.ts",
+        "tests/unit/tier2-features.spec.ts",
+        "tests/unit/tier3-canvas.spec.ts",
+        "tests/unit/tier4-features.spec.ts"
+      ],
+      "moduleId": "T5-P0-C",
+      "passed": true,
+      "summary": "Completed T5-P0-C: bumped SchemaVersionSchema to include 5 and re-exported v5 submittal schemas/types in afss.schema.ts; extended RoomPolygonSchema, ProjectInputSchema, and AFSSResultSchema.payload with optional v5 fields; added pure deterministic migrateProjectInputV4ToV5 in v4-to-v5.ts; bumped CURRENT_SCHEMA_VERSION to 5 with preserveV4 support and v1->v2->v3->v4->v5 dispatch chain in migrations/index.ts; authored v5-schema-migration.spec.ts; updated stale v4 assertions in schema-contracts.spec.ts, tier2-migrations.spec.ts, tier2-features.spec.ts, tier3-canvas.spec.ts, and tier4-features.spec.ts. Verified with npx tsc --noEmit (0 errors), vitest run (6/6 files, 55/55 tests passed), and biome check (9/9 files clean)."
+    }
+  }
+}

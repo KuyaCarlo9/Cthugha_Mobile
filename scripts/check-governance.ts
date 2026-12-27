@@ -184,7 +184,7 @@ function verifyMasterPlanLedgerAndErrata(errors: string[]): {
 
   const content = fs.readFileSync(MASTER_PLAN_PATH, "utf8");
 
-  for (let i = 1; i <= 50; i++) {
+  for (let i = 1; i <= 58; i++) {
     const id = `GM-${String(i).padStart(2, "0")}`;
     const rowRegex = new RegExp(`\\|\\s*\\*\\*${id}\\*\\*\\s*\\|`);
     if (rowRegex.test(content)) {
@@ -394,7 +394,7 @@ function main(): void {
   console.log("======================================================================");
   console.log(`Workspace Root      : ${ROOT_DIR}`);
   console.log(`MASTER_PLAN.md      : ${fs.existsSync(MASTER_PLAN_PATH) ? "PRESENT" : "MISSING"}`);
-  console.log(`Decision Ledger     : ${gmFound.length}/50 (GM-01..GM-50)`);
+  console.log(`Decision Ledger     : ${gmFound.length}/58 (GM-01..GM-58)`);
   console.log(`Transcript Errata   : ${errFound.length}/6  (ERR-01..ERR-06)`);
   console.log(`Required L0 Files   : ${verifiedL0Files.length}/${REQUIRED_L0_FILES.length} verified`);
   console.log(

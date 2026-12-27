@@ -9,9 +9,9 @@ describe("Tier 4 Store Actions & Local-First Project Library (GM-43..GM-48)", ()
   });
 
   describe("1. Cold-load invariants & Tier 4 store actions", () => {
-    it("starts on schemaVersion 4 with collapsed Tier 4 drawer, overrideCount === 0, and preliminary banner", () => {
+    it("starts on schemaVersion 5 with collapsed Tier 4 drawer, overrideCount === 0, and preliminary banner", () => {
       const s = useAFSSStore.getState();
-      expect(s.projectInput.schemaVersion).toBe(4);
+      expect(s.projectInput.schemaVersion).toBe(5);
       expect(s.isTier4DrawerOpen).toBe(false);
       expect(s.overrideCount).toBe(0);
       expect(s.lastResult.positioningBanner).toBe(
@@ -96,7 +96,7 @@ describe("Tier 4 Store Actions & Local-First Project Library (GM-43..GM-48)", ()
     });
   });
 
-  describe("2. Local-First ProjectLibraryStorage CRUD & v1->v4 migration", () => {
+  describe("2. Local-First ProjectLibraryStorage CRUD & v1->v5 migration", () => {
     it("saves, lists, renames, duplicates, exports, and deletes projects deterministically", async () => {
       const lib = new ProjectLibraryStorage(new LocalOnlyCloudSyncAdapter());
       expect(lib.syncAdapter.kind).toBe("local-only");
@@ -112,7 +112,7 @@ describe("Tier 4 Store Actions & Local-First Project Library (GM-43..GM-48)", ()
       });
 
       const saved = await lib.saveProject(v1Legacy);
-      expect(saved.schemaVersion).toBe(4);
+      expect(saved.schemaVersion).toBe(5);
       expect(saved.title).toBe("Legacy Depot Study");
 
       const renamed = await lib.renameProject(saved.id, "Renamed Depot Tower");
@@ -123,7 +123,7 @@ describe("Tier 4 Store Actions & Local-First Project Library (GM-43..GM-48)", ()
       expect(copy?.id).not.toBe(saved.id);
 
       const exported = await lib.exportProjectJson(saved.id);
-      expect(exported).toContain('"schemaVersion": 4');
+      expect(exported).toContain('"schemaVersion": 5');
 
       const all = await lib.listProjects();
       expect(all.some((r) => r.id === saved.id)).toBe(true);
