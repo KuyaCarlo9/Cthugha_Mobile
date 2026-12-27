@@ -174,8 +174,8 @@ export function DetailedBoqTab() {
             onClick={() => setSubmittalCurrency("PHP")}
             className={
               activeCurrency === "PHP"
-                ? "min-h-[40px] rounded-md bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-xs"
-                : "min-h-[40px] rounded-md px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
+                ? "min-h-[40px] rounded-md border border-sky-700 bg-sky-700 px-3 py-1.5 text-xs font-bold text-white shadow-xs"
+                : "min-h-[40px] rounded-md border-0 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
             }
           >
             PHP (₱)
@@ -187,8 +187,8 @@ export function DetailedBoqTab() {
             onClick={() => setSubmittalCurrency("USD")}
             className={
               activeCurrency === "USD"
-                ? "min-h-[40px] rounded-md bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-xs"
-                : "min-h-[40px] rounded-md px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
+                ? "min-h-[40px] rounded-md border border-sky-700 bg-sky-700 px-3 py-1.5 text-xs font-bold text-white shadow-xs"
+                : "min-h-[40px] rounded-md border-0 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
             }
           >
             USD ($)

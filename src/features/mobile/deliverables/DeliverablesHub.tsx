@@ -262,7 +262,7 @@ export function DeliverablesHub({ onExportFullPackage, onExportSingleSheet }: De
       </div>
 
       {pending && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-3 sm:items-center">
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/55 p-4">
           <dialog
             open
             data-testid="soft-draft-warning-modal"

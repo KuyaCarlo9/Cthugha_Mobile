@@ -188,7 +188,7 @@ export function MobileFloorGridCanvas({ floorId, selectedRoomId, onSelectRoom }:
     <div style={{ display: "flex", flexDirection: "column", gap: 6, width: "100%" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
         <span style={{ fontSize: 12, fontWeight: 600, color: "#475569" }}>
-          Snap: {unitSystem === "SI" ? "0.5 m" : "1 ft"}
+          Snap: {unitSystem === "SI" ? "0.5 m" : "1 ft"} · R = Riser
         </span>
         <div style={{ display: "flex", gap: 6 }}>
           {zoomBtns.map(([id, aria, label, fn, fontSize]) => (

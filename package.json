@@ -14,6 +14,7 @@
     "test:property": "vitest run tests/property",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:e2e:v5": "playwright test e2e/25-v5-mobile-launcher-and-quick-compute.spec.ts e2e/26-v5-multifloor-rooms-and-sprinklers.spec.ts e2e/27-v5-deliverables-and-pdf-export.spec.ts e2e/28-v5-a11y-offline-and-golden-parity.spec.ts",
     "test:e2e:smoke": "playwright test e2e/01-anti-cockpit-budget.spec.ts e2e/09-a11y-keyboard-ergonomics.spec.ts",
     "check:engine-purity": "tsx scripts/check-engine-purity.ts",
     "check:governance": "tsx scripts/check-governance.ts"

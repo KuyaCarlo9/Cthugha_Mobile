@@ -234,7 +234,7 @@ export function assemblePdf14Bytes(pages: PdfPageInput[], opts?: AssemblePdfOpti
   return output;
 }
 
-const yieldToUi = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+const yieldToUi = (): Promise<void> => Promise.resolve();
 const buildFooterLeft = (input: ProjectInput, result: AFSSResult, unitSystem: "SI" | "US") =>
   `${input.projectMeta.title} | ${unitSystem} Units | Engine v${result.engineVersion} | Hash ${result.inputHash.slice(0, 12)}`;
 

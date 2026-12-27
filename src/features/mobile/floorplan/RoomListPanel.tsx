@@ -310,11 +310,12 @@ export function RoomListPanel({
         type="button"
         data-testid="add-room-btn"
         onClick={onAddRoom}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold text-white shadow-sm"
+        className="inline-flex w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold shadow-xs"
         style={{
           minHeight: "46px",
-          backgroundColor: "#0369a1",
-          border: "1px solid #0369a1",
+          backgroundColor: "#f0f9ff",
+          color: "#0369a1",
+          border: "1.5px solid #0369a1",
           cursor: "pointer",
         }}
       >

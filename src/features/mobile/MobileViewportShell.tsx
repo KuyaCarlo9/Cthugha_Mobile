@@ -3,6 +3,7 @@ import { type ReactNode, useEffect } from "react";
 import type { ToastTone } from "../../store/slices/mobileAppSlice";
 import { useAFSSStore } from "../../store/useAFSSStore";
 import "../../styles/mobile-shell.css";
+import "../../styles/mobile-utilities.css";
 import { MobileTopBar } from "./MobileTopBar";
 
 export interface MobileViewportShellProps {

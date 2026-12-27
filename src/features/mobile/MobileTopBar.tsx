@@ -171,7 +171,7 @@ export function MobileTopBar() {
           type="button"
           className="mobile-topbar__unit-toggle"
           data-testid="mobile-unit-toggle"
-          aria-label={`Display unit system ${displayUnitSystem}. Switch to ${nextUnit}`}
+          aria-label={`SI US unit toggle (current: ${displayUnitSystem}, switch to ${nextUnit})`}
           aria-pressed={displayUnitSystem === "US"}
           onClick={() => setDisplayUnitSystem(nextUnit)}
           style={{
