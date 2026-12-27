@@ -1,5 +1,6 @@
 import { generateNfpa13AutoLayout } from "../features/canvas/autoLayoutGenerator";
 import { upsizeHighVelocityGraphEdges } from "../features/canvas/autoUpsizePipes";
+import { generateMultiFloorAutoLayout } from "../features/canvas/multiFloorAutoLayout";
 import {
   computePolygonBounds,
   rotatePolygonVertices,
@@ -47,6 +48,9 @@ import {
 } from "../schema/afss.schema";
 import { CURRENT_SCHEMA_VERSION, parseAndMigrateProjectInput } from "../schema/migrations/index";
 import { defaultProjectLibrary, type SavedProjectRecord } from "../storage/projectLibrary";
+import { createMobileAppSlice, type MobileAppSlice } from "./slices/mobileAppSlice";
+import { createMultiFloorRoomsSlice, type MultiFloorRoomsSlice } from "./slices/multiFloorRoomsSlice";
+import { createSubmittalPackageSlice, type SubmittalPackageSlice } from "./slices/submittalPackageSlice";
 import type { SolverWorkerRequest, SolverWorkerResponse } from "./solverWorker";
 
 export const AFSS_STORAGE_KEY = "cthugha_afss_project_v1" as const;
@@ -134,7 +138,7 @@ export interface MunicipalDraft {
 
 export type PipeGroupKey = "branchNominalIn" | "crossMainNominalIn" | "feedMainNominalIn" | "riserNominalIn";
 
-export interface AFSSStoreState {
+export interface AFSSStoreState extends MobileAppSlice, MultiFloorRoomsSlice, SubmittalPackageSlice {
   projectInput: ProjectInput;
   displayUnitSystem: DisplayUnitSystem;
   supplyMode: "PUMP_AND_TANK" | "MUNICIPAL";
@@ -354,6 +358,10 @@ export interface AFSSStoreState {
   applyRirrOccupancy: (code: string, recommendedHazardClass: HazardClass) => void;
   importProjectInput: (raw: unknown) => { ok: true } | { ok: false; error: string };
   resetToDefaults: () => void;
+
+  // Tier 5 Multi-Floor Auto-Layout & Manual Edit Tracking
+  applyMultiFloorAutoLayout: (targetFloorId?: string) => void;
+  recordManualSprinklerEdit: () => void;
 }
 
 const DEFAULT_ELEVATION_FT = 12.0 / 0.3048;
@@ -758,15 +766,19 @@ function getOrCreateSolverWorker(
   }
 }
 
-function writeSnapshotToStorageNow(snapshot: PersistedSnapshot): void {
+let onStoragePersisted: ((iso: string) => void) | null = null;
+
+function writeSnapshotToStorageNow(snapshot: PersistedSnapshot): boolean {
   const storage = getBrowserStorage();
   if (!storage) {
-    return;
+    return false;
   }
   try {
     storage.setItem(AFSS_STORAGE_KEY, JSON.stringify(snapshot));
+    return true;
   } catch {
     // Ignore storage quota / security errors in restricted contexts
+    return false;
   }
 }
 
@@ -778,19 +790,20 @@ export function flushPendingStorageSave(): void {
   if (pendingStorageSnapshot !== null) {
     const snapshot = pendingStorageSnapshot;
     pendingStorageSnapshot = null;
-    writeSnapshotToStorageNow(snapshot);
+    if (writeSnapshotToStorageNow(snapshot)) {
+      onStoragePersisted?.(new Date().toISOString());
+    }
   }
 }
 
-function saveToStorage(snapshot: PersistedSnapshot, options?: { immediate?: boolean }): void {
+function saveToStorage(snapshot: PersistedSnapshot, options?: { immediate?: boolean }): boolean {
   if (options?.immediate || isTestMode()) {
     if (storageSaveTimer !== null) {
       clearTimeout(storageSaveTimer);
       storageSaveTimer = null;
     }
     pendingStorageSnapshot = null;
-    writeSnapshotToStorageNow(snapshot);
-    return;
+    return writeSnapshotToStorageNow(snapshot);
   }
 
   pendingStorageSnapshot = snapshot;
@@ -802,9 +815,12 @@ function saveToStorage(snapshot: PersistedSnapshot, options?: { immediate?: bool
     if (pendingStorageSnapshot !== null) {
       const toWrite = pendingStorageSnapshot;
       pendingStorageSnapshot = null;
-      writeSnapshotToStorageNow(toWrite);
+      if (writeSnapshotToStorageNow(toWrite)) {
+        onStoragePersisted?.(new Date().toISOString());
+      }
     }
   }, STORAGE_DEBOUNCE_MS);
+  return false;
 }
 
 function loadInitialState(): {
@@ -965,6 +981,7 @@ function buildDerivedUpdate(
     | "isSolvingBackground"
     | "lastIdealizedExtent"
     | "overrideCount"
+    | "lastAutoSavedIso"
   >;
   workerDispatch: WorkerSolveDispatch | null;
 } {
@@ -1007,7 +1024,7 @@ function buildDerivedUpdate(
       ? extractIdealizedExtent(effectiveInput)
       : prevState.lastIdealizedExtent;
 
-  saveToStorage(
+  const savedNow = saveToStorage(
     {
       projectInput: effectiveInput,
       displayUnitSystem: prevState.displayUnitSystem,
@@ -1033,6 +1050,7 @@ function buildDerivedUpdate(
       isSolvingBackground,
       lastIdealizedExtent,
       overrideCount,
+      lastAutoSavedIso: savedNow ? new Date().toISOString() : prevState.lastAutoSavedIso,
     },
     workerDispatch,
   };
@@ -1040,7 +1058,10 @@ function buildDerivedUpdate(
 
 const initial = loadInitialState();
 
-export const useAFSSStore = create<AFSSStoreState>((set, get) => {
+export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
+  onStoragePersisted = (iso) => {
+    set({ lastAutoSavedIso: iso });
+  };
   let deferredSolveTimer: ReturnType<typeof setTimeout> | null = null;
   let hasDeferredCanvasSolve = false;
 
@@ -1323,6 +1344,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
             canvasShowSpatialFlags: true,
             canvasShowCoverage: false,
             canvasUnderlay: null,
+            hasManualSprinklerEdits: false,
           },
         };
       },
@@ -1352,6 +1374,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
             selectedCanvasNodeId: null,
             selectedCanvasEdgeId: null,
             canvasUnderlay: null,
+            hasManualSprinklerEdits: false,
             workspaceMode:
               validated.network.kind === "idealized-tree" ? "FORM_AND_VERDICT" : state.workspaceMode,
           },
@@ -1363,6 +1386,44 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
   };
 
   return {
+    ...createMobileAppSlice(
+      set as unknown as Parameters<typeof createMobileAppSlice>[0],
+      get as unknown as Parameters<typeof createMobileAppSlice>[1],
+      api as unknown as Parameters<typeof createMobileAppSlice>[2],
+    ),
+    ...createMultiFloorRoomsSlice({
+      applyProjectInput: (updater, extra) =>
+        applyInputUpdate((state) => ({
+          projectInput: updater(state.projectInput),
+          extra: extra as Partial<AFSSStoreState> | undefined,
+        })),
+      pushGraphSnapshot: () => get().pushCanvasUndoSnapshot(),
+      notifyUndo: (label, onUndo) =>
+        get().showToast({
+          message: label,
+          tone: "info",
+          undoLabel: "Undo",
+          onUndo: () => {
+            get().dismissToast();
+            onUndo();
+          },
+        }),
+      setActiveFloorId: (id) => set({ activeFloorId: id }),
+      getState: () => {
+        const s = get();
+        return {
+          projectInput: s.projectInput,
+          activeFloorId: s.activeFloorId,
+          hasManualSprinklerEdits: s.hasManualSprinklerEdits,
+        };
+      },
+    }),
+    ...createSubmittalPackageSlice({
+      applyProjectInput: (updater) =>
+        applyInputUpdate((state) => ({
+          projectInput: updater(state.projectInput),
+        })),
+    }),
     projectInput: initial.projectInput,
     displayUnitSystem: initial.displayUnitSystem,
     supplyMode: initial.projectInput.supply.mode,
@@ -1411,14 +1472,17 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
     // Pure view projection toggle: never mutates projectInput or lastResult (GM-03, E2E-04)
     setDisplayUnitSystem: (sys) =>
       set((state) => {
-        saveToStorage({
+        const savedNow = saveToStorage({
           projectInput: state.projectInput,
           displayUnitSystem: sys,
           municipalDraft: state.municipalDraft,
           zoneCadMetaById: state.zoneCadMetaById,
           headCadMetaById: state.headCadMetaById,
         });
-        return { displayUnitSystem: sys };
+        return {
+          displayUnitSystem: sys,
+          ...(savedNow ? { lastAutoSavedIso: new Date().toISOString() } : {}),
+        };
       }),
 
     setHazardClass: (hazardClass) =>
@@ -3048,14 +3112,17 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           ...state.zoneCadMetaById,
           [boundaryId]: nextEntry,
         };
-        saveToStorage({
+        const savedNow = saveToStorage({
           projectInput: state.projectInput,
           displayUnitSystem: state.displayUnitSystem,
           municipalDraft: state.municipalDraft,
           zoneCadMetaById: nextZoneCadMetaById,
           headCadMetaById: state.headCadMetaById,
         });
-        return { zoneCadMetaById: nextZoneCadMetaById };
+        return {
+          zoneCadMetaById: nextZoneCadMetaById,
+          ...(savedNow ? { lastAutoSavedIso: new Date().toISOString() } : {}),
+        };
       }),
 
     updateHeadCadMeta: (nodeId, patch) =>
@@ -3075,14 +3142,17 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
           ...state.headCadMetaById,
           [nodeId]: nextEntry,
         };
-        saveToStorage({
+        const savedNow = saveToStorage({
           projectInput: state.projectInput,
           displayUnitSystem: state.displayUnitSystem,
           municipalDraft: state.municipalDraft,
           zoneCadMetaById: state.zoneCadMetaById,
           headCadMetaById: nextHeadCadMetaById,
         });
-        return { headCadMetaById: nextHeadCadMetaById };
+        return {
+          headCadMetaById: nextHeadCadMetaById,
+          ...(savedNow ? { lastAutoSavedIso: new Date().toISOString() } : {}),
+        };
       }),
 
     toggleStandbyHead: (nodeId) =>
@@ -4415,6 +4485,90 @@ export const useAFSSStore = create<AFSSStoreState>((set, get) => {
       }
     },
     resetToDefaults: resetAllToDefaults,
+
+    // Tier 5 Multi-Floor Auto-Layout & Manual Edit Tracking
+    applyMultiFloorAutoLayout: (targetFloorId) => {
+      let placedHeads = 0;
+      let didUpdate = false;
+      applyInputUpdate((state) => {
+        if (state.projectInput.network.kind !== "graph") {
+          return { projectInput: state.projectInput };
+        }
+        const boundaries = state.projectInput.network.boundaries ?? [];
+        if (boundaries.length === 0) {
+          return { projectInput: state.projectInput };
+        }
+        const undoSnapshot = captureGraphSnapshot(state);
+        const generated = generateMultiFloorAutoLayout({
+          projectInput: state.projectInput,
+          zoneCadMetaById: state.zoneCadMetaById,
+          targetFloorId,
+        });
+        placedHeads = generated.headCount;
+        didUpdate = true;
+
+        const nextNodeMap = new Map(generated.nodes.map((n) => [n.id, n]));
+        const nextEdgeIds = new Set(generated.edges.map((e) => e.id));
+        const nextHeadCadMetaById: Record<string, HeadCadMeta> = {};
+        for (const [nodeId, meta] of Object.entries(state.headCadMetaById)) {
+          const survivingNode = nextNodeMap.get(nodeId);
+          if (!survivingNode) {
+            continue;
+          }
+          if (meta.isStandbyHead) {
+            const { isStandbyHead: _staleStandby, ...rest } = meta;
+            if (Object.keys(rest).length > 0) {
+              nextHeadCadMetaById[nodeId] = rest;
+            }
+            continue;
+          }
+          nextHeadCadMetaById[nodeId] = meta;
+        }
+
+        const nextSelectedNodeId =
+          state.selectedCanvasNodeId && nextNodeMap.has(state.selectedCanvasNodeId)
+            ? state.selectedCanvasNodeId
+            : null;
+        const nextSelectedEdgeId =
+          state.selectedCanvasEdgeId && nextEdgeIds.has(state.selectedCanvasEdgeId)
+            ? state.selectedCanvasEdgeId
+            : null;
+
+        return {
+          projectInput: {
+            ...state.projectInput,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            network: {
+              ...state.projectInput.network,
+              nodes: generated.nodes,
+              edges: generated.edges,
+            },
+          },
+          extra: {
+            hasManualSprinklerEdits: false,
+            headCadMetaById: nextHeadCadMetaById,
+            selectedCanvasNodeId: nextSelectedNodeId,
+            selectedCanvasEdgeId: nextSelectedEdgeId,
+            ...(undoSnapshot
+              ? {
+                  graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                  graphRedoStack: [],
+                }
+              : {}),
+          },
+        };
+      });
+      if (didUpdate) {
+        get().showToast({
+          message: `Auto Layout placed ${placedHeads} heads`,
+          tone: "success",
+        });
+      }
+    },
+
+    recordManualSprinklerEdit: () => {
+      set({ hasManualSprinklerEdits: true });
+    },
   };
 });
 

@@ -61,5 +61,48 @@
       "passed": true,
       "summary": "Implemented pure L0-LOCKED src/engine/programOfWorks.ts exporting buildEquipmentSchedule, buildPricedBoq, and buildProgramOfWorks using phUnitPricing.json and units.ts (galToM3/roundTankVolumeM3) with zero forbidden imports or globals. Verified with npx tsc --noEmit (0 errors in src/engine/programOfWorks.ts; remaining TS2305/TS7006 errors are in tests/golden/tier5-golden.spec.ts awaiting barrel exports in src/engine/index.ts) and npx biome check src/engine/programOfWorks.ts (exit 0)."
     }
+  },
+  "T5-P2": {
+    "T5-P2-A": {
+      "filesWritten": [
+        "src/store/slices/mobileAppSlice.ts"
+      ],
+      "moduleId": "T5-P2-A",
+      "passed": true,
+      "summary": "Created src/store/slices/mobileAppSlice.ts (113 lines) exporting AppMode, FloorPlanStep, DeliverableTabId, ToastTone, ToastBannerState, ConfirmDialogState, MobileAppSlice, and Zustand StateCreator createMobileAppSlice with no React/DOM dependencies (only Date.now() plus monotonic counter for toast IDs). Verified clean with npx tsc --noEmit (exit 0) and npx biome check src/store/slices/mobileAppSlice.ts (exit 0, no fixes needed)."
+    },
+    "T5-P2-B": {
+      "filesWritten": [
+        "src/store/slices/multiFloorRoomsSlice.ts"
+      ],
+      "moduleId": "T5-P2-B",
+      "passed": true,
+      "summary": "Created src/store/slices/multiFloorRoomsSlice.ts (348 lines, zero circular imports, type-only schema imports) exporting MultiFloorRoomsSlice, MultiFloorRoomsSliceDeps, AddRoomDetailsInput, createDefaultFloor1F(), and createMultiFloorRoomsSlice(deps). Implemented all floor and room CRUD, copying, vertex/translation, undo snapshot notifications, idealized-tree-to-graph auto-conversion, and monotonic timestamp+counter ID generation without Math.random(). Verified with npx tsc --noEmit (exit code 0)."
+    },
+    "T5-P2-C": {
+      "filesWritten": [
+        "src/store/slices/submittalPackageSlice.ts"
+      ],
+      "moduleId": "T5-P2-C",
+      "passed": true,
+      "summary": "Created src/store/slices/submittalPackageSlice.ts (324 lines) exporting SubmittalPackageSlice, SubmittalMetaPatch, SubmittalPackageSliceDeps, getDefaultSubmittalPackage(), and createSubmittalPackageSlice(deps). Imports generalNotesTemplates from ../../data/catalogs/generalNotesTemplates.json and type-only schema contracts from afss.schema and v5Submittal.schema with zero circular imports. Implements all 11 submittal package actions including clearing unitPriceOverrides by default when switching currencies, cloning/sanitizing notes, prices, metadata, and program phases, and resetting program phases to [] for auto-scaling. Passed npx tsc --noEmit with exit code 0 and zero errors."
+    },
+    "T5-P2-D": {
+      "filesWritten": [
+        "src/features/canvas/multiFloorAutoLayout.ts"
+      ],
+      "moduleId": "T5-P2-D",
+      "passed": true,
+      "summary": "Created src/features/canvas/multiFloorAutoLayout.ts (300 lines) exporting generateMultiFloorAutoLayout (plus parameter/result types). It sorts floors by sortOrder/slabElevationFt (defaulting to a virtual 1F floor), skips and counts EXCLUDED rooms, builds a single shared SUPPLY/RISER_BASE pair connected via 4\" FEED_MAIN, handles 0 active rooms cleanly, reuses generateNfpa13AutoLayout per active room with effective hazardClass, kFactor, layout: \"tree\", and floor elevation metadata, sets sprinkler zFt = floor.slabElevationFt + room.ceilingHeightFt and kFactor, and stacks per-floor RISER_TOP nodes strictly downstream toward RISER_BASE -> SUPPLY to satisfy the Tree DAG invariant (out-degree === 1 for every node except SUPPLY, zero cycles). Verified with npx tsc --noEmit (exit code 0) and <= 350 line limit."
+    },
+    "T5-P2-E": {
+      "filesWritten": [
+        "src/store/useAFSSStore.ts",
+        "tests/unit/v5-store-and-multifloor-layout.spec.ts"
+      ],
+      "moduleId": "T5-P2-E",
+      "passed": true,
+      "summary": "Surgically wired createMobileAppSlice, createMultiFloorRoomsSlice, and createSubmittalPackageSlice into src/store/useAFSSStore.ts, added applyMultiFloorAutoLayout (calls generateMultiFloorAutoLayout, pushes undo snapshot, clears hasManualSprinklerEdits, updates graph nodes/edges, triggers solve, and shows success toast) and recordManualSprinklerEdit, wired multiFloorRoomsSlice notifyUndo to toast banner with Undo callback restoring floors+boundaries, and updated persistence save path (writeSnapshotToStorageNow, saveToStorage, flushPendingStorageSave, buildDerivedUpdate, setDisplayUnitSystem, updateZoneCadMeta, updateHeadCadMeta) to set lastAutoSavedIso atomically on localStorage writes. Created tests/unit/v5-store-and-multifloor-layout.spec.ts covering all three slices, toast/undo restoration, lastAutoSavedIso, generateMultiFloorAutoLayout + solve() tree DAG and multiFloorEnvelope integration, and store wiring. Verified with npx tsc --noEmit and npx vitest run tests/unit/v5-store-and-multifloor-layout.spec.ts (9/9 passed)."
+    }
   }
 }

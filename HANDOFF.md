@@ -1,6 +1,6 @@
 # Project Handoff
-- **Updated:** 2026-12-27 21:49
-- **Milestone:** v5.0.0 Redesign — T5-P2 (Modular Store Slices & Multi-Floor Layout) | Ledger: GM-01..GM-58
+- **Updated:** 2026-12-27 21:58
+- **Milestone:** v5.0.0 Redesign — T5-P3 (Mobile Shell, Home & Quick Compute) | Ledger: GM-01..GM-58
 - **Status:** In Progress
 - **Autopilot:** Strikes: 0/3 | Watchdog: Inactive
 
@@ -14,8 +14,8 @@
 
 ## Active Checklist
 - [x] T5-P0: L1 Ledger GM-52..58, catalogs & Schema v5 contracts (`cefa14d`)
-- [x] T5-P1: L0 Unlock -> tier5-golden (82/82) -> multiFloorEnvelope & programOfWorks -> Relocked
-- [ ] T5-P2: L2 Modular store slices & multiFloorAutoLayout
+- [x] T5-P1: L0 Unlock -> tier5-golden (82/82) -> multiFloorEnvelope & programOfWorks -> Relocked (`6392475`)
+- [x] T5-P2: L2 Modular store slices & multiFloorAutoLayout (183/183 unit, 82/82 golden)
 - [ ] T5-P3: L3/L2 Mobile-only shell, 2-Card Home & Quick Compute
 - [ ] T5-P4: L2 Floor tabs, explicit room forms & touch grid
 - [ ] T5-P5: L2 Auto Layout vs Manual tap-to-place & zone proof
@@ -24,12 +24,12 @@
 - [ ] T5-P8: L1 E2E gates (25..27 + legacy nav), Audi-Thor audit & v5.0.0 tag
 
 ## Active Files
-- `.agents/unlock-token.json` — RELOCKED (`active: false`)
-- `src/store/slices/*` — new in T5-P2
-- `src/features/canvas/multiFloorAutoLayout.ts` — new in T5-P2
+- `src/styles/mobile-shell.css` — new in T5-P3
+- `src/features/mobile/*` — new in T5-P3
+- `src/App.tsx` — updated in T5-P3 to mount MobileViewportShell
 
 ## Open Blockers
 - None
 
 ## Exact Next Step
-1. Commit T5-P1 (after relock check), then execute `T5-P2` via `phase_runner.py`.
+1. Commit T5-P2, then execute `T5-P3` via `phase_runner.py`.
