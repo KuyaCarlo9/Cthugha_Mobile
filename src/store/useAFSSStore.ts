@@ -14,6 +14,7 @@ import ra9514Data from "../data/standards/ra9514-rirr-2019.json";
 import {
   compute3DSegmentLengthFt,
   computeRemoteAreaGeometry,
+  evaluateMultiFloorEnvelope,
   materializeNetwork,
   solve,
 } from "../engine/index";
@@ -48,8 +49,21 @@ import {
 } from "../schema/afss.schema";
 import { CURRENT_SCHEMA_VERSION, parseAndMigrateProjectInput } from "../schema/migrations/index";
 import { defaultProjectLibrary, type SavedProjectRecord } from "../storage/projectLibrary";
-import { createMobileAppSlice, type MobileAppSlice } from "./slices/mobileAppSlice";
-import { createMultiFloorRoomsSlice, type MultiFloorRoomsSlice } from "./slices/multiFloorRoomsSlice";
+import { type AppMode, createMobileAppSlice, type MobileAppSlice } from "./slices/mobileAppSlice";
+import {
+  clearModeDrafts,
+  type FloorPlanDraftSnapshot,
+  inferSavedProjectMode,
+  loadFloorPlanDraft,
+  loadQuickDraft,
+  saveFloorPlanDraft,
+  saveQuickDraft,
+} from "./slices/modeDraftPersistence";
+import {
+  createDefaultFloor1F,
+  createMultiFloorRoomsSlice,
+  type MultiFloorRoomsSlice,
+} from "./slices/multiFloorRoomsSlice";
 import { createSubmittalPackageSlice, type SubmittalPackageSlice } from "./slices/submittalPackageSlice";
 import type { SolverWorkerRequest, SolverWorkerResponse } from "./solverWorker";
 
@@ -332,6 +346,7 @@ export interface AFSSStoreState extends MobileAppSlice, MultiFloorRoomsSlice, Su
   refreshSavedProjects: () => Promise<SavedProjectRecord[]>;
   saveCurrentToLibrary: (title?: string, overwriteId?: string) => Promise<SavedProjectRecord>;
   loadSavedProject: (id: string) => Promise<boolean>;
+  openSavedProjectInMatchingMode: (id: string) => Promise<boolean>;
   renameSavedProject: (id: string, newTitle: string) => Promise<SavedProjectRecord | null>;
   duplicateSavedProject: (id: string) => Promise<SavedProjectRecord | null>;
   deleteSavedProject: (id: string) => Promise<boolean>;
@@ -392,6 +407,133 @@ export function createDefaultProjectInput(): ProjectInput {
 }
 
 export const DEFAULT_PROJECT_INPUT: ProjectInput = createDefaultProjectInput();
+
+export function createDefaultFloorPlanProjectInput(): ProjectInput {
+  const base = createDefaultProjectInput();
+  const floor1F = createDefaultFloor1F();
+  return ProjectInputSchema.parse({
+    ...base,
+    hazardClass: "OH1",
+    floors: [floor1F],
+    network: {
+      kind: "graph",
+      nodes: [
+        { id: "node-supply", kind: "SUPPLY", label: "Water Supply", xFt: 0, yFt: 0, zFt: 0 },
+        { id: "node-riser-base", kind: "RISER_BASE", label: "Riser Base", xFt: 4, yFt: 0, zFt: 0 },
+      ],
+      edges: [
+        {
+          id: "edge-riser-base-to-supply",
+          group: "FEED_MAIN",
+          fromNodeId: "node-riser-base",
+          toNodeId: "node-supply",
+          lengthFt: 4,
+          nominalIn: "4",
+          materialId: base.pipeMaterialId,
+          isSizeLocked: false,
+          autoDetectFittings: false,
+          fittings: [],
+        },
+      ],
+      boundaries: [],
+    },
+  });
+}
+
+const VALID_HAZARD_CLASSES = new Set<string>(["LH", "OH1", "OH2", "EH1", "EH2", "STORAGE_OVER_12FT"]);
+
+function syncFloorPlanGoverningHazard(
+  input: ProjectInput,
+  pinnedZoneKey: string | null,
+): { nextInput: ProjectInput; nextPinnedKey: string | null } {
+  const envelope = evaluateMultiFloorEnvelope(input);
+  if (envelope.zoneComparisons.length === 0) {
+    return { nextInput: input, nextPinnedKey: null };
+  }
+
+  if (pinnedZoneKey) {
+    const pinnedRow = envelope.zoneComparisons.find((row) => row.zoneKey === pinnedZoneKey);
+    if (pinnedRow && VALID_HAZARD_CLASSES.has(pinnedRow.hazardClass)) {
+      const nextHazard = pinnedRow.hazardClass as HazardClass;
+      return {
+        nextInput: input.hazardClass === nextHazard ? input : { ...input, hazardClass: nextHazard },
+        nextPinnedKey: pinnedZoneKey,
+      };
+    }
+  }
+
+  if (envelope.governingHazardClass && VALID_HAZARD_CLASSES.has(envelope.governingHazardClass)) {
+    const nextHazard = envelope.governingHazardClass as HazardClass;
+    return {
+      nextInput: input.hazardClass === nextHazard ? input : { ...input, hazardClass: nextHazard },
+      nextPinnedKey: null,
+    };
+  }
+
+  return { nextInput: input, nextPinnedKey: null };
+}
+
+type FloorPlanStoreDraft = FloorPlanDraftSnapshot<Record<string, ZoneCadMeta>, Record<string, HeadCadMeta>>;
+
+let quickDraftInput: ProjectInput | null = loadQuickDraft();
+let floorPlanDraft: FloorPlanStoreDraft | null = loadFloorPlanDraft<
+  Record<string, ZoneCadMeta>,
+  Record<string, HeadCadMeta>
+>();
+
+function buildDefaultFloorPlanDraft(): FloorPlanStoreDraft {
+  const defaultInput = createDefaultFloorPlanProjectInput();
+  return {
+    projectInput: defaultInput,
+    activeFloorId: defaultInput.floors?.[0]?.id ?? "floor-1f",
+    zoneCadMetaById: {},
+    headCadMetaById: {},
+    hasManualSprinklerEdits: false,
+    pinnedGoverningZoneKey: null,
+  };
+}
+
+function persistModeDraftForState(
+  state: AFSSStoreState,
+  overrides?: {
+    appMode?: AppMode;
+    projectInput?: ProjectInput;
+    activeFloorId?: string | null;
+    zoneCadMetaById?: Record<string, ZoneCadMeta>;
+    headCadMetaById?: Record<string, HeadCadMeta>;
+    hasManualSprinklerEdits?: boolean;
+    pinnedGoverningZoneKey?: string | null;
+  },
+): void {
+  const mode = overrides?.appMode ?? state.appMode;
+  const projectInput = overrides?.projectInput ?? state.projectInput;
+  if (mode === "QUICK_COMPUTE") {
+    if (projectInput.network.kind !== "idealized-tree") {
+      return;
+    }
+    quickDraftInput = projectInput;
+    saveQuickDraft(quickDraftInput);
+  } else if (mode === "FLOOR_PLAN") {
+    if (projectInput.network.kind !== "graph") {
+      return;
+    }
+    floorPlanDraft = {
+      projectInput,
+      activeFloorId: overrides?.activeFloorId !== undefined ? overrides.activeFloorId : state.activeFloorId,
+      zoneCadMetaById: overrides?.zoneCadMetaById ?? state.zoneCadMetaById,
+      headCadMetaById: overrides?.headCadMetaById ?? state.headCadMetaById,
+      hasManualSprinklerEdits:
+        overrides?.hasManualSprinklerEdits !== undefined
+          ? overrides.hasManualSprinklerEdits
+          : state.hasManualSprinklerEdits,
+      pinnedGoverningZoneKey:
+        overrides?.pinnedGoverningZoneKey !== undefined
+          ? overrides.pinnedGoverningZoneKey
+          : state.pinnedGoverningZoneKey,
+    };
+    saveFloorPlanDraft(floorPlanDraft);
+  }
+}
 
 function isPositiveFinite(val: unknown): val is number {
   return typeof val === "number" && Number.isFinite(val) && val > 0;
@@ -965,6 +1107,11 @@ function buildDerivedUpdate(
   options?: {
     zoneCadMetaById?: Record<string, ZoneCadMeta>;
     headCadMetaById?: Record<string, HeadCadMeta>;
+    activeFloorId?: string | null;
+    hasManualSprinklerEdits?: boolean;
+    pinnedGoverningZoneKey?: string | null;
+    appMode?: AppMode;
+    skipModeDraftSave?: boolean;
     flushStorageSync?: boolean;
     getWorker?: () => Worker | null;
   },
@@ -1034,6 +1181,18 @@ function buildDerivedUpdate(
     },
     { immediate: options?.flushStorageSync },
   );
+
+  if (!options?.skipModeDraftSave) {
+    persistModeDraftForState(prevState, {
+      appMode: options?.appMode,
+      projectInput: effectiveInput,
+      activeFloorId: options?.activeFloorId,
+      zoneCadMetaById: options?.zoneCadMetaById,
+      headCadMetaById: options?.headCadMetaById,
+      hasManualSprinklerEdits: options?.hasManualSprinklerEdits,
+      pinnedGoverningZoneKey: options?.pinnedGoverningZoneKey,
+    });
+  }
 
   return {
     patch: {
@@ -1113,6 +1272,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
     },
     options?: {
       flushStorageSync?: boolean;
+      skipModeDraftSave?: boolean;
     },
   ) => {
     clearDeferredSolveTimer();
@@ -1125,6 +1285,11 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
       const derived = buildDerivedUpdate(projectInput, nextDraft, state, {
         zoneCadMetaById: extra?.zoneCadMetaById,
         headCadMetaById: extra?.headCadMetaById,
+        activeFloorId: extra?.activeFloorId,
+        hasManualSprinklerEdits: extra?.hasManualSprinklerEdits,
+        pinnedGoverningZoneKey: extra?.pinnedGoverningZoneKey,
+        appMode: extra?.appMode,
+        skipModeDraftSave: options?.skipModeDraftSave,
         flushStorageSync: options?.flushStorageSync,
         getWorker: getStoreWorker,
       });
@@ -1311,6 +1476,9 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
     }));
 
   const resetAllToDefaults = () => {
+    quickDraftInput = null;
+    floorPlanDraft = null;
+    clearModeDrafts();
     applyInputUpdate(
       () => {
         const defaultInput = createDefaultProjectInput();
@@ -1345,10 +1513,11 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
             canvasShowCoverage: false,
             canvasUnderlay: null,
             hasManualSprinklerEdits: false,
+            pinnedGoverningZoneKey: null,
           },
         };
       },
-      { flushStorageSync: true },
+      { flushStorageSync: true, skipModeDraftSave: true },
     );
     flushPendingStorageSave();
   };
@@ -1393,10 +1562,24 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
     ),
     ...createMultiFloorRoomsSlice({
       applyProjectInput: (updater, extra) =>
-        applyInputUpdate((state) => ({
-          projectInput: updater(state.projectInput),
-          extra: extra as Partial<AFSSStoreState> | undefined,
-        })),
+        applyInputUpdate((state) => {
+          const updated = updater(state.projectInput);
+          const mergedExtra = extra as Partial<AFSSStoreState> | undefined;
+          if (state.appMode === "FLOOR_PLAN" && updated !== state.projectInput) {
+            const synced = syncFloorPlanGoverningHazard(updated, state.pinnedGoverningZoneKey);
+            return {
+              projectInput: synced.nextInput,
+              extra: {
+                ...mergedExtra,
+                pinnedGoverningZoneKey: synced.nextPinnedKey,
+              },
+            };
+          }
+          return {
+            projectInput: updated,
+            extra: mergedExtra,
+          };
+        }),
       pushGraphSnapshot: () => get().pushCanvasUndoSnapshot(),
       notifyUndo: (label, onUndo) =>
         get().showToast({
@@ -1408,7 +1591,13 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
             onUndo();
           },
         }),
-      setActiveFloorId: (id) => set({ activeFloorId: id }),
+      setActiveFloorId: (id) =>
+        set((state) => {
+          if (state.appMode === "FLOOR_PLAN") {
+            persistModeDraftForState(state, { activeFloorId: id });
+          }
+          return { activeFloorId: id };
+        }),
       getState: () => {
         const s = get();
         return {
@@ -1468,6 +1657,129 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
     canvasShowSpatialFlags: true,
     canvasShowCoverage: false,
     canvasUnderlay: null,
+
+    setAppMode: (nextMode) => {
+      const state = get();
+      const prevMode = state.appMode;
+      if (prevMode === nextMode) {
+        return;
+      }
+
+      // Persist outgoing mode draft first
+      if (prevMode === "QUICK_COMPUTE" || prevMode === "FLOOR_PLAN") {
+        persistModeDraftForState(state);
+      }
+
+      if (nextMode === "HOME") {
+        set({ appMode: "HOME" });
+        return;
+      }
+
+      if (nextMode === "QUICK_COMPUTE") {
+        const validQuickDraft =
+          quickDraftInput && quickDraftInput.network.kind === "idealized-tree" ? quickDraftInput : null;
+        const targetInput =
+          prevMode === "FLOOR_PLAN"
+            ? (validQuickDraft ?? createDefaultProjectInput())
+            : (validQuickDraft ??
+              (state.projectInput.network.kind === "idealized-tree"
+                ? state.projectInput
+                : createDefaultProjectInput()));
+        applyInputUpdate(() => ({
+          projectInput: targetInput,
+          municipalDraft: extractMunicipalDraft(targetInput),
+          extra: {
+            appMode: "QUICK_COMPUTE",
+            lastIdealizedExtent: extractIdealizedExtent(targetInput),
+            graphUndoStack: [],
+            graphRedoStack: [],
+            activeCadModal: "NONE",
+            modalRevertSnapshot: null,
+            selectedCanvasNodeId: null,
+            selectedCanvasEdgeId: null,
+            workspaceMode: "FORM_AND_VERDICT",
+            pinnedGoverningZoneKey: null,
+            hasManualSprinklerEdits: false,
+            zoneCadMetaById: {},
+            headCadMetaById: {},
+          },
+        }));
+        return;
+      }
+
+      // nextMode === "FLOOR_PLAN"
+      const validFloorPlanDraft =
+        floorPlanDraft && floorPlanDraft.projectInput.network.kind === "graph" ? floorPlanDraft : null;
+      let targetDraft: FloorPlanStoreDraft;
+      if (prevMode === "QUICK_COMPUTE") {
+        targetDraft = validFloorPlanDraft ?? buildDefaultFloorPlanDraft();
+      } else if (validFloorPlanDraft) {
+        targetDraft = validFloorPlanDraft;
+      } else if (state.projectInput.network.kind === "graph") {
+        targetDraft = {
+          projectInput: state.projectInput,
+          activeFloorId: state.activeFloorId,
+          zoneCadMetaById: state.zoneCadMetaById,
+          headCadMetaById: state.headCadMetaById,
+          hasManualSprinklerEdits: state.hasManualSprinklerEdits,
+          pinnedGoverningZoneKey: state.pinnedGoverningZoneKey,
+        };
+      } else {
+        targetDraft = buildDefaultFloorPlanDraft();
+      }
+
+      const synced = syncFloorPlanGoverningHazard(
+        targetDraft.projectInput,
+        targetDraft.pinnedGoverningZoneKey,
+      );
+      const nextInput = synced.nextInput;
+      const nextActiveFloorId =
+        targetDraft.activeFloorId && nextInput.floors?.some((f) => f.id === targetDraft.activeFloorId)
+          ? targetDraft.activeFloorId
+          : (nextInput.floors?.[0]?.id ?? "floor-1f");
+      const nextBoundaryId =
+        nextInput.network.kind === "graph" ? (nextInput.network.boundaries?.[0]?.id ?? "ROOM_1") : "ROOM_1";
+
+      applyInputUpdate(() => ({
+        projectInput: nextInput,
+        municipalDraft: extractMunicipalDraft(nextInput),
+        extra: {
+          appMode: "FLOOR_PLAN",
+          activeFloorId: nextActiveFloorId,
+          activeBoundaryId: nextBoundaryId,
+          zoneCadMetaById: targetDraft.zoneCadMetaById,
+          headCadMetaById: targetDraft.headCadMetaById,
+          hasManualSprinklerEdits: targetDraft.hasManualSprinklerEdits,
+          pinnedGoverningZoneKey: synced.nextPinnedKey,
+          lastIdealizedExtent: extractIdealizedExtent(nextInput),
+          graphUndoStack: [],
+          graphRedoStack: [],
+          activeCadModal: "NONE",
+          modalRevertSnapshot: null,
+          selectedCanvasNodeId: null,
+          selectedCanvasEdgeId: null,
+        },
+      }));
+    },
+
+    setActiveFloorId: (floorId) =>
+      set((state) => {
+        if (state.appMode === "FLOOR_PLAN") {
+          persistModeDraftForState(state, { activeFloorId: floorId });
+        }
+        return { activeFloorId: floorId };
+      }),
+
+    setPinnedGoverningZoneKey: (zoneKey) =>
+      applyInputUpdate((state) => {
+        const synced = syncFloorPlanGoverningHazard(state.projectInput, zoneKey);
+        return {
+          projectInput: synced.nextInput,
+          extra: {
+            pinnedGoverningZoneKey: synced.nextPinnedKey,
+          },
+        };
+      }),
 
     // Pure view projection toggle: never mutates projectInput or lastResult (GM-03, E2E-04)
     setDisplayUnitSystem: (sys) =>
@@ -3119,6 +3431,9 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
           zoneCadMetaById: nextZoneCadMetaById,
           headCadMetaById: state.headCadMetaById,
         });
+        if (state.appMode === "FLOOR_PLAN") {
+          persistModeDraftForState(state, { zoneCadMetaById: nextZoneCadMetaById });
+        }
         return {
           zoneCadMetaById: nextZoneCadMetaById,
           ...(savedNow ? { lastAutoSavedIso: new Date().toISOString() } : {}),
@@ -3149,6 +3464,9 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
           zoneCadMetaById: state.zoneCadMetaById,
           headCadMetaById: nextHeadCadMetaById,
         });
+        if (state.appMode === "FLOOR_PLAN") {
+          persistModeDraftForState(state, { headCadMetaById: nextHeadCadMetaById });
+        }
         return {
           headCadMetaById: nextHeadCadMetaById,
           ...(savedNow ? { lastAutoSavedIso: new Date().toISOString() } : {}),
@@ -4367,6 +4685,84 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
       set({ activeSavedProjectId: rec.id });
       return true;
     },
+    openSavedProjectInMatchingMode: async (id) => {
+      const rec =
+        get().savedProjects.find((item) => item.id === id) ?? (await defaultProjectLibrary.getProject(id));
+      if (!rec) {
+        return false;
+      }
+
+      const current = get();
+      if (current.appMode === "QUICK_COMPUTE" || current.appMode === "FLOOR_PLAN") {
+        persistModeDraftForState(current);
+      }
+
+      const validated = ProjectInputSchema.parse(rec.payload);
+      const targetMode = inferSavedProjectMode(validated);
+
+      if (targetMode === "FLOOR_PLAN") {
+        const synced = syncFloorPlanGoverningHazard(validated, null);
+        const nextInput = synced.nextInput;
+        const nextActiveFloorId = nextInput.floors?.[0]?.id ?? "floor-1f";
+        const nextBoundaryId =
+          nextInput.network.kind === "graph" ? (nextInput.network.boundaries?.[0]?.id ?? "ROOM_1") : "ROOM_1";
+        applyInputUpdate(
+          () => ({
+            projectInput: nextInput,
+            municipalDraft: extractMunicipalDraft(nextInput),
+            extra: {
+              appMode: "FLOOR_PLAN",
+              activeSavedProjectId: rec.id,
+              activeFloorId: nextActiveFloorId,
+              pinnedGoverningZoneKey: synced.nextPinnedKey,
+              hasManualSprinklerEdits: false,
+              lastIdealizedExtent: extractIdealizedExtent(nextInput),
+              graphUndoStack: [],
+              graphRedoStack: [],
+              activeCadModal: "NONE",
+              activeBoundaryId: nextBoundaryId,
+              zoneCadMetaById: {},
+              headCadMetaById: {},
+              modalRevertSnapshot: null,
+              selectedCanvasNodeId: null,
+              selectedCanvasEdgeId: null,
+              canvasUnderlay: null,
+            },
+          }),
+          { flushStorageSync: true },
+        );
+        flushPendingStorageSave();
+        return true;
+      }
+
+      applyInputUpdate(
+        () => ({
+          projectInput: validated,
+          municipalDraft: extractMunicipalDraft(validated),
+          extra: {
+            appMode: "QUICK_COMPUTE",
+            activeSavedProjectId: rec.id,
+            pinnedGoverningZoneKey: null,
+            hasManualSprinklerEdits: false,
+            lastIdealizedExtent: extractIdealizedExtent(validated),
+            graphUndoStack: [],
+            graphRedoStack: [],
+            activeCadModal: "NONE",
+            activeBoundaryId: "ROOM_1",
+            zoneCadMetaById: {},
+            headCadMetaById: {},
+            modalRevertSnapshot: null,
+            selectedCanvasNodeId: null,
+            selectedCanvasEdgeId: null,
+            canvasUnderlay: null,
+            workspaceMode: "FORM_AND_VERDICT",
+          },
+        }),
+        { flushStorageSync: true },
+      );
+      flushPendingStorageSave();
+      return true;
+    },
     renameSavedProject: async (id, newTitle) => {
       const updated = await defaultProjectLibrary.renameProject(id, newTitle);
       const list = await defaultProjectLibrary.listProjects();
@@ -4534,18 +4930,25 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
             ? state.selectedCanvasEdgeId
             : null;
 
-        return {
-          projectInput: {
-            ...state.projectInput,
-            schemaVersion: CURRENT_SCHEMA_VERSION,
-            network: {
-              ...state.projectInput.network,
-              nodes: generated.nodes,
-              edges: generated.edges,
-            },
+        const baseNextInput: ProjectInput = {
+          ...state.projectInput,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
+          network: {
+            ...state.projectInput.network,
+            nodes: generated.nodes,
+            edges: generated.edges,
           },
+        };
+        const synced =
+          state.appMode === "FLOOR_PLAN"
+            ? syncFloorPlanGoverningHazard(baseNextInput, state.pinnedGoverningZoneKey)
+            : { nextInput: baseNextInput, nextPinnedKey: state.pinnedGoverningZoneKey };
+
+        return {
+          projectInput: synced.nextInput,
           extra: {
             hasManualSprinklerEdits: false,
+            ...(state.appMode === "FLOOR_PLAN" ? { pinnedGoverningZoneKey: synced.nextPinnedKey } : {}),
             headCadMetaById: nextHeadCadMetaById,
             selectedCanvasNodeId: nextSelectedNodeId,
             selectedCanvasEdgeId: nextSelectedEdgeId,

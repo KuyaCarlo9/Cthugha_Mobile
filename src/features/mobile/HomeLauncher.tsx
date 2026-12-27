@@ -1,6 +1,7 @@
 import { ChevronRight, Copy, Flame, FolderOpen, HardDrive, Layers, Trash2, Zap } from "lucide-react";
 import { type CSSProperties, useEffect, useState } from "react";
 import type { SavedProjectRecord } from "../../storage/projectLibrary";
+import { inferSavedProjectMode } from "../../store/slices/modeDraftPersistence";
 import { useAFSSStore } from "../../store/useAFSSStore";
 
 const CARD_ACTIONS = [
@@ -71,6 +72,8 @@ function SavedProjectCard(props: {
   const { project, isActive, isBusy, onAction } = props;
   const titleId = `saved-project-title-${project.id}`;
   const stateStyle: CSSProperties = { cursor: isBusy ? "wait" : "pointer", opacity: isBusy ? 0.65 : 1 };
+  const savedMode = inferSavedProjectMode(project.payload);
+  const isFloorPlan = savedMode === "FLOOR_PLAN";
 
   return (
     <li
@@ -80,12 +83,35 @@ function SavedProjectCard(props: {
     >
       <div className="flex items-start justify-between gap-2">
         <div style={{ minWidth: 0 }}>
-          <div
-            id={titleId}
-            className="text-sm font-semibold text-slate-900"
-            style={{ wordBreak: "break-word" }}
-          >
-            {project.title}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div
+              id={titleId}
+              className="text-sm font-semibold text-slate-900"
+              style={{ wordBreak: "break-word" }}
+            >
+              {project.title}
+            </div>
+            <span
+              data-testid={`saved-project-mode-${project.id}`}
+              className="shrink-0 rounded-full text-[10px] font-semibold"
+              style={
+                isFloorPlan
+                  ? {
+                      padding: "2px 7px",
+                      backgroundColor: "#dcfce7",
+                      color: "#047857",
+                      border: "1px solid #86efac",
+                    }
+                  : {
+                      padding: "2px 7px",
+                      backgroundColor: "#e0f2fe",
+                      color: "#0369a1",
+                      border: "1px solid #bae6fd",
+                    }
+              }
+            >
+              {isFloorPlan ? "Floor Plan" : "Quick Compute"}
+            </span>
           </div>
           <div className="text-[11px] text-slate-500" style={{ marginTop: "2px" }}>
             Updated {formatUpdatedDate(project.updatedAtIso)}
@@ -131,6 +157,7 @@ function SavedProjectCard(props: {
 export function HomeLauncher() {
   const savedProjects = useAFSSStore((s) => s.savedProjects);
   const activeSavedProjectId = useAFSSStore((s) => s.activeSavedProjectId);
+  const openSavedProjectInMatchingMode = useAFSSStore((s) => s.openSavedProjectInMatchingMode);
   const [busyProjectId, setBusyProjectId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -149,20 +176,13 @@ export function HomeLauncher() {
   const handleOpenProject = (project: SavedProjectRecord) =>
     void withBusyProject(project.id, async () => {
       const s = useAFSSStore.getState();
-      const ok = await s.loadSavedProject(project.id);
+      const ok = await openSavedProjectInMatchingMode(project.id);
       if (!ok) {
         s.showToast({ message: "Unable to open saved project on this device.", tone: "error" });
         return;
       }
-      const hasFloorPlan =
-        (project.payload.floors && project.payload.floors.length > 0) ||
-        project.payload.network.kind === "graph";
-      if (hasFloorPlan) {
-        s.ensureFloorsInitialized();
-        s.setAppMode("FLOOR_PLAN");
+      if (inferSavedProjectMode(project.payload) === "FLOOR_PLAN") {
         s.setFloorPlanStep("ROOMS");
-      } else {
-        s.setAppMode("QUICK_COMPUTE");
       }
       s.showToast({ message: `Opened "${project.title}".`, tone: "success" });
     });

@@ -311,5 +311,40 @@
       "passed": true,
       "summary": "Wired DeliverablesHub.tsx default export handlers to exportCombinedSubmittalPackagePdf and exportSingleDeliverablePdf with { message: \"PDF exported.\", tone: \"success\" } toast on completion, error toast on failure, and exporting/progress reset in finally while preserving progress bar, disabled states, Soft Draft Warning modal, and GM-51 button naming. Added tests/unit/v5-pdf-package-export.spec.ts covering combined PDF 1.4 structure (>= 8 pages), all 7 DeliverableSheetKey single-sheet exports, draft watermark toggle, non-ASCII sanitization (PHP, ^2, >=, ->), ascending onProgress callbacks to 100, landscape 792x612 floor blueprint pages with room labels/vector ops, and DeliverablesHub default export toast/error behavior. Verification: npx tsc --noEmit passed (0 errors), Biome check passed on both owned files, and tests/unit/v5-pdf-package-export.spec.ts passed (7/7). Note: tests/unit/v5-deliverables-hub.spec.ts (outside owned_files, not modified) had 4/5 passing; its obsolete Phase 6 test \"shows Phase 7 ready toast when no export handler prop is passed and status is OK\" (line 199) failed synchronously expecting the removed placeholder message \"Export ready in Phase 7 PDF engine\" and should be updated by the orchestrator."
     }
+  },
+  "V501-P1": {
+    "V501-P1-A": {
+      "filesWritten": [
+        "src/store/slices/mobileAppSlice.ts",
+        "src/store/slices/modeDraftPersistence.ts"
+      ],
+      "moduleId": "V501-P1-A",
+      "passed": true,
+      "summary": "Added pinnedGoverningZoneKey state and setPinnedGoverningZoneKey action to mobileAppSlice.ts, and created modeDraftPersistence.ts with QUICK/FLOOR_PLAN localStorage draft persistence helpers, schema migration via parseAndMigrateProjectInput, defensive shape validation, and Node/jsdom-safe guards. Verified with npx tsc --noEmit (exit 0) and Biome check on both owned files (exit 0)."
+    },
+    "V501-P1-B": {
+      "filesWritten": [
+        "src/store/useAFSSStore.ts"
+      ],
+      "moduleId": "V501-P1-B",
+      "passed": true,
+      "summary": "Updated src/store/useAFSSStore.ts with independent QUICK_COMPUTE and FLOOR_PLAN mode drafts, governing hazard auto-sync (with pinned zone override and fallback), default Floor Plan project seeding, openSavedProjectInMatchingMode, mode-aware resetToDefaults/resetAllToDefaults, and network-kind guards on draft persistence. Verified with npx tsc --noEmit and 6/6 store & v5 unit test suites passing (41/41 tests)."
+    },
+    "V501-P1-C": {
+      "filesWritten": [
+        "src/features/mobile/HomeLauncher.tsx"
+      ],
+      "moduleId": "V501-P1-C",
+      "passed": true,
+      "summary": "Updated src/features/mobile/HomeLauncher.tsx to infer each saved project's mode via inferSavedProjectMode(project.payload), render the saved-project-mode-${project.id} pill badge (\"Quick Compute\" sky-blue or \"Floor Plan\" emerald), and open saved projects via openSavedProjectInMatchingMode(project.id) without clobbering the other mode's draft. Verified with npx tsc --noEmit, npx biome check src/features/mobile/HomeLauncher.tsx, and tests/unit/v5-mobile-shell-and-quick-compute.spec.ts (5 passed)."
+    },
+    "V501-P1-D": {
+      "filesWritten": [
+        "tests/unit/v501-draft-isolation-and-governing-sync.spec.ts"
+      ],
+      "moduleId": "V501-P1-D",
+      "passed": true,
+      "summary": "Created tests/unit/v501-draft-isolation-and-governing-sync.spec.ts with 6 unit tests covering inferSavedProjectMode classification, automatic LH-to-OH2 governing hazard sync and solved demand increase, manual governing zone pinning/unpinning, pin clearing on room deletion with fallback sync to remaining worst-case zone (EH1), QUICK_COMPUTE vs FLOOR_PLAN draft isolation across HOME navigation, and openSavedProjectInMatchingMode routing without overwriting the active FLOOR_PLAN draft. Verified with tsc --noEmit (pass), vitest run (6/6 passed), and biome check (0 issues)."
+    }
   }
 }

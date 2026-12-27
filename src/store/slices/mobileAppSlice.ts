@@ -40,6 +40,7 @@ export interface MobileAppSlice {
   toastBanner: ToastBannerState | null;
   pendingConfirmDialog: ConfirmDialogState | null;
   lastAutoSavedIso: string | null;
+  pinnedGoverningZoneKey: string | null;
   setAppMode: (mode: AppMode) => void;
   setFloorPlanStep: (step: FloorPlanStep) => void;
   setActiveFloorId: (floorId: string | null) => void;
@@ -50,6 +51,7 @@ export interface MobileAppSlice {
   closeConfirmDialog: () => void;
   confirmPendingDialog: () => void;
   setLastAutoSavedIso: (iso: string) => void;
+  setPinnedGoverningZoneKey: (zoneKey: string | null) => void;
 }
 
 let nextToastSequence = 1;
@@ -68,6 +70,7 @@ export const createMobileAppSlice: StateCreator<MobileAppSlice, [], [], MobileAp
   toastBanner: null,
   pendingConfirmDialog: null,
   lastAutoSavedIso: null,
+  pinnedGoverningZoneKey: null,
 
   setAppMode: (mode) => {
     set({ appMode: mode });
@@ -117,5 +120,9 @@ export const createMobileAppSlice: StateCreator<MobileAppSlice, [], [], MobileAp
 
   setLastAutoSavedIso: (iso) => {
     set({ lastAutoSavedIso: iso });
+  },
+
+  setPinnedGoverningZoneKey: (zoneKey) => {
+    set({ pinnedGoverningZoneKey: zoneKey });
   },
 });
