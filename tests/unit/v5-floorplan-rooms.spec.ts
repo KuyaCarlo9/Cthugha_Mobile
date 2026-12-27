@@ -59,7 +59,7 @@ describe("v5 Floor Plan Workspace: Floors, Rooms & Touch Grid (T5-P4-E)", () => 
 
     // Step 1 -> Step 2 via sticky bottom button
     fireEvent.click(screen.getByTestId("next-to-sprinklers-btn"));
-    expect(screen.getByTestId("step-sprinklers-placeholder")).toBeInTheDocument();
+    expect(screen.getByTestId("floorplan-step-sprinklers-panel")).toBeInTheDocument();
     assertButtonsCompliant(container);
 
     // Step 2 -> Step 3 via stepper button

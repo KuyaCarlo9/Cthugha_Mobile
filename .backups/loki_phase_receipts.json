@@ -193,5 +193,40 @@
       "passed": true,
       "summary": "Implemented FloorPlanWorkspace (345 lines) with ensureFloorsInitialized(), 3-step mobile stepper (1. Rooms, 2. Sprinklers, 3. Package), Step 1 composition (FloorSwitcherBar, MobileFloorGridCanvas, RoomListPanel, RoomFormSheet, sticky Next: Sprinklers CTA), and Step 2/3 placeholder cards; replaced FloorPlanPlaceholder in src/App.tsx; added tests/unit/v5-floorplan-rooms.spec.ts covering floor creation/copy, room add/copy/delete confirmation modal, high-ceiling >15ft/>30ft live warnings, Custom Polygon vertex addition, and GM-51 button compliance. Passed npx tsc --noEmit, npx vitest run tests/unit/v5-floorplan-rooms.spec.ts (5/5 tests), and npx biome check on all 3 owned files. Note for orchestrator: tests/unit/v5-mobile-shell-and-quick-compute.spec.ts (outside T5-P4-E ownership) still expects floor-plan-placeholder and will need updating when running full suite."
     }
+  },
+  "T5-P5": {
+    "T5-P5-A": {
+      "filesWritten": [
+        "src/features/mobile/floorplan/SprinklerModeSelector.tsx"
+      ],
+      "moduleId": "T5-P5-A",
+      "passed": true,
+      "summary": "Created src/features/mobile/floorplan/SprinklerModeSelector.tsx exporting SprinklerModeSelector with a 2-choice Auto Layout / Manual Placement segmented toggle, overwrite confirmation guard via openConfirmDialog when hasManualSprinklerEdits is true, and passing npx tsc --noEmit and Biome check."
+    },
+    "T5-P5-B": {
+      "filesWritten": [
+        "src/features/mobile/floorplan/MobileSprinklerCanvas.tsx"
+      ],
+      "moduleId": "T5-P5-B",
+      "passed": true,
+      "summary": "Created MobileSprinklerCanvas.tsx (348 lines, Biome-clean, tsc --noEmit passing) exporting MobileSprinklerCanvas with { floorId, mode } props, floor elevation-band filtering (keeping RISER_BASE/SUPPLY subtly visible on lowest floor), EXCLUDED room hatch/labels, nominal-size/group color-coded pipes, green/red sprinkler heads routed through evaluateInstalledSpatialViolations, optional coverage circles/sidewall sectors via toggle-coverage-btn and evaluateFloorplanCoverage, zoom (-/+/Fit), manual Place Head & Draw Pipe interactions calling recordManualSprinklerEdit(), bottom mini-inspector card with Delete button, >=44px tap targets, jsdom-safe clientToSvgWorld coordinates, and zero GM-51 forbidden button labels."
+    },
+    "T5-P5-C": {
+      "filesWritten": [
+        "src/features/mobile/floorplan/ZoneComparisonDrawer.tsx"
+      ],
+      "moduleId": "T5-P5-C",
+      "passed": true,
+      "summary": "Created src/features/mobile/floorplan/ZoneComparisonDrawer.tsx exporting ZoneComparisonDrawer with compact Governing Zone badge card, high-ceiling amber/red alert pills, >=44px Compare All Zones / Hide Comparison toggle, mobile-friendly stacked ZoneComparisonRow cards formatted via formatValueForDisplay, and empty-state prompt. Verified with Biome check and npx tsc --noEmit (exit code 0)."
+    },
+    "T5-P5-D": {
+      "filesWritten": [
+        "src/features/mobile/floorplan/FloorPlanWorkspace.tsx",
+        "tests/unit/v5-sprinkler-placement.spec.ts"
+      ],
+      "moduleId": "T5-P5-D",
+      "passed": true,
+      "summary": "Replaced step-sprinklers-placeholder in FloorPlanWorkspace.tsx (339 lines) with FloorSwitcherBar, SprinklerModeSelector, MobileSprinklerCanvas, ZoneComparisonDrawer, and a sticky bottom row with Back: Rooms and Next: Package (all >=44px tap targets, GM-51 compliant). Added tests/unit/v5-sprinkler-placement.spec.ts (262 lines) with 6 passing tests covering Step 2 rendering/navigation, multi-floor Auto Layout All Floors skipping excluded rooms and updating ZoneComparisonDrawer, overwrite confirmation modal on manual edits (both recordManualSprinklerEdit() and manual canvas placement), Coverage overlay toggling, and GM-51 button compliance. Verified npx tsc --noEmit (exit 0), vitest (6/6 passed), and biome check (0 issues). Note: MobileSprinklerCanvas.tsx (outside owned_files) emits a React key-spread warning in stderr, and tests/unit/v5-floorplan-rooms.spec.ts (outside owned_files) previously asserted step-sprinklers-placeholder."
+    }
   }
 }

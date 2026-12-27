@@ -1,6 +1,6 @@
 # Project Handoff
-- **Updated:** 2026-12-27 22:18
-- **Milestone:** v5.0.0 Redesign — T5-P5 (Auto vs Manual Sprinklers & Zone Proof) | Ledger: GM-01..GM-58
+- **Updated:** 2026-12-27 22:32
+- **Milestone:** v5.0.0 Redesign — T5-P6 (7-Part BFP/NFPA Deliverables Hub) | Ledger: GM-01..GM-58
 - **Status:** In Progress
 - **Autopilot:** Strikes: 0/3 | Watchdog: Inactive
 
@@ -17,19 +17,17 @@
 - [x] T5-P1: L0 Unlock -> tier5-golden (82/82) -> multiFloorEnvelope & programOfWorks -> Relocked (`6392475`)
 - [x] T5-P2: L2 Modular store slices & multiFloorAutoLayout (183/183 unit, 82/82 golden) (`1338c38`)
 - [x] T5-P3: L3/L2 Mobile-only shell, 2-Card Home & Quick Compute (188/188 unit, build ok) (`99348df`)
-- [x] T5-P4: L2 Floor tabs, explicit room forms & touch grid (193/193 unit, build ok)
-- [ ] T5-P5: L2 Auto Layout vs Manual tap-to-place & zone proof
+- [x] T5-P4: L2 Floor tabs, explicit room forms & touch grid (193/193 unit, build ok) (`17a79e3`)
+- [x] T5-P5: L2 Auto Layout vs Manual tap-to-place & zone proof (199/199 unit, build ok)
 - [ ] T5-P6: L2 7-part BFP/NFPA deliverables hub & editable previews
 - [ ] T5-P7: L2 Vector blueprint & 7-sheet PDF package exporter
 - [ ] T5-P8: L1 E2E gates (25..27 + legacy nav), Audi-Thor audit & v5.0.0 tag
 
 ## Active Files
-- `src/features/mobile/floorplan/SprinklerModeSelector.tsx` — new in T5-P5
-- `src/features/mobile/floorplan/MobileSprinklerCanvas.tsx` — new in T5-P5
-- `src/features/mobile/floorplan/ZoneComparisonDrawer.tsx` — new in T5-P5
+- `src/features/mobile/deliverables/*` — new in T5-P6
 
 ## Open Blockers
 - None
 
 ## Exact Next Step
-1. Commit T5-P4, then execute `T5-P5` via `phase_runner.py`.
+1. Commit T5-P5, then execute `T5-P6` via `phase_runner.py`.

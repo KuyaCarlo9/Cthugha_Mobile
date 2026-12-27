@@ -1,12 +1,15 @@
-import { ArrowLeft, ArrowRight, FileCheck2, Grid2x2, Layers } from "lucide-react";
+import { ArrowLeft, ArrowRight, FileCheck2, Layers } from "lucide-react";
 import { type CSSProperties, useEffect, useState } from "react";
 import type { RoomPolygon } from "../../../schema/afss.schema";
 import type { FloorPlanStep } from "../../../store/slices/mobileAppSlice";
 import { useAFSSStore } from "../../../store/useAFSSStore";
 import { FloorSwitcherBar } from "./FloorSwitcherBar";
 import { MobileFloorGridCanvas } from "./MobileFloorGridCanvas";
+import { MobileSprinklerCanvas } from "./MobileSprinklerCanvas";
 import { RoomFormSheet } from "./RoomFormSheet";
 import { RoomListPanel } from "./RoomListPanel";
+import { type SprinklerLayoutMode, SprinklerModeSelector } from "./SprinklerModeSelector";
+import { ZoneComparisonDrawer } from "./ZoneComparisonDrawer";
 
 const STEPS: ReadonlyArray<{ id: FloorPlanStep; label: string }> = [
   { id: "ROOMS", label: "1. Rooms" },
@@ -43,7 +46,7 @@ const NAV_BTN_BASE: CSSProperties = {
 /**
  * Multi-floor Floor Plan Builder workspace with a 3-step mobile stepper:
  * 1. Rooms (Floors, Touch Grid, Room List & Explicit Form Sheet)
- * 2. Sprinklers (placeholder ready for Phase 5)
+ * 2. Sprinklers (Auto Layout vs Manual Tap-to-Place & Zone Proof)
  * 3. Package (placeholder ready for Phase 6)
  */
 export function FloorPlanWorkspace() {
@@ -56,6 +59,7 @@ export function FloorPlanWorkspace() {
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [isRoomFormOpen, setIsRoomFormOpen] = useState(false);
   const [editingRoom, setEditingRoom] = useState<RoomPolygon | null>(null);
+  const [sprinklerMode, setSprinklerMode] = useState<SprinklerLayoutMode>("AUTO");
 
   useEffect(() => {
     if (!floors || floors.length === 0 || !activeFloorId) {
@@ -193,43 +197,33 @@ export function FloorPlanWorkspace() {
 
       {floorPlanStep === "SPRINKLERS" && (
         <section
-          data-testid="step-sprinklers-placeholder"
+          data-testid="floorplan-step-sprinklers-panel"
           aria-label="Sprinklers Layout Step"
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            gap: 12,
-            padding: 20,
-            textAlign: "center",
-            borderRadius: 12,
-            border: "1px solid #cbd5e1",
-            backgroundColor: "#ffffff",
-            boxShadow: "0 1px 2px rgba(15, 23, 42, 0.06)",
-          }}
+          style={{ display: "flex", flexDirection: "column", gap: 12, width: "100%" }}
         >
+          <FloorSwitcherBar />
+
+          <SprinklerModeSelector
+            mode={sprinklerMode}
+            onModeChange={setSprinklerMode}
+            activeFloorId={effectiveFloorId}
+          />
+
+          <MobileSprinklerCanvas floorId={effectiveFloorId} mode={sprinklerMode} />
+
+          <ZoneComparisonDrawer />
+
           <div
             style={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 48,
-              height: 48,
-              borderRadius: 12,
-              backgroundColor: "#e0f2fe",
-              color: "#0369a1",
+              position: "sticky",
+              bottom: 0,
+              zIndex: 20,
+              display: "flex",
+              gap: 8,
+              padding: "10px 0 calc(8px + env(safe-area-inset-bottom, 0px))",
+              background: "linear-gradient(180deg, rgba(241,245,249,0) 0%, #f1f5f9 30%)",
             }}
           >
-            <Grid2x2 size={24} aria-hidden="true" />
-          </div>
-          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#0f172a" }}>
-            Sprinkler &amp; Piping Layout
-          </h2>
-          <p style={{ margin: 0, fontSize: 12, lineHeight: 1.5, color: "#475569" }}>
-            Automatic NFPA 13 head placement, branch line routing, and touch editing will appear here in the
-            next phase.
-          </p>
-          <div style={{ display: "flex", width: "100%", gap: 8, marginTop: 4 }}>
             <button
               type="button"
               data-testid="back-to-rooms-btn"
@@ -244,7 +238,7 @@ export function FloorPlanWorkspace() {
               }}
             >
               <ArrowLeft size={16} aria-hidden="true" />
-              <span>Back to Rooms</span>
+              <span>Back: Rooms</span>
             </button>
             <button
               type="button"
