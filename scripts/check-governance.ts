@@ -37,6 +37,8 @@ const REQUIRED_L0_FILES: readonly string[] = [
   "src/engine/multiPumpAndPrv.ts",
   "src/engine/boqAndHangers.ts",
   "src/engine/permitGate.ts",
+  "src/engine/multiFloorEnvelope.ts",
+  "src/engine/programOfWorks.ts",
   "src/data/standards/nfpa13-2022.json",
   "src/data/standards/nfpa14-2019.json",
   "src/data/standards/nfpa20-2022.json",
@@ -46,6 +48,7 @@ const REQUIRED_L0_FILES: readonly string[] = [
   "tests/golden/tier2-golden.spec.ts",
   "tests/golden/tier3-golden.spec.ts",
   "tests/golden/tier4-golden.spec.ts",
+  "tests/golden/tier5-golden.spec.ts",
 ];
 
 const IGNORED_DIRS = new Set([

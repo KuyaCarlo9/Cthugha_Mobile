@@ -35,5 +35,31 @@
       "passed": true,
       "summary": "Completed T5-P0-C: bumped SchemaVersionSchema to include 5 and re-exported v5 submittal schemas/types in afss.schema.ts; extended RoomPolygonSchema, ProjectInputSchema, and AFSSResultSchema.payload with optional v5 fields; added pure deterministic migrateProjectInputV4ToV5 in v4-to-v5.ts; bumped CURRENT_SCHEMA_VERSION to 5 with preserveV4 support and v1->v2->v3->v4->v5 dispatch chain in migrations/index.ts; authored v5-schema-migration.spec.ts; updated stale v4 assertions in schema-contracts.spec.ts, tier2-migrations.spec.ts, tier2-features.spec.ts, tier3-canvas.spec.ts, and tier4-features.spec.ts. Verified with npx tsc --noEmit (0 errors), vitest run (6/6 files, 55/55 tests passed), and biome check (9/9 files clean)."
     }
+  },
+  "T5-P1": {
+    "T5-P1-A": {
+      "filesWritten": [
+        "tests/golden/tier5-golden.spec.ts"
+      ],
+      "moduleId": "T5-P1-A",
+      "passed": true,
+      "summary": "Authored L0-LOCKED Tier 5 golden test suite (GLD-17..GLD-22) in tests/golden/tier5-golden.spec.ts targeting the planned public exports from src/engine/index (evaluateMultiFloorEnvelope, buildEquipmentSchedule, buildPricedBoq, buildProgramOfWorks, computeBoqSummary, computeHangerSeismicSchedule, and solve). Covers mixed-hazard exclusion/governing envelope (GLD-17), multi-floor + mezzanine static head delta (GLD-18), high-ceiling WARN/BLOCK alerts (GLD-19), full-building 6-head graph BOQ grouping vs idealized-tree (GLD-20), equipment schedule and PHP/USD/override priced BOQ (GLD-21), and sequential/scaled/custom-dated Program of Works (GLD-22)."
+    },
+    "T5-P1-B": {
+      "filesWritten": [
+        "src/engine/multiFloorEnvelope.ts"
+      ],
+      "moduleId": "T5-P1-B",
+      "passed": true,
+      "summary": "Implemented pure L0-LOCKED src/engine/multiFloorEnvelope.ts exporting evaluateMultiFloorEnvelope(input, baseDemand?) with floor sorting/virtual 1F fallback, shoelace polygon areas, EXCLUDED room handling, NFPA 13 hazard criteria table, high-ceiling WARN/BLOCK alerts, per-(floorId|hazardClass) zone demand comparison with exact 0.433 psi/ft elevation delta, governing zone selection, and floor summaries. Ran npx tsc --noEmit: 0 errors in src/engine/multiFloorEnvelope.ts (only expected Wave 2/3 barrel-export errors in tests/golden/tier5-golden.spec.ts)."
+    },
+    "T5-P1-C": {
+      "filesWritten": [
+        "src/engine/programOfWorks.ts"
+      ],
+      "moduleId": "T5-P1-C",
+      "passed": true,
+      "summary": "Implemented pure L0-LOCKED src/engine/programOfWorks.ts exporting buildEquipmentSchedule, buildPricedBoq, and buildProgramOfWorks using phUnitPricing.json and units.ts (galToM3/roundTankVolumeM3) with zero forbidden imports or globals. Verified with npx tsc --noEmit (0 errors in src/engine/programOfWorks.ts; remaining TS2305/TS7006 errors are in tests/golden/tier5-golden.spec.ts awaiting barrel exports in src/engine/index.ts) and npx biome check src/engine/programOfWorks.ts (exit 0)."
+    }
   }
 }

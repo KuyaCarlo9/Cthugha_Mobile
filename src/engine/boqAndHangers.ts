@@ -1,11 +1,13 @@
 import pipesCatalog from "../data/catalogs/pipes.json";
 import nfpa13Data from "../data/standards/nfpa13-2022.json";
 import type {
+  FloorLevelSpec,
   HydraulicStepRow,
   NominalPipeSize,
   PipeMaterialId,
   ProjectInput,
   ReducerCallout,
+  RoomPolygon,
   ValveLossBreakdownItem,
 } from "../schema/afss.schema";
 import { getValveLabel } from "./valves";
@@ -54,6 +56,57 @@ const MATERIAL_COST_FACTOR: Record<PipeMaterialId, number> = {
 };
 
 const SMALL_PIPE_NOMINALS = new Set<NominalPipeSize>(["1", "1-1/4"]);
+
+function isPointInRoomPolygon(
+  xFt: number,
+  yFt: number,
+  vertices: ReadonlyArray<{ xFt: number; yFt: number }>,
+): boolean {
+  if (vertices.length < 3) {
+    return false;
+  }
+  let inside = false;
+  for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i++) {
+    const xi = vertices[i]?.xFt ?? 0;
+    const yi = vertices[i]?.yFt ?? 0;
+    const xj = vertices[j]?.xFt ?? 0;
+    const yj = vertices[j]?.yFt ?? 0;
+    const intersect = yi > yFt !== yj > yFt && xFt < ((xj - xi) * (yFt - yi)) / (yj - yi || 1e-12) + xi;
+    if (intersect) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function findMatchingRoomForNode(
+  node: { xFt: number; yFt: number; zFt: number },
+  boundaries: ReadonlyArray<RoomPolygon>,
+  floorById: Map<string, FloorLevelSpec>,
+): RoomPolygon | undefined {
+  const candidates = boundaries.filter((room) => isPointInRoomPolygon(node.xFt, node.yFt, room.verticesFt));
+  if (candidates.length === 0) {
+    return undefined;
+  }
+  if (candidates.length === 1) {
+    return candidates[0];
+  }
+
+  let bestRoom = candidates[0];
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const room of candidates) {
+    const floor = room.floorId ? floorById.get(room.floorId) : undefined;
+    const slabZ = floor ? floor.slabElevationFt : 0;
+    const ceilZ = slabZ + room.ceilingHeightFt;
+    const withinFloor = node.zFt >= slabZ - 1e-6 && node.zFt <= ceilZ + 1e-6;
+    const score = Math.abs(node.zFt - ceilZ) + (withinFloor ? 0 : 1000);
+    if (score < bestScore) {
+      bestScore = score;
+      bestRoom = room;
+    }
+  }
+  return bestRoom;
+}
 
 export function resolvePipeCostPerFt(materialId: PipeMaterialId, nominalIn: NominalPipeSize): number {
   const mat = (pipesCatalog.materials as Record<string, PipeCatalogCostWeightEntry | undefined>)[materialId];
@@ -159,18 +212,27 @@ export function computeBoqSummary(params: {
     { kFactor: number; orientation: string; temperatureRatingF: number; count: number }
   >();
   if (input.network.kind === "graph") {
+    const boundaries = input.network.boundaries ?? [];
+    const floorById = new Map<string, FloorLevelSpec>((input.floors ?? []).map((floor) => [floor.id, floor]));
     const sprinklerNodes = input.network.nodes.filter((n) => n.kind === "SPRINKLER");
     for (const node of sprinklerNodes) {
-      const k = node.kFactor ?? input.kFactor;
-      const key = `${k}|${recommendedOrientation}|${recommendedTempF}`;
+      const matchedRoom =
+        boundaries.length > 0 ? findMatchingRoomForNode(node, boundaries, floorById) : undefined;
+      const useRoomProps = matchedRoom !== undefined && matchedRoom.sprinklerType !== "EXCLUDED";
+      const orientation = useRoomProps
+        ? (matchedRoom.sprinklerType ?? recommendedOrientation)
+        : recommendedOrientation;
+      const k = node.kFactor ?? (useRoomProps ? matchedRoom.kFactor : undefined) ?? input.kFactor;
+      const tempF = useRoomProps ? (matchedRoom.temperatureRatingF ?? recommendedTempF) : recommendedTempF;
+      const key = `${k}|${orientation}|${tempF}`;
       const existing = headMap.get(key);
       if (existing) {
         existing.count += 1;
       } else {
         headMap.set(key, {
           kFactor: k,
-          orientation: recommendedOrientation,
-          temperatureRatingF: recommendedTempF,
+          orientation,
+          temperatureRatingF: tempF,
           count: 1,
         });
       }

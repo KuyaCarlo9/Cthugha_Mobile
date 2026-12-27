@@ -72,7 +72,24 @@ import {
   type MultiPumpResult,
   type PrvZoneEntry,
 } from "./multiPumpAndPrv";
+import type {
+  EquipmentScheduleRow,
+  MultiFloorEnvelopeResult,
+  PricedBoqLine,
+  PricedBoqResult,
+  ProgramOfWorksPhase,
+  ProgramOfWorksResult,
+} from "../schema/v5Submittal.schema";
+import { evaluateMultiFloorEnvelope } from "./multiFloorEnvelope";
 import { evaluatePermitSubmittalGate, type PermitSubmittalStatusResult } from "./permitGate";
+import {
+  buildEquipmentSchedule,
+  buildPricedBoq,
+  buildProgramOfWorks,
+  type EquipmentScheduleParams,
+  type PricedBoqParams,
+  type ProgramOfWorksParams,
+} from "./programOfWorks";
 import { evaluateHighPiledStorage, type StorageDemandResult } from "./storage";
 
 export const ENGINE_VERSION = "4.0.0";
@@ -802,6 +819,63 @@ export function solve(rawInput: ProjectInput): AFSSResult {
   });
   const hangerSeismicSchedule = computeHangerSeismicSchedule(boqSummary);
 
+  const hasMultiFloorData =
+    (input.floors && input.floors.length > 0) ||
+    (input.network.kind === "graph" &&
+      input.network.boundaries !== undefined &&
+      input.network.boundaries.some((b) => Boolean(b.floorId || b.hazardClass || b.sprinklerType)));
+
+  const multiFloorEnvelope =
+    status !== "BLOCK" && hasMultiFloorData
+      ? evaluateMultiFloorEnvelope(input, {
+          systemDemandPressurePsi: equipAndCurves.demand.systemDemandPressurePsi,
+          sprinklerFlowGpm: equipAndCurves.demand.sprinklerFlowGpm,
+        })
+      : undefined;
+
+  const shouldBuildSubmittal =
+    status !== "BLOCK" && (multiFloorEnvelope !== undefined || input.submittalPackage !== undefined);
+
+  const equipmentSchedule = shouldBuildSubmittal
+    ? buildEquipmentSchedule({
+        input,
+        demand: equipAndCurves.demand,
+        equipment: equipAndCurves.equipment,
+        boqSummary,
+        hangerSeismicSchedule,
+        cisternDimensions: equipAndCurves.cisternDimensions,
+        standpipeDemand: equipAndCurves.standpipeDemand,
+        multiPumpSummary: equipAndCurves.multiPumpSummary,
+        driverSizing: equipAndCurves.driverSizing,
+        multiFloorEnvelope,
+      })
+    : undefined;
+
+  const pricedBoq = shouldBuildSubmittal
+    ? buildPricedBoq({
+        input,
+        boqSummary,
+        hangerSeismicSchedule,
+        equipment: equipAndCurves.equipment,
+        cisternDimensions: equipAndCurves.cisternDimensions,
+        standpipeDemand: equipAndCurves.standpipeDemand,
+        multiPumpSummary: equipAndCurves.multiPumpSummary,
+      })
+    : undefined;
+
+  const programOfWorks = shouldBuildSubmittal
+    ? buildProgramOfWorks({
+        input,
+        totalSprinklerHeads: boqSummary.totalSprinklerHeads,
+        floorCount: input.floors && input.floors.length > 0 ? input.floors.length : 1,
+        hasFirePump:
+          equipAndCurves.equipment.firePumpRequired || equipAndCurves.multiPumpSummary !== undefined,
+        hasCistern:
+          equipAndCurves.cisternDimensions !== undefined ||
+          equipAndCurves.equipment.tankEffectiveVolumeGal > 0,
+      })
+    : undefined;
+
   const permitSubmittalStatus = evaluatePermitSubmittalGate({
     input,
     assumptions,
@@ -881,6 +955,10 @@ export function solve(rawInput: ProjectInput): AFSSResult {
             boqSummary,
             hangerSeismicSchedule,
             permitSubmittalStatus,
+            ...(multiFloorEnvelope !== undefined ? { multiFloorEnvelope } : {}),
+            ...(equipmentSchedule !== undefined ? { equipmentSchedule } : {}),
+            ...(pricedBoq !== undefined ? { pricedBoq } : {}),
+            ...(programOfWorks !== undefined ? { programOfWorks } : {}),
           },
   };
 
@@ -1044,4 +1122,18 @@ export {
   type HangerSeismicScheduleResult,
   evaluatePermitSubmittalGate,
   type PermitSubmittalStatusResult,
+  // Tier 5 modules (multiFloorEnvelope, programOfWorks)
+  evaluateMultiFloorEnvelope,
+  buildEquipmentSchedule,
+  buildPricedBoq,
+  buildProgramOfWorks,
+  type EquipmentScheduleParams,
+  type PricedBoqParams,
+  type ProgramOfWorksParams,
+  type MultiFloorEnvelopeResult,
+  type EquipmentScheduleRow,
+  type PricedBoqLine,
+  type PricedBoqResult,
+  type ProgramOfWorksPhase,
+  type ProgramOfWorksResult,
 };
