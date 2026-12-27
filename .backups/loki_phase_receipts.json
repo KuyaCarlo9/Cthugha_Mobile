@@ -346,5 +346,66 @@
       "passed": true,
       "summary": "Created tests/unit/v501-draft-isolation-and-governing-sync.spec.ts with 6 unit tests covering inferSavedProjectMode classification, automatic LH-to-OH2 governing hazard sync and solved demand increase, manual governing zone pinning/unpinning, pin clearing on room deletion with fallback sync to remaining worst-case zone (EH1), QUICK_COMPUTE vs FLOOR_PLAN draft isolation across HOME navigation, and openSavedProjectInMatchingMode routing without overwriting the active FLOOR_PLAN draft. Verified with tsc --noEmit (pass), vitest run (6/6 passed), and biome check (0 issues)."
     }
+  },
+  "V501-P2": {
+    "V501-P2-A": {
+      "filesWritten": [
+        "src/features/mobile/mobileDisplayFormatters.ts"
+      ],
+      "moduleId": "V501-P2-A",
+      "passed": true,
+      "summary": "Created pure display formatter helper module src/features/mobile/mobileDisplayFormatters.ts exporting pluralize, formatEnumLabel, formatGoverningZoneSummary, formatEquipmentTextForUnits, formatPipeQuantityForUnits, and formatHydraulicStepNodes using engine unit helpers (formatValueForDisplay, ftToM, gpmToLpm, psiToBar). Note: HydraulicStepRow in src/schema/afss.schema.ts defines fromNodeId/toNodeId rather than nodeRangeLabel, so formatHydraulicStepNodes accepts HydraulicStepRow & { nodeRangeLabel?: string } and falls back to [step.fromNodeId, step.toNodeId]. Verified with npx tsc --noEmit (exit 0) and npx biome check src/features/mobile/mobileDisplayFormatters.ts (0 issues)."
+    },
+    "V501-P2-B": {
+      "filesWritten": [
+        "src/features/mobile/floorplan/ZoneComparisonDrawer.tsx",
+        "src/features/mobile/deliverables/EquipmentScheduleTab.tsx",
+        "src/features/mobile/deliverables/HydraulicCalcSheetTab.tsx"
+      ],
+      "moduleId": "V501-P2-B",
+      "passed": true,
+      "summary": "Completed V501-P2-B across all three owned files: (1) ZoneComparisonDrawer.tsx now supports pinned governing zone override via store state, auto-worst-case detection, formatGoverningZoneSummary prose, accessible governing-zone-pin-select (<select>, 44px min-height), Manual Override pill and 1-tap reset button, amber lower-demand-pin-warning alert, pluralized room/head counts, and PINNED card badge; (2) EquipmentScheduleTab.tsx removed heading truncation, reads displayUnitSystem and projectInput.floors, applies formatEquipmentTextForUnits and formatPipeQuantityForUnits, and pluralizes item count badge; (3) HydraulicCalcSheetTab.tsx uses formatGoverningZoneSummary with pinned/lower-demand warning pill, updates banner subtitle to CTHUGHA v5.0 (Engine ...) \u00b7 Status: ..., adds stable id/name/htmlFor on all 5 metadata inputs, formats step labels with formatHydraulicStepNodes, keeps segment group badges single-line with whiteSpace: 'nowrap', and removes max-h-52 clipping on the Assumptions list. npx tsc --noEmit reported zero errors in all three owned files (only unrelated in-flight errors in sibling DetailedBoqTab.tsx), and npx biome check passed with 0 errors on all three owned files."
+    },
+    "V501-P2-C": {
+      "filesWritten": [
+        "src/features/mobile/deliverables/DetailedBoqTab.tsx",
+        "src/features/mobile/deliverables/MaterialTakeoffTab.tsx",
+        "src/features/mobile/deliverables/DeliverablesHub.tsx"
+      ],
+      "moduleId": "V501-P2-C",
+      "passed": true,
+      "summary": "Updated DetailedBoqTab.tsx, MaterialTakeoffTab.tsx, and DeliverablesHub.tsx for SI/US readability, pluralization, stable unit-price input IDs/names, and active-tab scrollIntoView with right-edge overflow fade. Verified with npx tsc --noEmit (0 errors), npx biome check on the 3 owned files (0 errors), and npx vitest run tests/unit/v5-deliverables-hub.spec.ts (5/5 passed)."
+    },
+    "V501-P2-D": {
+      "filesWritten": [
+        "src/features/mobile/floorplan/MobileSprinklerCanvas.tsx",
+        "src/features/mobile/deliverables/BlueprintPreviewTab.tsx"
+      ],
+      "moduleId": "V501-P2-D",
+      "passed": true,
+      "summary": "Updated MobileSprinklerCanvas.tsx and BlueprintPreviewTab.tsx for V501-P2-D: expanded fitBox viewBox padding (padX = Math.max(12, spanX * 0.16), padY = Math.max(10, spanY * 0.16), extra left margin when riser/supply nodes sit left of rooms), added smart auto-fit re-trigger on floorId / significant nodeCount delta (>=2) / Auto Layout appearance without overriding single-head manual zoom, moved room name + hazard labels into dedicated top SVG layers rendered after pipes and sprinkler heads with translucent pills positioned in the upper interior of each room, and cleaned up floor ID/title-block badge formatting in BlueprintPreviewTab.tsx. Verified with npx tsc --noEmit and npx biome check (exit 0)."
+    },
+    "V501-P2-E": {
+      "filesWritten": [
+        "src/features/outputs/SprinklerRecommenderCard.tsx",
+        "src/features/outputs/RemoteAreaAndAssumptionsL2.tsx",
+        "src/features/outputs/SupplyDemandChartL2.tsx",
+        "src/features/inputs/UnitNumericInput.tsx",
+        "src/features/mobile/floorplan/RoomFormSheet.tsx",
+        "src/features/mobile/deliverables/ProgramOfWorksTab.tsx"
+      ],
+      "moduleId": "V501-P2-E",
+      "passed": true,
+      "summary": "Completed V501-P2-E across all 6 owned files: formatted SprinklerRecommenderCard enum labels via formatEnumLabel while preserving data-* attributes and existing test tokens; converted RemoteAreaAndAssumptionsL2 assumption pills into stacked borderRadius 10px flex rows with whiteSpace nowrap on source badges and value tokens; updated SupplyDemandChartL2 with touch-friendly copy, pointer/tap inspection, and 400x250 viewBox with 14px SVG axis ticks; updated UnitNumericInput default displayDecimalsSI/displayDecimalsUS to 2; added id and name attributes to all inputs and selects in RoomFormSheet and ProgramOfWorksTab. Verified with npx tsc --noEmit, npx biome check, and 4 Vitest suites (32 tests passed)."
+    },
+    "V501-P2-F": {
+      "filesWritten": [
+        "src/styles/mobile-utilities.css",
+        "tests/unit/v501-display-formatters-and-ux.spec.ts"
+      ],
+      "moduleId": "V501-P2-F",
+      "passed": true,
+      "summary": "Scanned src/features/mobile/**/*.tsx for missing utility classes and appended .accent-sky-600, .backdrop-blur, and .backdrop-blur-xs to src/styles/mobile-utilities.css (no global preflight reset). Created tests/unit/v501-display-formatters-and-ux.spec.ts covering pluralize, formatEnumLabel, formatGoverningZoneSummary (SI/US and lower-demand manual override notice), formatEquipmentTextForUnits, formatHydraulicStepNodes, ZoneComparisonDrawer pin/warn/reset UX, EquipmentScheduleTab non-truncated heading and SI m\u00b3 display, and SprinklerRecommenderCard human-readable labels. Verified npx tsc --noEmit (0 errors), npx vitest run tests/unit/v501-display-formatters-and-ux.spec.ts (8/8 passed), and npx biome check on both owned files (clean)."
+    }
   }
 }

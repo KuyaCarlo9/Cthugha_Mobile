@@ -823,6 +823,17 @@
 .placeholder\:text-slate-400::placeholder {
   color: #94a3b8;
 }
+.accent-sky-600 {
+  accent-color: #0284c7;
+}
+.backdrop-blur {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.backdrop-blur-xs {
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
 @media (min-width: 640px) {
   .sm\:flex-row {
     flex-direction: row;

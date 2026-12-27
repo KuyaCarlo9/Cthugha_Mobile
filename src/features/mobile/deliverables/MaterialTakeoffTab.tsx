@@ -4,6 +4,7 @@ import pipesCatalog from "../../../data/catalogs/pipes.json";
 import { ftToM } from "../../../engine/units";
 import type { NominalPipeSize, PipeMaterialId } from "../../../schema/afss.schema";
 import { type DisplayUnitSystem, useAFSSStore } from "../../../store/useAFSSStore";
+import { formatEnumLabel, formatEquipmentTextForUnits, pluralize } from "../mobileDisplayFormatters";
 
 const LB_TO_KG = 0.45359237;
 
@@ -35,15 +36,6 @@ function formatDiameter(
     }
   }
   return `${nominalIn}" nominal`;
-}
-
-function formatEnumLabel(raw: string): string {
-  return raw
-    .toLowerCase()
-    .split("_")
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
 }
 
 interface GroupCardProps {
@@ -128,7 +120,7 @@ export function MaterialTakeoffTab() {
 
       <TakeoffGroupCard
         title="Sprinkler Heads"
-        badge={`${boqSummary.totalSprinklerHeads} pcs`}
+        badge={pluralize(boqSummary.totalSprinklerHeads, "head")}
         icon={<CircleDot className="h-4 w-4" aria-hidden="true" />}
         testId="takeoff-group-sprinklers"
         isEmpty={boqSummary.sprinklerLines.length === 0}
@@ -139,7 +131,7 @@ export function MaterialTakeoffTab() {
             key={`${line.orientation}-${line.kFactor}-${line.temperatureRatingF}-${idx}`}
             title={`${formatEnumLabel(line.orientation)} Head · K-${line.kFactor.toFixed(1)}`}
             subtitle={`${line.temperatureRatingF}°F rating`}
-            value={`${line.count} pcs`}
+            value={pluralize(line.count, "head")}
           />
         ))}
       </TakeoffGroupCard>
@@ -155,7 +147,7 @@ export function MaterialTakeoffTab() {
         {boqSummary.pipeLines.map((line) => (
           <TakeoffRow
             key={`${line.materialId}-${line.nominalIn}`}
-            title={getMaterialLabel(line.materialId)}
+            title={formatEquipmentTextForUnits(getMaterialLabel(line.materialId), displayUnitSystem)}
             subtitle={formatDiameter(line.nominalIn, line.materialId, displayUnitSystem)}
             value={formatPipeLength(line.totalLengthFt, displayUnitSystem)}
           />
@@ -164,7 +156,7 @@ export function MaterialTakeoffTab() {
 
       <TakeoffGroupCard
         title="Fittings"
-        badge={`${totalFittings} pcs`}
+        badge={pluralize(totalFittings, "pc")}
         icon={<Wrench className="h-4 w-4" aria-hidden="true" />}
         testId="takeoff-group-fittings"
         isEmpty={boqSummary.fittingLines.length === 0}
@@ -175,14 +167,14 @@ export function MaterialTakeoffTab() {
             key={`${line.type}-${line.nominalIn}`}
             title={formatEnumLabel(line.type)}
             subtitle={`${line.nominalIn}" nominal`}
-            value={`${line.count} pcs`}
+            value={pluralize(line.count, "pc")}
           />
         ))}
       </TakeoffGroupCard>
 
       <TakeoffGroupCard
         title="Reducers"
-        badge={`${totalReducers} pcs`}
+        badge={pluralize(totalReducers, "pc")}
         icon={<GitMerge className="h-4 w-4" aria-hidden="true" />}
         testId="takeoff-group-reducers"
         isEmpty={boqSummary.reducerLines.length === 0}
@@ -191,16 +183,16 @@ export function MaterialTakeoffTab() {
         {boqSummary.reducerLines.map((line, idx) => (
           <TakeoffRow
             key={`${line.kind}-${line.label}-${idx}`}
-            title={line.label}
+            title={formatEquipmentTextForUnits(line.label, displayUnitSystem)}
             subtitle={formatEnumLabel(line.kind)}
-            value={`${line.count} pcs`}
+            value={pluralize(line.count, "pc")}
           />
         ))}
       </TakeoffGroupCard>
 
       <TakeoffGroupCard
         title="Valves & Trim"
-        badge={`${totalValves} pcs`}
+        badge={pluralize(totalValves, "pc")}
         icon={<Boxes className="h-4 w-4" aria-hidden="true" />}
         testId="takeoff-group-valves"
         isEmpty={boqSummary.valveLines.length === 0}
@@ -209,16 +201,16 @@ export function MaterialTakeoffTab() {
         {boqSummary.valveLines.map((line) => (
           <TakeoffRow
             key={`${line.valveId}-${line.nominalIn}`}
-            title={line.label}
+            title={formatEquipmentTextForUnits(line.label, displayUnitSystem)}
             subtitle={`${line.nominalIn}" nominal`}
-            value={`${line.count} pcs`}
+            value={pluralize(line.count, "pc")}
           />
         ))}
       </TakeoffGroupCard>
 
       <TakeoffGroupCard
         title="Hangers & Seismic Bracing"
-        badge={hangerSchedule ? `${hangerSchedule.totalHangers} hangers` : "0 hangers"}
+        badge={pluralize(hangerSchedule?.totalHangers ?? 0, "hanger")}
         icon={<Anchor className="h-4 w-4" aria-hidden="true" />}
         testId="takeoff-group-hangers"
         isEmpty={!hangerSchedule || hangerSchedule.lines.length === 0}
@@ -253,7 +245,9 @@ export function MaterialTakeoffTab() {
                     {formatDiameter(line.nominalIn, line.materialId, displayUnitSystem)} ·{" "}
                     {formatPipeLength(line.totalLengthFt, displayUnitSystem)}
                   </span>
-                  <span className="shrink-0 font-bold text-slate-900">{line.hangerCount} hangers</span>
+                  <span className="shrink-0 font-bold text-slate-900">
+                    {pluralize(line.hangerCount, "hanger")}
+                  </span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
                   <span>Max spacing: {formatPipeLength(line.maxHangerSpacingFt, displayUnitSystem)}</span>

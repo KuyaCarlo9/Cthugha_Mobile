@@ -287,6 +287,7 @@ export function RemoteAreaAndAssumptionsL2(props: RemoteAreaAndAssumptionsL2Prop
                 fontWeight: 700,
                 padding: "2px 8px",
                 borderRadius: "9999px",
+                whiteSpace: "nowrap",
                 backgroundColor: standpipe.governsOverSprinkler ? "#e0f2fe" : "#f1f5f9",
                 color: standpipe.governsOverSprinkler ? "#0369a1" : "#334155",
               }}
@@ -376,6 +377,7 @@ export function RemoteAreaAndAssumptionsL2(props: RemoteAreaAndAssumptionsL2Prop
                   fontWeight: 700,
                   padding: "2px 8px",
                   borderRadius: "9999px",
+                  whiteSpace: "nowrap",
                   backgroundColor: npsh.cavitationRisk ? "#fef3c7" : "#dcfce7",
                   color: npsh.cavitationRisk ? "#92400e" : "#166534",
                 }}
@@ -741,7 +743,7 @@ export function RemoteAreaAndAssumptionsL2(props: RemoteAreaAndAssumptionsL2Prop
         </div>
 
         {lastResult && lastResult.assumptions.length > 0 ? (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
             {lastResult.assumptions.map((item) => {
               const palette = KIND_STYLES[item.kind];
               const formattedValue = formatAssumptionValue(item, displayUnitSystem);
@@ -755,52 +757,78 @@ export function RemoteAreaAndAssumptionsL2(props: RemoteAreaAndAssumptionsL2Prop
                     border: `1px solid ${palette.border}`,
                     backgroundColor: palette.bg,
                     color: palette.text,
-                    borderRadius: "9999px",
-                    padding: "5px 10px",
+                    borderRadius: "10px",
+                    padding: "8px 12px",
                     fontSize: "12px",
-                    display: "inline-flex",
+                    display: "flex",
+                    flexWrap: "wrap",
                     alignItems: "center",
-                    gap: "6px",
-                    lineHeight: 1.3,
+                    justifyContent: "space-between",
+                    gap: "6px 10px",
+                    lineHeight: 1.35,
                   }}
                 >
-                  <span
+                  <div
                     style={{
-                      fontWeight: 700,
-                      fontSize: "10px",
-                      backgroundColor: palette.tagBg,
-                      padding: "2px 5px",
-                      borderRadius: "4px",
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      gap: "6px",
+                      minWidth: 0,
+                      flex: "1 1 200px",
                     }}
                   >
-                    {KIND_TAG[item.kind]}
-                  </span>
-                  <span style={{ fontWeight: 600 }}>{item.label}:</span>
-                  <span>{formattedValue}</span>
-                  {item.kind === "USER_OVERRIDE" ? (
-                    <button
-                      type="button"
-                      data-testid={`reset-assumption-${item.id}`}
-                      aria-label={`Reset ${item.label}`}
-                      onClick={() => handleReset(item.id)}
+                    <span
                       style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "3px",
-                        border: "1px solid #d97706",
-                        backgroundColor: "#ffffff",
-                        color: "#92400e",
-                        borderRadius: "9999px",
-                        padding: "1px 7px",
-                        fontSize: "11px",
                         fontWeight: 700,
-                        cursor: "pointer",
+                        fontSize: "10px",
+                        backgroundColor: palette.tagBg,
+                        padding: "2px 6px",
+                        borderRadius: "6px",
+                        whiteSpace: "nowrap",
+                        flexShrink: 0,
                       }}
                     >
-                      <RotateCcw size={11} aria-hidden="true" />
-                      Reset
-                    </button>
-                  ) : null}
+                      {KIND_TAG[item.kind]}
+                    </span>
+                    <span style={{ fontWeight: 600 }}>{item.label}:</span>
+                  </div>
+                  <div
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      flexShrink: 0,
+                      marginLeft: "auto",
+                    }}
+                  >
+                    <span style={{ fontWeight: 700, whiteSpace: "nowrap" }}>{formattedValue}</span>
+                    {item.kind === "USER_OVERRIDE" ? (
+                      <button
+                        type="button"
+                        data-testid={`reset-assumption-${item.id}`}
+                        aria-label={`Reset ${item.label}`}
+                        onClick={() => handleReset(item.id)}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "3px",
+                          border: "1px solid #d97706",
+                          backgroundColor: "#ffffff",
+                          color: "#92400e",
+                          borderRadius: "8px",
+                          padding: "2px 8px",
+                          fontSize: "11px",
+                          fontWeight: 700,
+                          whiteSpace: "nowrap",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <RotateCcw size={11} aria-hidden="true" />
+                        Reset
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               );
             })}

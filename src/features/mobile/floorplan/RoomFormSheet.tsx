@@ -258,6 +258,7 @@ export function RoomFormSheet({ isOpen, floorId, editingRoom, onClose }: RoomFor
       </label>
       <select
         id={id}
+        name={id}
         data-testid={tid}
         value={val}
         className="rfs-i"
@@ -289,6 +290,7 @@ export function RoomFormSheet({ isOpen, floorId, editingRoom, onClose }: RoomFor
       </label>
       <input
         id={id}
+        name={id}
         data-testid={tid}
         type={num ? "number" : "text"}
         step={num ? "any" : undefined}
@@ -376,6 +378,8 @@ export function RoomFormSheet({ isOpen, floorId, editingRoom, onClose }: RoomFor
                   {(["x", "y"] as const).map((ax) => (
                     <input
                       key={ax}
+                      id={`rf-v-${i}-${ax}`}
+                      name={`rf-v-${i}-${ax}`}
                       type="number"
                       step="any"
                       inputMode="decimal"

@@ -83,6 +83,7 @@ function PhaseGanttCard({
           </label>
           <input
             id={durationInputId}
+            name={durationInputId}
             type="number"
             min={1}
             step={1}
@@ -108,6 +109,7 @@ function PhaseGanttCard({
           </label>
           <input
             id={weightInputId}
+            name={weightInputId}
             type="number"
             min={0}
             max={100}
@@ -194,6 +196,7 @@ export function ProgramOfWorksTab() {
             </label>
             <input
               id="pow-start-date-input"
+              name="pow-start-date-input"
               type="date"
               data-testid="pow-start-date-input"
               value={startDateIso}

@@ -1,5 +1,5 @@
 import { scaleLinear, scalePow } from "d3-scale";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { evaluateFirePumpTotalPressureAtFlow } from "../../engine/equipment";
 import { gpmToLpm, psiToBar } from "../../engine/units";
 import type { AFSSResult } from "../../schema/afss.schema";
@@ -12,9 +12,9 @@ export interface SupplyDemandChartL2Props {
   displayUnitSystem?: DisplayUnitSystem;
 }
 
-const CHART_WIDTH = 740;
-const CHART_HEIGHT = 340;
-const MARGIN = { top: 28, right: 32, bottom: 52, left: 66 };
+const CHART_WIDTH = 400;
+const CHART_HEIGHT = 250;
+const MARGIN = { top: 22, right: 18, bottom: 48, left: 54 };
 const PLOT_WIDTH = CHART_WIDTH - MARGIN.left - MARGIN.right;
 const PLOT_HEIGHT = CHART_HEIGHT - MARGIN.top - MARGIN.bottom;
 
@@ -71,7 +71,7 @@ function buildFlowTicks(maxFlowDisplay: number, xScale: (v: number) => number): 
   let lastX = xScale(0);
   for (let i = 1; i < candidates.length; i++) {
     const px = xScale(candidates[i]);
-    if (px - lastX >= 46) {
+    if (px - lastX >= 56) {
       filtered.push(candidates[i]);
       lastX = px;
     }
@@ -82,6 +82,7 @@ function buildFlowTicks(maxFlowDisplay: number, xScale: (v: number) => number): 
 export function SupplyDemandChartL2(props: SupplyDemandChartL2Props) {
   const titleId = useId();
   const clipId = useId();
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
   const storeInputReadiness = useAFSSStore((s) => s.inputReadiness);
@@ -210,6 +211,25 @@ export function SupplyDemandChartL2(props: SupplyDemandChartL2Props) {
   const hoveredDemandPt = hoveredIndex !== null ? curves.systemDemandPoints[hoveredIndex] : undefined;
   const hoveredSupplyPt = hoveredIndex !== null ? curves.supplyPoints[hoveredIndex] : undefined;
 
+  const inspectAtClientX = (clientX: number) => {
+    const svgEl = svgRef.current;
+    if (!svgEl || curves.systemDemandPoints.length === 0) return;
+    const rect = svgEl.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const viewBoxX = ((clientX - rect.left) / rect.width) * CHART_WIDTH;
+    let bestIdx = 0;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < curves.systemDemandPoints.length; i++) {
+      const px = xScale(toDisplayFlow(curves.systemDemandPoints[i].flowGpm, displayUnitSystem));
+      const dist = Math.abs(px - viewBoxX);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    setHoveredIndex(bestIdx);
+  };
+
   return (
     <section
       data-testid="supply-demand-chart"
@@ -286,10 +306,17 @@ export function SupplyDemandChartL2(props: SupplyDemandChartL2Props) {
 
       <div style={{ width: "100%", overflow: "hidden" }}>
         <svg
+          ref={svgRef}
           viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
           role="img"
           aria-labelledby={titleId}
-          style={{ width: "100%", height: "auto", display: "block" }}
+          style={{ width: "100%", height: "auto", display: "block", touchAction: "pan-y" }}
+          onPointerDown={(e) => inspectAtClientX(e.clientX)}
+          onPointerMove={(e) => {
+            if (e.pointerType === "touch" || e.buttons > 0) {
+              inspectAtClientX(e.clientX);
+            }
+          }}
           onMouseLeave={() => setHoveredIndex(null)}
         >
           <title id={titleId}>
@@ -314,7 +341,7 @@ export function SupplyDemandChartL2(props: SupplyDemandChartL2Props) {
                   stroke="#e2e8f0"
                   strokeWidth={1}
                 />
-                <text x={MARGIN.left - 8} y={y + 4} textAnchor="end" fontSize="11" fill="#475569">
+                <text x={MARGIN.left - 8} y={y + 4} textAnchor="end" fontSize="14" fill="#475569">
                   {displayUnitSystem === "SI" ? tick.toFixed(1) : Math.round(tick)}
                 </text>
               </g>
@@ -336,9 +363,9 @@ export function SupplyDemandChartL2(props: SupplyDemandChartL2Props) {
                 />
                 <text
                   x={x}
-                  y={MARGIN.top + PLOT_HEIGHT + 18}
+                  y={MARGIN.top + PLOT_HEIGHT + 20}
                   textAnchor="middle"
-                  fontSize="11"
+                  fontSize="14"
                   fill="#475569"
                 >
                   {Math.round(tick).toLocaleString("en-US")}
@@ -370,20 +397,20 @@ export function SupplyDemandChartL2(props: SupplyDemandChartL2Props) {
             x={MARGIN.left + PLOT_WIDTH / 2}
             y={CHART_HEIGHT - 8}
             textAnchor="middle"
-            fontSize="12"
+            fontSize="13"
             fontWeight={600}
             fill="#334155"
           >
             Flow Q ({flowUnitLabel}) — N¹·⁸⁵ Hydraulic Scale
           </text>
           <text
-            x={18}
+            x={16}
             y={MARGIN.top + PLOT_HEIGHT / 2}
             textAnchor="middle"
-            fontSize="12"
+            fontSize="13"
             fontWeight={600}
             fill="#334155"
-            transform={`rotate(-90 18 ${MARGIN.top + PLOT_HEIGHT / 2})`}
+            transform={`rotate(-90 16 ${MARGIN.top + PLOT_HEIGHT / 2})`}
           >
             Pressure P ({pressureUnitLabel})
           </text>
@@ -418,8 +445,8 @@ export function SupplyDemandChartL2(props: SupplyDemandChartL2Props) {
             const labelColor = cushionPsi >= demand.safetyMarginPsi - 1e-6 ? "#15803d" : "#b45309";
             const haloStroke = cushionPsi >= demand.safetyMarginPsi - 1e-6 ? "#bbf7d0" : "#fde68a";
             const cushionLabel = `ΔP ${cushionPsi >= 0 ? "+" : ""}${formatPressure(cushionPsi, displayUnitSystem)}`;
-            const pillWidth = Math.max(82, cushionLabel.length * 6.8 + 14);
-            const pillHeight = 20;
+            const pillWidth = Math.max(88, cushionLabel.length * 7.4 + 16);
+            const pillHeight = 22;
             const labelX = Math.min(operatingX + 10, MARGIN.left + PLOT_WIDTH - pillWidth - 4);
             const labelCenterY = (demandY + supplyY) / 2;
             return (
@@ -460,7 +487,7 @@ export function SupplyDemandChartL2(props: SupplyDemandChartL2Props) {
                   stroke={haloStroke}
                   strokeWidth={1}
                 />
-                <text x={labelX} y={labelCenterY + 4} fontSize="11" fontWeight={700} fill={labelColor}>
+                <text x={labelX} y={labelCenterY + 4} fontSize="12" fontWeight={700} fill={labelColor}>
                   {cushionLabel}
                 </text>
               </g>
@@ -547,7 +574,7 @@ export function SupplyDemandChartL2(props: SupplyDemandChartL2Props) {
             </span>
           </>
         ) : (
-          <span>Hover over the curve to inspect Supply vs. Demand pressures across flow rates.</span>
+          <span>Tap or drag along the curve to inspect supply vs. demand.</span>
         )}
       </div>
     </section>

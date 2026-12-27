@@ -14,7 +14,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { type ComponentType, useState } from "react";
+import { type ComponentType, useEffect, useRef, useState } from "react";
 import { formatValueForDisplay } from "../../../engine/units";
 import {
   exportCombinedSubmittalPackagePdf,
@@ -96,6 +96,15 @@ export function DeliverablesHub({ onExportFullPackage, onExportSingleSheet }: De
   const [pending, setPending] = useState<ExportScope | null>(null);
   const [exporting, setExporting] = useState(false);
   const [prog, setProg] = useState({ pct: 0, label: "" });
+  const tabRefs = useRef<Partial<Record<DeliverableTabId, HTMLButtonElement | null>>>({});
+
+  useEffect(() => {
+    tabRefs.current[activeTab]?.scrollIntoView?.({
+      inline: "nearest",
+      block: "nearest",
+      behavior: "smooth",
+    });
+  }, [activeTab]);
 
   const spatial = lastResult.payload?.spatialViolations ?? [];
   const flags = lastResult.flags;
@@ -190,29 +199,47 @@ export function DeliverablesHub({ onExportFullPackage, onExportSingleSheet }: De
         </dl>
       </header>
 
-      <div
-        data-testid="deliverables-tab-bar"
-        role="tablist"
-        aria-label="Deliverable sheets"
-        className="flex gap-1.5 overflow-x-auto pb-1"
-      >
-        {TABS.map(([id, label, Icon]) => {
-          const on = activeTab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={on}
-              data-testid={`deliverable-tab-${id}`}
-              onClick={() => setActiveTab(id)}
-              className={`${TAB_CLS} ${on ? "border-sky-700 bg-sky-700 text-white shadow-xs" : "border-slate-300 bg-white text-slate-700"}`}
-            >
-              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{label}</span>
-            </button>
-          );
-        })}
+      <div className="relative">
+        <div
+          data-testid="deliverables-tab-bar"
+          role="tablist"
+          aria-label="Deliverable sheets"
+          className="flex gap-1.5 overflow-x-auto pb-1"
+          style={{ paddingRight: "20px" }}
+        >
+          {TABS.map(([id, label, Icon]) => {
+            const on = activeTab === id;
+            return (
+              <button
+                key={id}
+                ref={(el) => {
+                  tabRefs.current[id] = el;
+                }}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                data-testid={`deliverable-tab-${id}`}
+                onClick={() => setActiveTab(id)}
+                className={`${TAB_CLS} ${on ? "border-sky-700 bg-sky-700 text-white shadow-xs" : "border-slate-300 bg-white text-slate-700"}`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            top: 0,
+            right: 0,
+            bottom: 0,
+            width: "24px",
+            pointerEvents: "none",
+            background: "linear-gradient(to left, #f8fafc, transparent)",
+          }}
+        />
       </div>
 
       <div role="tabpanel" data-testid="deliverable-tab-panel" className="min-w-0">

@@ -22,8 +22,18 @@ const DEFAULT_FLOOR: FloorLevelSpec = {
   sortOrder: 0,
 };
 const hazTag = (k: string) => (k === "STORAGE_OVER_12FT" ? "STG>12'" : k === "EXCLUDED" ? "EXCL" : k);
+const formatFloorLabel = (fl: FloorLevelSpec) => {
+  const raw = (fl.name || fl.id || "").trim();
+  if (/^floor[-_\s]+/i.test(raw)) {
+    return raw
+      .replace(/^floor[-_\s]+/i, "")
+      .replace(/[-_]+/g, " ")
+      .toUpperCase();
+  }
+  return raw || "1F";
+};
 const CSS =
-  ".bp-wrap{display:flex;flex-direction:column;gap:10px}.bp-frame{border-radius:12px;overflow:hidden;border:2px solid #1e40af;background:#0a2463;color:#fff}.bp-svg{width:100%;height:265px;display:block;background:#0a2463}.bp-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-top:1px solid rgba(186,230,253,.35);background:#071a4a;font-size:11px;color:#e0f2fe}.bp-scale{display:inline-flex;align-items:center;gap:6px;font-weight:700}.bp-tick{display:inline-block;width:28px;height:4px;border-left:2px solid #fff;border-right:2px solid #fff;border-bottom:2px solid #fff}.bp-hdr{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}.bp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.bp-cell{border:1px solid #cbd5e1;border-radius:8px;padding:7px 9px;background:#f8fafc;min-width:0}.bp-lbl{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#475569;margin-bottom:2px}.bp-val{font-size:12px;font-weight:700;color:#0f172a;word-break:break-word}.bp-t1{text-anchor:middle;fill:#fff;font-weight:700}.bp-t2{text-anchor:middle;fill:#bae6fd;font-weight:600}.bp-rm{fill:rgba(56,189,248,.11);stroke:#e0f2fe}.bp-rmx{fill:rgba(148,163,184,.14);stroke:#e0f2fe}.bp-ln{stroke-linecap:round}.bp-p-r{stroke:#fca5a5}.bp-p-b{stroke:#7dd3fc}.bp-p-m{stroke:#fff}.bp-hd{fill:#fff;stroke:#0a2463}.bp-hc{fill:#0284c7}.bp-r1{fill:#0a2463;stroke:#fbbf24}.bp-r2{fill:#fbbf24}.bp-rt{text-anchor:middle;fill:#fde68a;font-weight:800}.bp-gp{fill:none;stroke:rgba(147,197,253,.2)}";
+  ".bp-wrap{display:flex;flex-direction:column;gap:10px}.bp-frame{border-radius:12px;overflow:hidden;border:2px solid #1e40af;background:#0a2463;color:#fff}.bp-svg{width:100%;height:265px;display:block;background:#0a2463}.bp-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-top:1px solid rgba(186,230,253,.35);background:#071a4a;font-size:11px;color:#e0f2fe}.bp-scale{display:inline-flex;align-items:center;gap:6px;font-weight:700}.bp-tick{display:inline-block;width:28px;height:4px;border-left:2px solid #fff;border-right:2px solid #fff;border-bottom:2px solid #fff}.bp-hdr{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}.bp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.bp-cell{border:1px solid #cbd5e1;border-radius:8px;padding:7px 9px;background:#f8fafc;min-width:0}.bp-lbl{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#475569;margin-bottom:2px}.bp-val{font-size:12px;font-weight:700;color:#0f172a;word-break:break-word}.bp-t1{text-anchor:middle;dominant-baseline:central;fill:#fff;font-weight:700;pointer-events:none}.bp-t2{text-anchor:middle;dominant-baseline:central;fill:#bae6fd;font-weight:600;pointer-events:none}.bp-rm{fill:rgba(56,189,248,.11);stroke:#e0f2fe}.bp-rmx{fill:rgba(148,163,184,.14);stroke:#e0f2fe}.bp-ln{stroke-linecap:round}.bp-p-r{stroke:#fca5a5}.bp-p-b{stroke:#7dd3fc}.bp-p-m{stroke:#fff}.bp-hd{fill:#fff;stroke:#0a2463}.bp-hc{fill:#0284c7}.bp-r1{fill:#0a2463;stroke:#fbbf24}.bp-r2{fill:#fbbf24}.bp-rt{text-anchor:middle;fill:#fde68a;font-weight:800}.bp-gp{fill:none;stroke:rgba(147,197,253,.2)}";
 
 function buildSchematic(
   haz: string,
@@ -68,13 +78,23 @@ function buildSchematic(
 }
 
 function fitBox(sc: BpScene): ViewBoxRect {
-  const pts = [...sc.rooms.flatMap((r) => r.verticesFt), ...sc.heads, sc.riser];
-  if (!pts.length) return { minX: -8, minY: -8, width: 64, height: 48 };
+  const roomVerts = sc.rooms.flatMap((r) => r.verticesFt);
+  const pts = [...roomVerts, ...sc.heads, sc.riser];
+  if (!pts.length) return { minX: -12, minY: -10, width: 72, height: 52 };
   const [xs, ys] = [pts.map((p) => p.xFt), pts.map((p) => p.yFt)];
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const [sx, sy] = [Math.max(24, x1 - x0), Math.max(18, y1 - y0)];
-  const pad = Math.max(6, Math.max(sx, sy) * 0.14);
-  return { minX: x0 - pad, minY: y0 - pad, width: sx + pad * 2, height: sy + pad * 2 };
+  const spanX = Math.max(24, x1 - x0);
+  const spanY = Math.max(18, y1 - y0);
+  const padX = Math.max(12, spanX * 0.16);
+  const padY = Math.max(10, spanY * 0.16);
+  const roomMinX = roomVerts.length ? Math.min(...roomVerts.map((p) => p.xFt)) : x0;
+  const extraLeft = roomVerts.length > 0 && sc.riser.xFt < roomMinX - 0.1 ? Math.max(6, padX * 0.5) : 0;
+  return {
+    minX: x0 - padX - extraLeft,
+    minY: y0 - padY,
+    width: spanX + padX * 2 + extraLeft,
+    height: spanY + padY * 2,
+  };
 }
 
 const scaleText = (wFt: number, sys: DisplayUnitSystem) =>
@@ -175,19 +195,22 @@ export function BlueprintPreviewTab() {
         >
           <Layers size={14} aria-hidden="true" /> All Floors ({floors.length})
         </button>
-        {floors.map((fl) => (
-          <button
-            key={fl.id}
-            type="button"
-            data-testid={`blueprint-floor-${fl.id}`}
-            className={`mobile-chip${floorId === fl.id ? " mobile-chip--active" : ""}`}
-            aria-pressed={floorId === fl.id}
-            aria-label={`Show ${fl.name} blueprint`}
-            onClick={() => setSelFloor(fl.id)}
-          >
-            {fl.name}
-          </button>
-        ))}
+        {floors.map((fl) => {
+          const flLabel = formatFloorLabel(fl);
+          return (
+            <button
+              key={fl.id}
+              type="button"
+              data-testid={`blueprint-floor-${fl.id}`}
+              className={`mobile-chip${floorId === fl.id ? " mobile-chip--active" : ""}`}
+              aria-pressed={floorId === fl.id}
+              aria-label={`Show ${flLabel} blueprint`}
+              onClick={() => setSelFloor(fl.id)}
+            >
+              {flLabel}
+            </button>
+          );
+        })}
       </div>
       <div className="bp-frame">
         <svg
@@ -204,9 +227,7 @@ export function BlueprintPreviewTab() {
           </defs>
           <rect x={vb.minX} y={vb.minY} width={vb.width} height={vb.height} fill="url(#bp-grid)" />
           {scene.rooms.map((rm) => {
-            const c = computePolygonCentroid(rm.verticesFt);
             const ex = rm.sprinklerType === "EXCLUDED";
-            const hz = ex ? "EXCLUDED" : (rm.hazardClass ?? inp.hazardClass);
             const pts = rm.verticesFt.map((v) => `${v.xFt},${v.yFt}`).join(" ");
             return (
               <g key={rm.id}>
@@ -216,12 +237,6 @@ export function BlueprintPreviewTab() {
                   strokeWidth={sw * 1.3}
                   strokeDasharray={ex ? `${sw * 3} ${sw * 2}` : undefined}
                 />
-                <text className="bp-t1" x={c.xFt} y={c.yFt - fs * 0.55} fontSize={fs * 0.95}>
-                  {rm.label}
-                </text>
-                <text className="bp-t2" x={c.xFt} y={c.yFt + fs * 0.7} fontSize={fs * 0.8}>
-                  {hazTag(hz)}
-                </text>
               </g>
             );
           })}
@@ -243,6 +258,50 @@ export function BlueprintPreviewTab() {
               RISER
             </text>
           </g>
+          <g data-testid="blueprint-room-labels-layer" style={{ pointerEvents: "none" }}>
+            {scene.rooms.map((rm) => {
+              if (!rm.verticesFt.length) return null;
+              const ex = rm.sprinklerType === "EXCLUDED";
+              const hz = hazTag(ex ? "EXCLUDED" : (rm.hazardClass ?? inp.hazardClass));
+              const xs = rm.verticesFt.map((v) => v.xFt);
+              const ys = rm.verticesFt.map((v) => v.yFt);
+              const [rMinX, rMaxX] = [Math.min(...xs), Math.max(...xs)];
+              const [rMinY, rMaxY] = [Math.min(...ys), Math.max(...ys)];
+              const rH = Math.max(0, rMaxY - rMinY);
+              const c = computePolygonCentroid(rm.verticesFt);
+              const nameFs = fs * 0.85;
+              const hazFs = fs * 0.68;
+              const pillW = Math.max(rm.label.length * nameFs * 0.56, hz.length * hazFs * 0.56) + fs * 1.1;
+              const pillH = fs * 2.15;
+              const labelX =
+                rMaxX - rMinX > pillW + sw * 2
+                  ? Math.max(rMinX + pillW / 2 + sw, Math.min(rMaxX - pillW / 2 - sw, c.xFt))
+                  : c.xFt;
+              const offset = Math.min(rH * 0.28, pillH / 2 + Math.max(fs * 0.35, sw * 2.5));
+              const labelY = rH > pillH * 1.4 ? rMinY + offset : c.yFt;
+              return (
+                <g key={rm.id} data-testid={`blueprint-room-label-${rm.id}`}>
+                  <rect
+                    x={labelX - pillW / 2}
+                    y={labelY - pillH / 2}
+                    width={pillW}
+                    height={pillH}
+                    rx={fs * 0.35}
+                    ry={fs * 0.35}
+                    fill="rgba(15, 23, 42, 0.86)"
+                    stroke="#38bdf8"
+                    strokeWidth={sw * 0.85}
+                  />
+                  <text className="bp-t1" x={labelX} y={labelY - fs * 0.42} fontSize={nameFs}>
+                    {rm.label}
+                  </text>
+                  <text className="bp-t2" x={labelX} y={labelY + fs * 0.46} fontSize={hazFs}>
+                    {hz}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
         </svg>
         <div className="bp-bar" data-testid="blueprint-scale-note">
           <span className="bp-scale">
@@ -258,7 +317,7 @@ export function BlueprintPreviewTab() {
         <div className="bp-hdr">
           <span style={{ fontSize: 12, fontWeight: 800, color: "#0f172a" }}>SHEET FP-01 · TITLE BLOCK</span>
           <span className="mobile-pill mobile-pill--info">
-            {inp.hazardClass} · {inp.systemType.toUpperCase()}
+            {hazTag(inp.hazardClass)} · {inp.systemType.replace(/_/g, " ").toUpperCase()}
           </span>
         </div>
         <div className="bp-grid">

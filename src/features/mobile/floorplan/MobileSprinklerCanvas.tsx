@@ -37,17 +37,27 @@ const SHEET =
   ".msc-r{display:flex;flex-direction:column;gap:8px;width:100%}.msc-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.msc-b{min-width:44px;min-height:44px;padding:0 10px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}.msc-on{background:#0284c7;border-color:#0369a1;color:#fff}.msc-del{background:#fee2e2;border-color:#fca5a5;color:#991b1b}.msc-svg{width:100%;height:320px;border-radius:12px;border:1px solid #cbd5e1;background:#f8fafc;touch-action:none;user-select:none;display:block}.msc-tag{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:#dcfce7;color:#166534}.msc-err{background:#fee2e2;color:#991b1b}.msc-card{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:10px;border:1px solid #cbd5e1;background:#fff}.msc-t{text-anchor:middle;dominant-baseline:central;font-weight:600;pointer-events:none}.msc-p{cursor:pointer}.msc-rm{fill:rgba(226,232,240,.45);stroke:#94a3b8}.msc-rmx{stroke:#64748b;opacity:.65}.msc-c{fill:rgba(16,185,129,.12);stroke:#10b981;pointer-events:none}.msc-cb{fill:rgba(239,68,68,.12);stroke:#ef4444}.msc-ring{fill:none;stroke:#f59e0b}.msc-info{font-size:12px;color:#0f172a;line-height:1.4}";
 
 function fitBox(rooms: RoomPolygon[], nodes: GraphNode[]): ViewBoxRect {
-  const all = [...rooms.flatMap((r) => r.verticesFt), ...nodes];
-  if (!all.length) return { minX: -8, minY: -8, width: 64, height: 48 };
+  const roomVerts = rooms.flatMap((r) => r.verticesFt);
+  const all = [...roomVerts, ...nodes];
+  if (!all.length) return { minX: -12, minY: -10, width: 72, height: 52 };
   const [xs, ys] = [all.map((p) => p.xFt), all.map((p) => p.yFt)];
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const spanX = Math.max(24, x1 - x0);
+  const spanY = Math.max(20, y1 - y0);
+  const padX = Math.max(12, spanX * 0.16);
+  const padY = Math.max(10, spanY * 0.16);
+  const roomMinX = roomVerts.length ? Math.min(...roomVerts.map((p) => p.xFt)) : x0;
+  const extraLeft =
+    roomVerts.length > 0 && nodes.some((n) => n.xFt < roomMinX - 0.1) ? Math.max(6, padX * 0.5) : 0;
   return {
-    minX: x0 - 8,
-    minY: y0 - 8,
-    width: Math.max(24, x1 - x0) + 16,
-    height: Math.max(20, y1 - y0) + 16,
+    minX: x0 - padX - extraLeft,
+    minY: y0 - padY,
+    width: spanX + padX * 2 + extraLeft,
+    height: spanY + padY * 2,
   };
 }
+
+const hazTag = (k: string) => (k === "STORAGE_OVER_12FT" ? "STG>12'" : k === "EXCLUDED" ? "EXCLUDED" : k);
 
 export function MobileSprinklerCanvas({ floorId, mode }: MobileSprinklerCanvasProps) {
   const s = useAFSSStore();
@@ -117,12 +127,21 @@ export function MobileSprinklerCanvas({ floorId, mode }: MobileSprinklerCanvasPr
   }, [s.canvasShowCoverage, inp, s.lastResult, d.nodes, d.rooms, s.zoneCadMetaById, s.headCadMetaById]);
 
   const [vb, setVb] = useState<ViewBoxRect>(() => fitBox(d.rooms, d.nodes));
+  const nodeCount = d.nodes.length;
+  const hasLayoutNodes = d.heads.length > 0 && d.edges.length > 0;
   const fitRef = useRef({ r: d.rooms, n: d.nodes });
   fitRef.current = { r: d.rooms, n: d.nodes };
+  const prevFitRef = useRef({ floorId, nodeCount, hasLayoutNodes });
   useEffect(() => {
-    void floorId;
-    setVb(fitBox(fitRef.current.r, fitRef.current.n));
-  }, [floorId]);
+    const prev = prevFitRef.current;
+    const floorChanged = prev.floorId !== floorId;
+    const layoutAppeared = !prev.hasLayoutNodes && hasLayoutNodes;
+    const significantNodeDelta = Math.abs(nodeCount - prev.nodeCount) >= 2;
+    prevFitRef.current = { floorId, nodeCount, hasLayoutNodes };
+    if (floorChanged || significantNodeDelta || (layoutAppeared && mode === "AUTO")) {
+      setVb(fitBox(fitRef.current.r, fitRef.current.n));
+    }
+  }, [floorId, nodeCount, hasLayoutNodes, mode]);
 
   const zoom = useCallback(
     (f: number) =>
@@ -254,7 +273,6 @@ export function MobileSprinklerCanvas({ floorId, mode }: MobileSprinklerCanvasPr
         </defs>
         {d.rooms.map((r) => {
           const ex = r.sprinklerType === "EXCLUDED";
-          const c = computePolygonCentroid(r.verticesFt);
           const da = ex ? dash : undefined;
           const rf = ex ? `url(#${hatch})` : undefined;
           return (
@@ -266,9 +284,6 @@ export function MobileSprinklerCanvas({ floorId, mode }: MobileSprinklerCanvasPr
                 strokeWidth={sw * 1.2}
                 strokeDasharray={da}
               />
-              <text x={c.xFt} y={c.yFt} fontSize={fs} fill={ex ? "#475569" : "#334155"} className="msc-t">
-                {ex ? `${r.label} (EXCLUDED)` : r.label}
-              </text>
             </g>
           );
         })}
@@ -336,6 +351,62 @@ export function MobileSprinklerCanvas({ floorId, mode }: MobileSprinklerCanvasPr
             </g>
           );
         })}
+        <g data-testid="sprinkler-room-labels-layer" style={{ pointerEvents: "none" }}>
+          {d.rooms.map((r) => {
+            if (!r.verticesFt.length) return null;
+            const ex = r.sprinklerType === "EXCLUDED";
+            const hazText = hazTag(ex ? "EXCLUDED" : (r.hazardClass ?? inp.hazardClass));
+            const xs = r.verticesFt.map((v) => v.xFt);
+            const ys = r.verticesFt.map((v) => v.yFt);
+            const [rMinX, rMaxX] = [Math.min(...xs), Math.max(...xs)];
+            const [rMinY, rMaxY] = [Math.min(...ys), Math.max(...ys)];
+            const rH = Math.max(0, rMaxY - rMinY);
+            const c = computePolygonCentroid(r.verticesFt);
+            const nameFs = fs * 0.85;
+            const hazFs = fs * 0.68;
+            const pillW = Math.max(r.label.length * nameFs * 0.56, hazText.length * hazFs * 0.56) + fs * 1.1;
+            const pillH = fs * 2.15;
+            const labelX =
+              rMaxX - rMinX > pillW + sw * 2
+                ? Math.max(rMinX + pillW / 2 + sw, Math.min(rMaxX - pillW / 2 - sw, c.xFt))
+                : c.xFt;
+            const offset = Math.min(rH * 0.28, pillH / 2 + Math.max(fs * 0.35, sw * 2.5));
+            const labelY = rH > pillH * 1.4 ? rMinY + offset : c.yFt;
+            return (
+              <g key={r.id} data-testid={`sprinkler-room-label-${r.id}`}>
+                <rect
+                  x={labelX - pillW / 2}
+                  y={labelY - pillH / 2}
+                  width={pillW}
+                  height={pillH}
+                  rx={fs * 0.35}
+                  ry={fs * 0.35}
+                  fill="rgba(255,255,255,0.92)"
+                  stroke="#cbd5e1"
+                  strokeWidth={sw * 0.9}
+                />
+                <text
+                  x={labelX}
+                  y={labelY - fs * 0.42}
+                  fontSize={nameFs}
+                  fill={ex ? "#475569" : "#0f172a"}
+                  className="msc-t"
+                >
+                  {r.label}
+                </text>
+                <text
+                  x={labelX}
+                  y={labelY + fs * 0.46}
+                  fontSize={hazFs}
+                  fill={ex ? "#64748b" : "#475569"}
+                  className="msc-t"
+                >
+                  {hazText}
+                </text>
+              </g>
+            );
+          })}
+        </g>
       </svg>
       {(selN || selE) && (
         <div data-testid="sprinkler-mini-inspector" className="msc-card">

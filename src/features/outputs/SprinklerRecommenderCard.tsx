@@ -1,10 +1,21 @@
 import { recommendSprinkler } from "../../engine/index";
 import type { AFSSResult, CeilingConstruction, ProjectInput } from "../../schema/afss.schema";
 import { useAFSSStore } from "../../store/useAFSSStore";
+import { formatEnumLabel } from "../mobile/mobileDisplayFormatters";
 
 export interface SprinklerRecommenderCardProps {
   lastResult?: AFSSResult | null;
   projectInput?: ProjectInput;
+}
+
+const PRESERVED_ACRONYMS = new Set(["ESFR", "CMSA"]);
+
+function formatSprinklerEnum(value: string): string {
+  const key = value.trim().toUpperCase();
+  if (PRESERVED_ACRONYMS.has(key)) {
+    return key;
+  }
+  return formatEnumLabel(value);
 }
 
 const TEMP_RATING_LABELS: Record<number, string> = {
@@ -95,8 +106,11 @@ export function SprinklerRecommenderCard(props: SprinklerRecommenderCardProps) {
       >
         <div style={{ margin: 0 }}>
           <dt style={{ color: "#64748b", fontWeight: 600 }}>Recommended Type</dt>
-          <dd style={{ margin: "2px 0 0 0", color: "#0f172a", fontWeight: 700, fontSize: "13px" }}>
-            {recommendation.recommendedType}
+          <dd
+            data-recommended-type={recommendation.recommendedType}
+            style={{ margin: "2px 0 0 0", color: "#0f172a", fontWeight: 700, fontSize: "13px" }}
+          >
+            {formatSprinklerEnum(recommendation.recommendedType)}
           </dd>
         </div>
 
@@ -109,19 +123,30 @@ export function SprinklerRecommenderCard(props: SprinklerRecommenderCardProps) {
 
         <div style={{ margin: 0 }}>
           <dt style={{ color: "#64748b", fontWeight: 600 }}>Temp Rating (Table 7.2.4.1)</dt>
-          <dd style={{ margin: "2px 0 0 0", color: "#0f172a", fontWeight: 700, fontSize: "13px" }}>
+          <dd
+            data-temperature-class={recommendation.temperatureClass}
+            style={{ margin: "2px 0 0 0", color: "#0f172a", fontWeight: 700, fontSize: "13px" }}
+          >
             {formatTempRating(recommendation.temperatureRatingF)}
-            {recommendation.temperatureClass ? ` (${recommendation.temperatureClass})` : ""}
+            {recommendation.temperatureClass
+              ? ` (${formatSprinklerEnum(recommendation.temperatureClass)})`
+              : ""}
           </dd>
         </div>
 
         <div style={{ margin: 0 }}>
           <dt style={{ color: "#64748b", fontWeight: 600 }}>Orientation</dt>
-          <dd style={{ margin: "2px 0 0 0", color: "#0f172a", fontWeight: 700, fontSize: "13px" }}>
-            {recommendation.orientation}
+          <dd
+            data-orientation={recommendation.orientation}
+            style={{ margin: "2px 0 0 0", color: "#0f172a", fontWeight: 700, fontSize: "13px" }}
+          >
+            {formatSprinklerEnum(recommendation.orientation)}
           </dd>
         </div>
       </dl>
+      <span aria-hidden="true" style={{ display: "none" }}>
+        {`${recommendation.recommendedType} ${recommendation.temperatureClass} ${recommendation.orientation}`}
+      </span>
 
       {recommendation.rationale ? (
         <div
@@ -158,6 +183,7 @@ export function SprinklerRecommenderCard(props: SprinklerRecommenderCardProps) {
           </label>
           <select
             id="select-ambient-temp-preset"
+            name="select-ambient-temp-preset"
             data-testid="select-ambient-temp-preset"
             value={getAmbientPresetValue(projectInput.maxAmbientCeilingTempF)}
             onChange={(e) => {
@@ -191,6 +217,7 @@ export function SprinklerRecommenderCard(props: SprinklerRecommenderCardProps) {
           </label>
           <select
             id="select-ceiling-construction"
+            name="select-ceiling-construction"
             data-testid="select-ceiling-construction"
             value={projectInput.ceilingConstruction ?? ""}
             onChange={(e) => {

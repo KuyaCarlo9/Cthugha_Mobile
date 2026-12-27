@@ -1,7 +1,8 @@
 import { AlertCircle, PackageOpen, RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { PricedBoqLine, SubmittalCurrency } from "../../../schema/v5Submittal.schema";
-import { useAFSSStore } from "../../../store/useAFSSStore";
+import type { FloorLevelSpec, PricedBoqLine, SubmittalCurrency } from "../../../schema/v5Submittal.schema";
+import { type DisplayUnitSystem, useAFSSStore } from "../../../store/useAFSSStore";
+import { formatEquipmentTextForUnits, formatPipeQuantityForUnits } from "../mobileDisplayFormatters";
 
 function formatMoney(amount: number, currency: SubmittalCurrency): string {
   const symbol = currency === "USD" ? "$" : "₱";
@@ -15,11 +16,20 @@ function formatMoney(amount: number, currency: SubmittalCurrency): string {
 interface BoqLineCardProps {
   line: PricedBoqLine;
   currency: SubmittalCurrency;
+  unitSystem: DisplayUnitSystem;
+  floors?: readonly FloorLevelSpec[];
   onOverrideChange: (itemCode: string, unitPrice: number) => void;
   onResetLine: (itemCode: string) => void;
 }
 
-function BoqLineCard({ line, currency, onOverrideChange, onResetLine }: BoqLineCardProps) {
+function BoqLineCard({
+  line,
+  currency,
+  unitSystem,
+  floors,
+  onOverrideChange,
+  onResetLine,
+}: BoqLineCardProps) {
   const [draft, setDraft] = useState(() => String(line.unitPrice));
   const [isFocused, setIsFocused] = useState(false);
 
@@ -30,6 +40,9 @@ function BoqLineCard({ line, currency, onOverrideChange, onResetLine }: BoqLineC
   }, [line.unitPrice, isFocused]);
 
   const symbol = currency === "USD" ? "$" : "₱";
+  const displayDescription = formatEquipmentTextForUnits(line.description, unitSystem, floors);
+  const displaySpecification = formatEquipmentTextForUnits(line.specification, unitSystem, floors);
+  const displayQty = formatPipeQuantityForUnits(line.quantity, line.unit, unitSystem);
 
   const handleInputChange = (raw: string) => {
     setDraft(raw);
@@ -73,8 +86,8 @@ function BoqLineCard({ line, currency, onOverrideChange, onResetLine }: BoqLineC
               </span>
             ) : null}
           </div>
-          <h3 className="mt-1 text-sm font-semibold leading-snug text-slate-900">{line.description}</h3>
-          <p className="mt-0.5 text-xs text-slate-600">{line.specification}</p>
+          <h3 className="mt-1 text-sm font-semibold leading-snug text-slate-900">{displayDescription}</h3>
+          <p className="mt-0.5 text-xs text-slate-600">{displaySpecification}</p>
         </div>
 
         <div className="shrink-0 text-right">
@@ -87,13 +100,16 @@ function BoqLineCard({ line, currency, onOverrideChange, onResetLine }: BoqLineC
         <div>
           <div className="text-[11px] font-medium text-slate-500">Quantity</div>
           <div className="mt-1 text-sm font-semibold text-slate-900">
-            {line.quantity.toLocaleString("en-US", { maximumFractionDigits: 2 })} {line.unit}
+            {displayQty.quantity.toLocaleString("en-US", { maximumFractionDigits: 2 })} {displayQty.unit}
           </div>
         </div>
 
         <div>
           <div className="flex items-center justify-between gap-1">
-            <label htmlFor={`boq-price-${line.itemCode}`} className="text-[11px] font-medium text-slate-600">
+            <label
+              htmlFor={`boq-unit-price-${line.itemCode}`}
+              className="text-[11px] font-medium text-slate-600"
+            >
               Unit Price ({symbol})
             </label>
             {line.isOverridden ? (
@@ -101,7 +117,7 @@ function BoqLineCard({ line, currency, onOverrideChange, onResetLine }: BoqLineC
                 type="button"
                 data-testid={`boq-reset-line-${line.itemCode}`}
                 onClick={() => onResetLine(line.itemCode)}
-                aria-label={`Reset unit price for ${line.description}`}
+                aria-label={`Reset unit price for ${displayDescription}`}
                 className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
               >
                 <RotateCcw className="h-3 w-3" aria-hidden="true" />
@@ -110,7 +126,8 @@ function BoqLineCard({ line, currency, onOverrideChange, onResetLine }: BoqLineC
             ) : null}
           </div>
           <input
-            id={`boq-price-${line.itemCode}`}
+            id={`boq-unit-price-${line.itemCode}`}
+            name={`boqUnitPrice_${line.itemCode}`}
             data-testid={`boq-unit-price-${line.itemCode}`}
             type="number"
             inputMode="decimal"
@@ -120,7 +137,7 @@ function BoqLineCard({ line, currency, onOverrideChange, onResetLine }: BoqLineC
             onFocus={() => setIsFocused(true)}
             onBlur={handleBlur}
             onChange={(e) => handleInputChange(e.target.value)}
-            aria-label={`Unit price in ${currency} for ${line.description}`}
+            aria-label={`Unit price in ${currency} for ${displayDescription}`}
             className="mt-1 min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-right text-sm font-semibold text-slate-900 focus:border-sky-600 focus:outline-none"
           />
         </div>
@@ -132,6 +149,7 @@ function BoqLineCard({ line, currency, onOverrideChange, onResetLine }: BoqLineC
 export function DetailedBoqTab() {
   const projectInput = useAFSSStore((s) => s.projectInput);
   const lastResult = useAFSSStore((s) => s.lastResult);
+  const displayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
   const setSubmittalCurrency = useAFSSStore((s) => s.setSubmittalCurrency);
   const setUnitPriceOverride = useAFSSStore((s) => s.setUnitPriceOverride);
   const clearUnitPriceOverride = useAFSSStore((s) => s.clearUnitPriceOverride);
@@ -261,6 +279,8 @@ export function DetailedBoqTab() {
                 key={line.itemCode}
                 line={line}
                 currency={pricedBoq.currency}
+                unitSystem={displayUnitSystem}
+                floors={projectInput.floors}
                 onOverrideChange={setUnitPriceOverride}
                 onResetLine={clearUnitPriceOverride}
               />

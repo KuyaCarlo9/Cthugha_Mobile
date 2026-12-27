@@ -1,6 +1,6 @@
 # Project Handoff
-- **Updated:** 2026-12-27 23:51
-- **Milestone:** v5.0.1 Update — V501-P2 (SI/US Readability, Label Cleanup & Canvas Polish) | Ledger: GM-01..GM-58
+- **Updated:** 2026-12-28 00:00
+- **Milestone:** v5.0.1 Update — V501-P3 (E2E, Live Audit, Tag & Deploy) | Ledger: GM-01..GM-58
 - **Status:** In Progress
 - **Autopilot:** Strikes: 0/3 | Watchdog: Inactive
 
@@ -9,20 +9,18 @@
 - Auto-sync Floor Plan `hazardClass` to `multiFloorEnvelope.governingHazardClass` + manual pin dropdown with amber warning on lower-demand pin & 1-tap `Auto (Worst-Case)` reset.
 - Completely separate local drafts for Quick Compute & Floor Plan; Saved Projects show mode badge and auto-route cleanly.
 - Anti-cockpit button naming (`GM-51`): no `calculate|submit|run` in button text/aria-label.
-- PowerShell 5.1 only: chain with `; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`.
 
 ## Active Checklist
-- [x] V501-P1: Independent mode drafts, governing hazard auto-sync & Home mode routing (217/217 unit, 82/82 golden)
-- [ ] V501-P2: SI/US readability, readable floor/pipe labels, canvas label pills & mobile UX polish
+- [x] V501-P1: Independent mode drafts, governing hazard auto-sync & Home mode routing (`2c399d0`)
+- [x] V501-P2: SI/US readability, readable floor/pipe labels, canvas label pills & mobile UX polish (225/225 unit, build ok)
 - [ ] V501-P3: E2E updates, 10-gate check, live browser audit, tag `v5.0.1`, push GitHub & verify Vercel
 
 ## Active Files
-- `src/features/mobile/mobileDisplayFormatters.ts` — new in V501-P2
-- `src/features/mobile/floorplan/ZoneComparisonDrawer.tsx` — pin dropdown & SI/US prose
-- `src/features/mobile/floorplan/MobileSprinklerCanvas.tsx` — label pills & riser left padding
+- `e2e/26-v5-multifloor-rooms-and-sprinklers.spec.ts` — adding governing zone pin E2E
+- `e2e/28-v5-a11y-offline-and-golden-parity.spec.ts` — adding draft isolation E2E
 
 ## Open Blockers
 - None
 
 ## Exact Next Step
-1. Commit `V501-P1`, then execute `V501-P2` via `phase_runner.py`.
+1. Commit `V501-P2`, extend E2E-26 & E2E-28, run 10-gate suite + live browser check, tag `v5.0.1`, push & verify Vercel.

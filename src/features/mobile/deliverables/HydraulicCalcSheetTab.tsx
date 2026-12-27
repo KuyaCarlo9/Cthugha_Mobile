@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { formatValueForDisplay } from "../../../engine/units";
 import type { HydraulicStepRow, UnitCategory } from "../../../schema/afss.schema";
 import { useAFSSStore } from "../../../store/useAFSSStore";
+import { formatGoverningZoneSummary, formatHydraulicStepNodes } from "../mobileDisplayFormatters";
 
 const GROUPS: Record<HydraulicStepRow["group"], string> = {
   BRANCH: "Branch",
@@ -23,6 +24,7 @@ export function HydraulicCalcSheetTab() {
   const input = useAFSSStore((s) => s.projectInput);
   const result = useAFSSStore((s) => s.lastResult);
   const unit = useAFSSStore((s) => s.displayUnitSystem);
+  const pinnedGoverningZoneKey = useAFSSStore((s) => s.pinnedGoverningZoneKey);
   const updateMeta = useAFSSStore((s) => s.updateSubmittalMeta);
   const [titleDraft, setTitleDraft] = useState(input.projectMeta.title);
 
@@ -31,9 +33,21 @@ export function HydraulicCalcSheetTab() {
   const fmt = (v: number | null, c: UnitCategory, t?: string) => formatValueForDisplay(v, c, unit, t);
   const payload = result.payload;
   const env = payload?.multiFloorEnvelope;
-  const gov = env?.governingZoneKey
-    ? env.zoneComparisons.find((r) => r.isGoverning || r.zoneKey === env.governingZoneKey)
+  const zoneComparisons = env?.zoneComparisons ?? [];
+  const autoWorstCaseRow =
+    zoneComparisons.find((r) => r.isGoverning) ??
+    (zoneComparisons.length > 0
+      ? zoneComparisons.reduce((best, r) => (r.demandIndex > best.demandIndex ? r : best))
+      : undefined);
+  const pinnedRow = pinnedGoverningZoneKey
+    ? zoneComparisons.find((r) => r.zoneKey === pinnedGoverningZoneKey)
     : undefined;
+  const isPinned = Boolean(pinnedRow);
+  const gov = pinnedRow ?? autoWorstCaseRow;
+  const isLowerThanWorstCase = Boolean(
+    isPinned && gov && autoWorstCaseRow && gov.demandIndex < autoWorstCaseRow.demandIndex - 1e-6,
+  );
+  const nodes = input.network.kind === "graph" ? input.network.nodes : undefined;
   const isOk = result.positioningBanner.includes("COMPLIANT");
   const steps = payload?.hydraulicSteps ?? [];
   const eq = payload?.equipment;
@@ -108,7 +122,7 @@ export function HydraulicCalcSheetTab() {
         <div className="min-w-0 flex-1">
           <div className="font-bold tracking-tight">{result.positioningBanner}</div>
           <div className="mt-0.5 text-[11px] opacity-85">
-            Engine {result.engineVersion} · Status: {result.status}
+            CTHUGHA v5.0 (Engine {result.engineVersion}) · Status: {result.status}
           </div>
         </div>
       </div>
@@ -120,9 +134,11 @@ export function HydraulicCalcSheetTab() {
         </div>
         <div className="grid grid-cols-2 gap-2.5">
           {fields.map(([k, tid, lbl, val, ph, half]) => (
-            <label key={tid} className={half ? "col-span-1 block" : "col-span-2 block"}>
+            <label key={tid} htmlFor={tid} className={half ? "col-span-1 block" : "col-span-2 block"}>
               <span className="text-[11px] font-semibold text-slate-600">{lbl}</span>
               <input
+                id={tid}
+                name={k}
                 type="text"
                 data-testid={tid}
                 value={val}
@@ -139,13 +155,41 @@ export function HydraulicCalcSheetTab() {
       {env && (
         <section
           data-testid="calc-governing-zone"
-          className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 shadow-xs"
+          className={
+            isLowerThanWorstCase
+              ? "rounded-xl border border-amber-300 bg-amber-50 p-3 shadow-xs"
+              : "rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 shadow-xs"
+          }
         >
-          <div className="text-xs font-bold text-emerald-900">
-            Governing Zone: {gov?.floorName ?? env.governingFloorId ?? "Single-Zone"} ·{" "}
-            {gov?.hazardClass ?? env.governingHazardClass ?? input.hazardClass}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="text-xs font-bold text-emerald-900">
+              Governing Zone: {gov?.floorName ?? env.governingFloorId ?? "Single-Zone"} ·{" "}
+              {gov?.hazardClass ?? env.governingHazardClass ?? input.hazardClass}
+            </div>
+            {isPinned ? (
+              <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                Manual Override
+              </span>
+            ) : null}
+            {isLowerThanWorstCase && autoWorstCaseRow ? (
+              <span
+                data-testid="calc-lower-demand-pin-warning"
+                className="inline-flex items-center gap-1 rounded-full border border-amber-400 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-950"
+              >
+                <AlertTriangle className="h-3 w-3 shrink-0 text-amber-700" aria-hidden="true" />
+                Lower than worst-case ({autoWorstCaseRow.floorName} · {autoWorstCaseRow.hazardClass})
+              </span>
+            ) : null}
           </div>
-          <p className="mt-1 text-xs leading-relaxed text-emerald-950/90">{env.governingReason}</p>
+          <p className="mt-1 text-xs leading-relaxed text-emerald-950/90">
+            {gov
+              ? formatGoverningZoneSummary(gov, unit, {
+                  isPinned,
+                  isLowerThanWorstCase,
+                  autoWorstCaseRow,
+                })
+              : env.governingReason}
+          </p>
           {gov && (
             <dl className="mt-2 grid grid-cols-2 gap-2 border-t border-emerald-200/80 pt-2 text-xs">
               <div>
@@ -185,7 +229,7 @@ export function HydraulicCalcSheetTab() {
 
       <section className={CARD}>
         <h2 className="text-sm font-bold text-slate-900">Active Assumptions &amp; Citations</h2>
-        <div className="mt-2 max-h-52 space-y-1.5 overflow-y-auto pr-1">
+        <div className="mt-2 space-y-1.5">
           {result.assumptions.map((a) => (
             <div key={a.id} className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 text-xs">
               <div className="flex items-center justify-between gap-2">
@@ -243,14 +287,17 @@ export function HydraulicCalcSheetTab() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-white">
                         #{s.stepIndex}
                       </span>
-                      <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-900">
+                      <span
+                        className="shrink-0 whitespace-nowrap rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-900"
+                        style={{ whiteSpace: "nowrap" }}
+                      >
                         {GROUPS[s.group]}
                       </span>
                       <span className="truncate font-semibold text-slate-900">
-                        {s.fromNodeId} → {s.toNodeId}
+                        {formatHydraulicStepNodes(s, nodes, input.floors)}
                       </span>
                     </div>
                     <span className="shrink-0 font-bold text-slate-700">{s.nominalIn}&quot;</span>

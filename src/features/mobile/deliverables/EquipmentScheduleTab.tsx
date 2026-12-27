@@ -1,6 +1,11 @@
 import { ClipboardList, Package, ShieldAlert } from "lucide-react";
-import type { EquipmentScheduleRow } from "../../../schema/v5Submittal.schema";
+import type { EquipmentScheduleRow, FloorLevelSpec } from "../../../schema/v5Submittal.schema";
 import { useAFSSStore } from "../../../store/useAFSSStore";
+import {
+  formatEquipmentTextForUnits,
+  formatPipeQuantityForUnits,
+  pluralize,
+} from "../mobileDisplayFormatters";
 
 const CATEGORY_BADGE_STYLES: Record<string, string> = {
   PUMP: "border-rose-200 bg-rose-50 text-rose-800",
@@ -24,7 +29,22 @@ function formatQuantity(qty: number): string {
   return qty.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
-function EquipmentScheduleCard({ row }: { row: EquipmentScheduleRow }) {
+function EquipmentScheduleCard({
+  row,
+  displayUnitSystem,
+  floors,
+}: {
+  row: EquipmentScheduleRow;
+  displayUnitSystem: "SI" | "US";
+  floors?: readonly FloorLevelSpec[];
+}) {
+  const qtyDisplay = formatPipeQuantityForUnits(row.quantity, row.unit, displayUnitSystem);
+  const descriptionText = formatEquipmentTextForUnits(row.description, displayUnitSystem, floors);
+  const specText = row.specification
+    ? formatEquipmentTextForUnits(row.specification, displayUnitSystem, floors)
+    : "";
+  const remarksText = row.remarks ? formatEquipmentTextForUnits(row.remarks, displayUnitSystem, floors) : "";
+
   return (
     <li
       data-testid={`equipment-card-${row.itemCode}`}
@@ -47,24 +67,24 @@ function EquipmentScheduleCard({ row }: { row: EquipmentScheduleRow }) {
           className="shrink-0 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-right"
         >
           <span className="font-mono text-sm font-bold tabular-nums text-sky-900">
-            {formatQuantity(row.quantity)}
+            {formatQuantity(qtyDisplay.quantity)}
           </span>
-          <span className="ml-1 text-[11px] font-semibold text-sky-700">{row.unit}</span>
+          <span className="ml-1 text-[11px] font-semibold text-sky-700">{qtyDisplay.unit}</span>
         </div>
       </div>
 
       <h3 className="min-w-0 break-words text-sm font-semibold leading-snug text-slate-900">
-        {row.description}
+        {descriptionText}
       </h3>
 
-      {row.specification ? (
+      {specText ? (
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs leading-relaxed text-slate-700">
-          {row.specification}
+          {specText}
         </div>
       ) : null}
 
-      {row.remarks ? (
-        <p className="min-w-0 break-words text-[11px] leading-relaxed text-slate-500">{row.remarks}</p>
+      {remarksText ? (
+        <p className="min-w-0 break-words text-[11px] leading-relaxed text-slate-500">{remarksText}</p>
       ) : null}
     </li>
   );
@@ -72,6 +92,8 @@ function EquipmentScheduleCard({ row }: { row: EquipmentScheduleRow }) {
 
 export function EquipmentScheduleTab() {
   const lastResult = useAFSSStore((s) => s.lastResult);
+  const displayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
+  const floors = useAFSSStore((s) => s.projectInput.floors);
   const equipmentSchedule = lastResult.payload?.equipmentSchedule;
   const isBlocked = lastResult.status === "BLOCK";
 
@@ -83,7 +105,7 @@ export function EquipmentScheduleTab() {
             <ClipboardList className="h-5 w-5" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-bold text-slate-900">
+            <h2 className="break-words text-sm font-bold leading-snug text-slate-900">
               Schedule of Equipment &amp; Materials
             </h2>
             <p className="text-xs text-slate-500">BFP / NFPA 13 &amp; 20 equipment summary</p>
@@ -93,7 +115,7 @@ export function EquipmentScheduleTab() {
           data-testid="equipment-schedule-count"
           className="shrink-0 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-xs font-semibold tabular-nums text-slate-700"
         >
-          {equipmentSchedule?.length ?? 0} items
+          {pluralize(equipmentSchedule?.length ?? 0, "item")}
         </span>
       </header>
 
@@ -125,7 +147,12 @@ export function EquipmentScheduleTab() {
       ) : (
         <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
           {equipmentSchedule.map((row) => (
-            <EquipmentScheduleCard key={row.itemCode} row={row} />
+            <EquipmentScheduleCard
+              key={row.itemCode}
+              row={row}
+              displayUnitSystem={displayUnitSystem}
+              floors={floors}
+            />
           ))}
         </ul>
       )}
