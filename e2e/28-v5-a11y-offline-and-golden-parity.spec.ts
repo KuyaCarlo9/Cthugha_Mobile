@@ -69,5 +69,41 @@ test.describe("E2E-28: v5 Accessibility, OH1 Golden Parity, Guardrails & Offline
     await page.getByRole("button", { name: /3\.\s*package/i }).click();
     await page.getByTestId("deliverables-tab-bar").getByRole("tab", { name: "BOQ" }).click();
     await expect(page.getByTestId("boq-currency-toggle-usd")).toHaveAttribute("aria-pressed", "true");
+    // 4. Draft isolation: change Quick Compute hazard to EH1 and verify Floor Plan room draft stays intact
+    await page.getByTestId("mobile-back-home-btn").click();
+    await page.getByTestId("launch-quick-compute-btn").click();
+    await expect(page.getByTestId("quick-compute-view")).toBeVisible();
+    await page.evaluate(() => {
+      const store = (
+        window as unknown as {
+          __AFSS_STORE__?: { getState: () => { setHazardClass: (h: string) => void } };
+        }
+      ).__AFSS_STORE__;
+      store?.getState().setHazardClass("EH1");
+    });
+    await page.getByTestId("mobile-back-home-btn").click();
+    await page.getByTestId("launch-floor-plan-btn").click();
+    await expect(page.getByText("Server Office", { exact: true }).first()).toBeVisible();
+    const fpHazard = await page.evaluate(() => {
+      const store = (
+        window as unknown as {
+          __AFSS_STORE__?: { getState: () => { projectInput: { hazardClass: string } } };
+        }
+      ).__AFSS_STORE__;
+      return store?.getState().projectInput.hazardClass ?? "";
+    });
+    expect(fpHazard).not.toBe("EH1");
+
+    await page.getByTestId("mobile-back-home-btn").click();
+    await page.getByTestId("launch-quick-compute-btn").click();
+    const qcHazard = await page.evaluate(() => {
+      const store = (
+        window as unknown as {
+          __AFSS_STORE__?: { getState: () => { projectInput: { hazardClass: string } } };
+        }
+      ).__AFSS_STORE__;
+      return store?.getState().projectInput.hazardClass ?? "";
+    });
+    expect(qcHazard).toBe("EH1");
   });
 });

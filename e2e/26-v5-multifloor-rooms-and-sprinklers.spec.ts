@@ -28,11 +28,56 @@ test.describe("E2E-26: v5 Multi-Floor Rooms, High-Ceiling Alerts & Sprinkler Pla
     await copyRoomBtn.click();
     await expect(page.getByText("Storage Room Copy", { exact: true }).first()).toBeVisible();
 
+    // Add a lower-demand LH room on the same floor to verify mixed-hazard governing sync & manual pinning
+    await page.getByTestId("add-room-btn").click();
+    await page.getByTestId("room-name-input").fill("Front Office");
+    await page.getByLabel(/length/i).fill("8");
+    await page.getByLabel(/width/i).fill("6");
+    await page.getByTestId("room-hazard-select").selectOption("LH");
+    await page.getByLabel(/ceiling height/i).fill("3.0");
+    await page.getByTestId("save-room-btn").click();
+    await expect(page.getByText("Front Office", { exact: true }).first()).toBeVisible();
+
     // Proceed to Step 2: Sprinklers
     await page.getByRole("button", { name: /next:\s*sprinklers/i }).click();
     await expect(page.getByTestId("sprinkler-mode-selector")).toBeVisible();
     await page.getByTestId("apply-auto-layout-btn").click();
     await expect(page.getByTestId("zone-comparison-drawer")).toBeVisible();
+
+    // Verify governing hazard auto-synced to OH2
+    const autoHazard = await page.evaluate(() => {
+      const store = (
+        window as unknown as {
+          __AFSS_STORE__?: { getState: () => { projectInput: { hazardClass: string } } };
+        }
+      ).__AFSS_STORE__;
+      return store?.getState().projectInput.hazardClass ?? "";
+    });
+    expect(autoHazard).toBe("OH2");
+
+    // Pin the lower-demand LH zone manually -> verify amber warning -> reset to Auto (Worst-Case)
+    const pinSelect = page.getByTestId("governing-zone-pin-select");
+    await expect(pinSelect).toBeVisible();
+    const lhOptionValue = await pinSelect.evaluate((el) => {
+      const sel = el as HTMLSelectElement;
+      const opt = Array.from(sel.options).find((o) => o.textContent?.includes("LH"));
+      return opt?.value ?? "";
+    });
+    expect(lhOptionValue.length).toBeGreaterThan(0);
+    await pinSelect.selectOption(lhOptionValue);
+    await expect(page.getByTestId("lower-demand-pin-warning")).toBeVisible();
+    await page.getByTestId("reset-governing-pin-btn").click();
+    await expect(page.getByTestId("lower-demand-pin-warning")).toHaveCount(0);
+
+    const restoredHazard = await page.evaluate(() => {
+      const store = (
+        window as unknown as {
+          __AFSS_STORE__?: { getState: () => { projectInput: { hazardClass: string } } };
+        }
+      ).__AFSS_STORE__;
+      return store?.getState().projectInput.hazardClass ?? "";
+    });
+    expect(restoredHazard).toBe("OH2");
 
     // Trigger manual edit flag and confirm overwrite guard dialog appears
     await page.evaluate(() => {
