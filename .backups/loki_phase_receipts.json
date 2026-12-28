@@ -407,5 +407,31 @@
       "passed": true,
       "summary": "Scanned src/features/mobile/**/*.tsx for missing utility classes and appended .accent-sky-600, .backdrop-blur, and .backdrop-blur-xs to src/styles/mobile-utilities.css (no global preflight reset). Created tests/unit/v501-display-formatters-and-ux.spec.ts covering pluralize, formatEnumLabel, formatGoverningZoneSummary (SI/US and lower-demand manual override notice), formatEquipmentTextForUnits, formatHydraulicStepNodes, ZoneComparisonDrawer pin/warn/reset UX, EquipmentScheduleTab non-truncated heading and SI m\u00b3 display, and SprinklerRecommenderCard human-readable labels. Verified npx tsc --noEmit (0 errors), npx vitest run tests/unit/v501-display-formatters-and-ux.spec.ts (8/8 passed), and npx biome check on both owned files (clean)."
     }
+  },
+  "V510-P1": {
+    "V510-P1-A": {
+      "filesWritten": [
+        "src/features/mobile/floorplan/floorTraceSnapMath.ts"
+      ],
+      "moduleId": "V510-P1-A",
+      "passed": true,
+      "summary": "Created pure snap geometry helper module src/features/mobile/floorplan/floorTraceSnapMath.ts with zero React/DOM imports (type-only imports from ../../../schema/afss.schema). Exported SnapPoint2D, SnapCorner, SnapWall, SnapKind, SnapGuideVisual types and resolveDefaultTraceFloorId, extractSnapTargets, snapVertexPoint, and snapTranslatedRoom functions implementing corner -> wall (with parallel-edge preference for room translation) -> grid snapping in feet. Verified with npx tsc --noEmit and npx biome check (exit 0, no fixes needed)."
+    },
+    "V510-P1-B": {
+      "filesWritten": [
+        "src/store/slices/mobileAppSlice.ts"
+      ],
+      "moduleId": "V510-P1-B",
+      "passed": true,
+      "summary": "Added trace floor state fields (traceFloorEnabled, traceFloorId, traceSnapEnabled) and actions (toggleTraceFloor, setTraceFloorEnabled, setTraceFloorId, setTraceSnapEnabled) to MobileAppSlice and createMobileAppSlice in src/store/slices/mobileAppSlice.ts without modifying any existing fields or actions. Verified with npx tsc --noEmit and npx biome check src/store/slices/mobileAppSlice.ts (exit 0, no fixes needed)."
+    },
+    "V510-P1-C": {
+      "filesWritten": [
+        "tests/unit/v510-trace-floor-snap-math.spec.ts"
+      ],
+      "moduleId": "V510-P1-C",
+      "passed": true,
+      "summary": "Created tests/unit/v510-trace-floor-snap-math.spec.ts covering resolveDefaultTraceFloorId, extractSnapTargets, snapVertexPoint, snapTranslatedRoom, and mobileAppSlice trace actions via useAFSSStore (15 tests). Verified with npx tsc --noEmit, npx vitest run tests/unit/v510-trace-floor-snap-math.spec.ts (15/15 passed), and npx biome check (clean, 0 issues)."
+    }
   }
 }

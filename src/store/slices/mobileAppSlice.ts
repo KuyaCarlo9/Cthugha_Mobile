@@ -41,6 +41,9 @@ export interface MobileAppSlice {
   pendingConfirmDialog: ConfirmDialogState | null;
   lastAutoSavedIso: string | null;
   pinnedGoverningZoneKey: string | null;
+  traceFloorEnabled: boolean;
+  traceFloorId: string | null;
+  traceSnapEnabled: boolean;
   setAppMode: (mode: AppMode) => void;
   setFloorPlanStep: (step: FloorPlanStep) => void;
   setActiveFloorId: (floorId: string | null) => void;
@@ -52,6 +55,10 @@ export interface MobileAppSlice {
   confirmPendingDialog: () => void;
   setLastAutoSavedIso: (iso: string) => void;
   setPinnedGoverningZoneKey: (zoneKey: string | null) => void;
+  toggleTraceFloor: (defaultFloorId?: string | null) => void;
+  setTraceFloorEnabled: (enabled: boolean) => void;
+  setTraceFloorId: (floorId: string | null) => void;
+  setTraceSnapEnabled: (enabled: boolean) => void;
 }
 
 let nextToastSequence = 1;
@@ -71,6 +78,9 @@ export const createMobileAppSlice: StateCreator<MobileAppSlice, [], [], MobileAp
   pendingConfirmDialog: null,
   lastAutoSavedIso: null,
   pinnedGoverningZoneKey: null,
+  traceFloorEnabled: false,
+  traceFloorId: null,
+  traceSnapEnabled: true,
 
   setAppMode: (mode) => {
     set({ appMode: mode });
@@ -124,5 +134,27 @@ export const createMobileAppSlice: StateCreator<MobileAppSlice, [], [], MobileAp
 
   setPinnedGoverningZoneKey: (zoneKey) => {
     set({ pinnedGoverningZoneKey: zoneKey });
+  },
+
+  toggleTraceFloor: (defaultFloorId) => {
+    set((state) => {
+      const nextEnabled = !state.traceFloorEnabled;
+      return {
+        traceFloorEnabled: nextEnabled,
+        traceFloorId: nextEnabled ? (state.traceFloorId ?? defaultFloorId ?? null) : state.traceFloorId,
+      };
+    });
+  },
+
+  setTraceFloorEnabled: (enabled) => {
+    set({ traceFloorEnabled: enabled });
+  },
+
+  setTraceFloorId: (floorId) => {
+    set({ traceFloorId: floorId });
+  },
+
+  setTraceSnapEnabled: (enabled) => {
+    set({ traceSnapEnabled: enabled });
   },
 });
