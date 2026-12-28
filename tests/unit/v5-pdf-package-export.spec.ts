@@ -258,11 +258,11 @@ describe("Vector Blueprint & 7-Sheet PDF Package Exporter (T5-P7-D)", () => {
     expect(progressCalls[progressCalls.length - 1].pct).toBe(100);
   });
 
-  it("emits 1 landscape page (792 x 612) per floor with room names and vector draw commands", () => {
+  it("emits 1 landscape page (792 x 612) per floor plus AFSS-FP-RD riser diagram with room names and vector draw commands", () => {
     const { input, result } = makeFixture();
     const pages = buildFloorBlueprintPages(input, result, "SI");
 
-    expect(pages).toHaveLength(2);
+    expect(pages).toHaveLength(3);
     for (const page of pages) {
       expect(page.widthPt).toBe(792);
       expect(page.heightPt).toBe(612);
@@ -274,6 +274,7 @@ describe("Vector Blueprint & 7-Sheet PDF Package Exporter (T5-P7-D)", () => {
       expect(pages[0].streamText).toContain("Lobby 1F 120 m^2");
       expect(pages[1].streamText).toContain("Server Room >= 20m^2");
     }
+    expect(pages[2].streamText).toContain("AFSS-FP-RD");
   });
 
   it("wires DeliverablesHub default export handlers with success and error toasts", async () => {

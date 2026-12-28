@@ -1,4 +1,5 @@
 import type {
+  CanvasEquipmentMarker,
   FloorLevelSpec,
   GraphEdge,
   GraphNode,
@@ -6,6 +7,8 @@ import type {
   PipeMaterialId,
   ProjectInput,
   RoomPolygon,
+  StandpipeSpec,
+  ValveAssemblyId,
 } from "../../schema/afss.schema";
 import { generateNfpa13AutoLayout } from "./autoLayoutGenerator";
 import type { ZoneCoverageMetaInput } from "./sprinklerCoverage";
@@ -23,7 +26,18 @@ export interface GenerateMultiFloorAutoLayoutResult {
   headCount: number;
   edgeCount: number;
   skippedExcludedRooms: number;
+  canvasEquipment: CanvasEquipmentMarker[];
+  riserValveIds: ValveAssemblyId[];
+  standpipeConfig: StandpipeSpec;
 }
+
+const DISABLED_STANDPIPE_CONFIG: StandpipeSpec = {
+  enabled: false,
+  standpipeCount: 0,
+  standpipeClass: "CLASS_III",
+  fullySprinklered: true,
+  topOutletResidualPsi: 100,
+};
 
 const MIN_EDGE_LENGTH_FT = 0.25;
 const RISER_SUPPLY_OFFSET_FT = 4;
@@ -175,6 +189,9 @@ export function generateMultiFloorAutoLayout(
       headCount: 0,
       edgeCount: 1,
       skippedExcludedRooms,
+      canvasEquipment: [],
+      riserValveIds: [],
+      standpipeConfig: { ...DISABLED_STANDPIPE_CONFIG },
     };
   }
 
@@ -200,6 +217,13 @@ export function generateMultiFloorAutoLayout(
   ]);
 
   const builtFloorRisers: GraphNode[] = [];
+  const activeFloorEntries: Array<{
+    floor: FloorLevelSpec;
+    floorToken: string;
+    riserTopNode: GraphNode;
+    sprinklerNodes: GraphNode[];
+    firstFeedEdgeIndex: number;
+  }> = [];
   let hasHighFlowHazard = false;
 
   // Physical order ascending by slabElevationFt so riser stack chains strictly top-down
@@ -318,6 +342,7 @@ export function generateMultiFloorAutoLayout(
     nodeById.set(riserTopNode.id, riserTopNode);
     edges.push(...floorEdges);
 
+    const firstFeedEdgeIndex = edges.length;
     outletLinks.forEach((link, idx) => {
       edges.push(
         createPipeEdge(
@@ -331,6 +356,13 @@ export function generateMultiFloorAutoLayout(
       );
     });
     builtFloorRisers.push(riserTopNode);
+    activeFloorEntries.push({
+      floor,
+      floorToken,
+      riserTopNode,
+      sprinklerNodes: floorNodes.filter((n) => n.kind === "SPRINKLER"),
+      firstFeedEdgeIndex,
+    });
   }
 
   if (builtFloorRisers.length === 0) {
@@ -340,6 +372,9 @@ export function generateMultiFloorAutoLayout(
       headCount: 0,
       edgeCount: 1,
       skippedExcludedRooms,
+      canvasEquipment: [],
+      riserValveIds: [],
+      standpipeConfig: { ...DISABLED_STANDPIPE_CONFIG },
     };
   }
 
@@ -360,5 +395,118 @@ export function generateMultiFloorAutoLayout(
     );
   }
 
-  return { nodes, edges, headCount, edgeCount: edges.length, skippedExcludedRooms };
+  const canvasEquipment: CanvasEquipmentMarker[] = [];
+  const usedMarkerIds = new Set<string>();
+  const lowestEntry = activeFloorEntries[0];
+  const lowestSlabZ = roundFt(lowestEntry.floor.slabElevationFt);
+
+  // Equipment footprints on lowest elevation floor (matching RISER_BASE)
+  nodes.push(
+    {
+      id: makeUniqueId("EQ_PUMP_ROOM", usedNodeIds),
+      kind: "PUMP_ROOM",
+      label: "Fire Pump & Jockey Room",
+      xFt: roundFt(xRiser - 7),
+      yFt: roundFt(yRiser + 5),
+      zFt: lowestSlabZ,
+    },
+    {
+      id: makeUniqueId("EQ_CISTERN", usedNodeIds),
+      kind: "CISTERN",
+      label: "Water Cistern / Tank",
+      xFt: roundFt(xRiser - 7),
+      yFt: roundFt(yRiser + 14),
+      zFt: lowestSlabZ,
+    },
+  );
+  canvasEquipment.push({
+    id: makeUniqueId("MKR_FDC_1", usedMarkerIds),
+    kind: "FDC_SIAMESE",
+    floorId: lowestEntry.floor.id,
+    xFt: roundFt(xRiser - 2),
+    yFt: roundFt(yRiser - 6),
+    label: "2-Way FDC Siamese",
+    nominalIn: "4",
+  });
+
+  // Per-active-floor FCV trim, FHC / standpipe outlet, and remote inspector's test & drain
+  let maxFhcElevFt = lowestSlabZ;
+  for (const entry of activeFloorEntries) {
+    const firstFeedEdge = edges[entry.firstFeedEdgeIndex];
+    if (firstFeedEdge && firstFeedEdge.group === "FEED_MAIN") {
+      edges[entry.firstFeedEdgeIndex] = {
+        ...firstFeedEdge,
+        valveCurveId: "WET_ALARM_CHECK",
+        fittings: [
+          { type: "GATE_VALVE", count: 1 },
+          { type: "CHECK_VALVE", count: 1 },
+        ],
+      };
+    }
+
+    canvasEquipment.push({
+      id: makeUniqueId(`MKR_FCV_${entry.floorToken}`, usedMarkerIds),
+      kind: "FCV_ASSEMBLY",
+      floorId: entry.floor.id,
+      xFt: roundFt(riserBaseNode.xFt + 2.5),
+      yFt: roundFt(riserBaseNode.yFt + 2),
+      label: `${entry.floor.name} FCV Assembly`,
+      nominalIn: riserNominalIn,
+    });
+
+    const fhcElevFt = roundFt(entry.floor.slabElevationFt + 4);
+    if (fhcElevFt > maxFhcElevFt) {
+      maxFhcElevFt = fhcElevFt;
+    }
+    nodes.push({
+      id: makeUniqueId(`FHC_${entry.floorToken}`, usedNodeIds),
+      kind: "STANDPIPE_OUTLET",
+      label: `${entry.floor.name} FHC / Standpipe`,
+      xFt: roundFt(riserBaseNode.xFt + 4.5),
+      yFt: roundFt(riserBaseNode.yFt - 2.5),
+      zFt: fhcElevFt,
+    });
+
+    let farHead: GraphNode | undefined;
+    let farDist = -1;
+    for (const head of entry.sprinklerNodes) {
+      const d = Math.hypot(head.xFt - entry.riserTopNode.xFt, head.yFt - entry.riserTopNode.yFt);
+      if (d > farDist) {
+        farDist = d;
+        farHead = head;
+      }
+    }
+    if (farHead) {
+      canvasEquipment.push({
+        id: makeUniqueId(`MKR_ITV_${entry.floorToken}`, usedMarkerIds),
+        kind: "TEST_DRAIN",
+        floorId: entry.floor.id,
+        xFt: roundFt(farHead.xFt + 1.5),
+        yFt: roundFt(farHead.yFt),
+        label: `${entry.floor.name} Inspector's Test & Drain`,
+        nominalIn: "1",
+      });
+    }
+  }
+
+  const riserValveIds: ValveAssemblyId[] = ["WET_ALARM_CHECK", "OSY_GATE_CV"];
+  const standpipeConfig: StandpipeSpec = {
+    enabled: true,
+    standpipeCount: 1,
+    standpipeClass: "CLASS_III",
+    fullySprinklered: true,
+    topOutletResidualPsi: 100,
+    topOutletElevFt: maxFhcElevFt,
+  };
+
+  return {
+    nodes,
+    edges,
+    headCount,
+    edgeCount: edges.length,
+    skippedExcludedRooms,
+    canvasEquipment,
+    riserValveIds,
+    standpipeConfig,
+  };
 }

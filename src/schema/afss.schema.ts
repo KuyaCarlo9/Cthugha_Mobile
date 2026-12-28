@@ -1,5 +1,11 @@
 import { z } from "zod";
 import {
+  type BlueprintLayerToggles,
+  BlueprintLayerTogglesSchema,
+  type CanvasEquipmentMarker,
+  type CanvasEquipmentMarkerKind,
+  CanvasEquipmentMarkerKindSchema,
+  CanvasEquipmentMarkerSchema,
   type EquipmentScheduleRow,
   EquipmentScheduleRowSchema,
   type FloorLevelSpec,
@@ -17,6 +23,12 @@ import {
 } from "./v5Submittal.schema";
 
 export {
+  type BlueprintLayerToggles,
+  BlueprintLayerTogglesSchema,
+  type CanvasEquipmentMarker,
+  type CanvasEquipmentMarkerKind,
+  CanvasEquipmentMarkerKindSchema,
+  CanvasEquipmentMarkerSchema,
   type EquipmentScheduleRow,
   EquipmentScheduleRowSchema,
   type FloorLevelSpec,

@@ -6,6 +6,7 @@ import {
   formatPipeQuantityForUnits,
   pluralize,
 } from "../mobileDisplayFormatters";
+import { getSyncedEquipmentSchedule } from "./submittalEquipmentSync";
 
 const CATEGORY_BADGE_STYLES: Record<string, string> = {
   PUMP: "border-rose-200 bg-rose-50 text-rose-800",
@@ -91,10 +92,11 @@ function EquipmentScheduleCard({
 }
 
 export function EquipmentScheduleTab() {
+  const projectInput = useAFSSStore((s) => s.projectInput);
   const lastResult = useAFSSStore((s) => s.lastResult);
   const displayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
-  const floors = useAFSSStore((s) => s.projectInput.floors);
-  const equipmentSchedule = lastResult.payload?.equipmentSchedule;
+  const floors = projectInput.floors;
+  const equipmentSchedule = getSyncedEquipmentSchedule(projectInput, lastResult);
   const isBlocked = lastResult.status === "BLOCK";
 
   return (

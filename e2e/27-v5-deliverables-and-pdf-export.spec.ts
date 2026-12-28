@@ -17,6 +17,7 @@ test.describe("E2E-27: v5 7-Part BFP/NFPA Deliverables Hub & PDF Package Export"
     await page.getByTestId("save-room-btn").click();
 
     await page.getByRole("button", { name: /next:\s*sprinklers/i }).click();
+    await page.getByTestId("rail-auto-btn").click();
     await page.getByTestId("apply-auto-layout-btn").click();
 
     // Proceed to Step 3: Deliverables Hub

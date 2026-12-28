@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import generalNotesTemplates from "../../src/data/catalogs/generalNotesTemplates.json";
-import { solve } from "../../src/engine/index";
+import { solve, validateTreeDagTopology } from "../../src/engine/index";
 import { generateMultiFloorAutoLayout } from "../../src/features/canvas/multiFloorAutoLayout";
 import { AFSS_STORAGE_KEY, createDefaultProjectInput, useAFSSStore } from "../../src/store/useAFSSStore";
 
@@ -452,21 +452,32 @@ describe("T5-P2-E: v5 store slices & multi-floor auto-layout integration", () =>
       expect(layout.headCount).toBeGreaterThan(0);
       expect(layout.edgeCount).toBe(layout.edges.length);
 
-      // Verify strict tree DAG validity: every non-SUPPLY node has out-degree === 1 leading to SUPPLY
+      // Verify strict tree DAG validity: every connected non-SUPPLY node has out-degree === 1 leading to SUPPLY
+      // (standalone visual equipment nodes PUMP_ROOM, CISTERN, and unpiped STANDPIPE_OUTLET are excluded per DAG rules)
+      expect(validateTreeDagTopology(layout.nodes, layout.edges).ok).toBe(true);
       const supplyNodes = layout.nodes.filter((n) => n.kind === "SUPPLY");
       expect(supplyNodes).toHaveLength(1);
       const supplyId = supplyNodes[0].id;
 
       const outEdgesByNode = new Map<string, string[]>();
+      const inEdgesByNode = new Map<string, string[]>();
       for (const edge of layout.edges) {
         const targets = outEdgesByNode.get(edge.fromNodeId) ?? [];
         targets.push(edge.toNodeId);
         outEdgesByNode.set(edge.fromNodeId, targets);
+        const sources = inEdgesByNode.get(edge.toNodeId) ?? [];
+        sources.push(edge.fromNodeId);
+        inEdgesByNode.set(edge.toNodeId, sources);
       }
 
       expect(outEdgesByNode.get(supplyId) ?? []).toHaveLength(0);
       for (const node of layout.nodes) {
         if (node.id === supplyId) continue;
+        const isIsolatedEquipment =
+          (outEdgesByNode.get(node.id) ?? []).length === 0 &&
+          (inEdgesByNode.get(node.id) ?? []).length === 0 &&
+          (node.kind === "PUMP_ROOM" || node.kind === "CISTERN" || node.kind === "STANDPIPE_OUTLET");
+        if (isIsolatedEquipment) continue;
         const outgoing = outEdgesByNode.get(node.id) ?? [];
         expect(outgoing).toHaveLength(1);
 

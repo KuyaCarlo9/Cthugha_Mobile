@@ -6,12 +6,18 @@ test.describe("E2E-26: v5 Multi-Floor Rooms, High-Ceiling Alerts & Sprinkler Pla
   }) => {
     await page.goto("/");
     await page.getByTestId("launch-floor-plan-btn").click();
+
+    // Open Floor Manager sheet via Option 2 top strip picker
+    await page.getByTestId("cad-floor-picker-btn").click();
+    await expect(page.getByTestId("floor-manager-sheet")).toBeVisible();
     await expect(page.getByTestId("floor-switcher-bar")).toBeVisible();
 
     // Verify 1F default and copy floor
     await expect(page.getByTestId("floor-switcher-bar")).toContainText("1F");
     await page.getByTestId("copy-floor-btn").click();
     await expect(page.getByTestId("floor-switcher-bar")).toContainText("1F Copy");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("floor-manager-sheet")).toHaveCount(0);
 
     // Add an OH2 room (explicit required dimensions & ceiling height per GM-54)
     await page.getByTestId("add-first-room-btn").click();
@@ -23,7 +29,9 @@ test.describe("E2E-26: v5 Multi-Floor Rooms, High-Ceiling Alerts & Sprinkler Pla
     await page.getByTestId("save-room-btn").click();
     await expect(page.getByText("Storage Room", { exact: true }).first()).toBeVisible();
 
-    // Copy room
+    // Open Room List sheet via side rail and copy room
+    await page.getByTestId("rail-rooms-list-btn").click();
+    await expect(page.getByTestId("rooms-list-sheet")).toBeVisible();
     const copyRoomBtn = page.getByRole("button", { name: /^copy storage room$/i });
     await copyRoomBtn.click();
     await expect(page.getByText("Storage Room Copy", { exact: true }).first()).toBeVisible();
@@ -40,8 +48,15 @@ test.describe("E2E-26: v5 Multi-Floor Rooms, High-Ceiling Alerts & Sprinkler Pla
 
     // Proceed to Step 2: Sprinklers
     await page.getByRole("button", { name: /next:\s*sprinklers/i }).click();
+    await page.getByTestId("rail-auto-btn").click();
+    await expect(page.getByTestId("sprinkler-mode-sheet")).toBeVisible();
     await expect(page.getByTestId("sprinkler-mode-selector")).toBeVisible();
     await page.getByTestId("apply-auto-layout-btn").click();
+    await expect(page.getByTestId("sprinkler-mode-sheet")).toHaveCount(0);
+
+    // Open Zones sheet via side rail
+    await page.getByTestId("rail-zones-btn").click();
+    await expect(page.getByTestId("zone-comparison-sheet")).toBeVisible();
     await expect(page.getByTestId("zone-comparison-drawer")).toBeVisible();
 
     // Verify governing hazard auto-synced to OH2
@@ -79,7 +94,10 @@ test.describe("E2E-26: v5 Multi-Floor Rooms, High-Ceiling Alerts & Sprinkler Pla
     });
     expect(restoredHazard).toBe("OH2");
 
-    // Trigger manual edit flag and confirm overwrite guard dialog appears
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("zone-comparison-sheet")).toHaveCount(0);
+
+    // Trigger manual edit flag and confirm overwrite guard dialog appears above the Auto sheet
     await page.evaluate(() => {
       const store = (
         window as unknown as {
@@ -88,6 +106,8 @@ test.describe("E2E-26: v5 Multi-Floor Rooms, High-Ceiling Alerts & Sprinkler Pla
       ).__AFSS_STORE__;
       store?.getState().recordManualSprinklerEdit();
     });
+    await page.getByTestId("rail-auto-btn").click();
+    await expect(page.getByTestId("sprinkler-mode-sheet")).toBeVisible();
     await page.getByTestId("apply-auto-layout-btn").click();
     await expect(page.getByTestId("mobile-confirm-dialog")).toBeVisible();
     await expect(page.getByTestId("mobile-confirm-dialog")).toContainText("manual sprinkler");
@@ -105,6 +125,7 @@ test.describe("E2E-26: v5 Multi-Floor Rooms, High-Ceiling Alerts & Sprinkler Pla
     // Reload persistence check (offline local auto-save)
     await page.reload();
     await page.getByTestId("launch-floor-plan-btn").click();
+    await page.getByTestId("cad-floor-picker-btn").click();
     await expect(page.getByTestId("floor-switcher-bar")).toContainText("1F");
   });
 });

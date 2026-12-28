@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { FloorLevelSpec, PricedBoqLine, SubmittalCurrency } from "../../../schema/v5Submittal.schema";
 import { type DisplayUnitSystem, useAFSSStore } from "../../../store/useAFSSStore";
 import { formatEquipmentTextForUnits, formatPipeQuantityForUnits } from "../mobileDisplayFormatters";
+import { getSyncedPricedBoq } from "./submittalEquipmentSync";
 
 function formatMoney(amount: number, currency: SubmittalCurrency): string {
   const symbol = currency === "USD" ? "$" : "₱";
@@ -155,7 +156,7 @@ export function DetailedBoqTab() {
   const clearUnitPriceOverride = useAFSSStore((s) => s.clearUnitPriceOverride);
   const clearAllUnitPriceOverrides = useAFSSStore((s) => s.clearAllUnitPriceOverrides);
 
-  const pricedBoq = lastResult.payload?.pricedBoq;
+  const pricedBoq = getSyncedPricedBoq(projectInput, lastResult);
   const activeCurrency: SubmittalCurrency =
     projectInput.submittalPackage?.currency ?? pricedBoq?.currency ?? "PHP";
   const overrideCount = Object.keys(projectInput.submittalPackage?.unitPriceOverrides ?? {}).length;

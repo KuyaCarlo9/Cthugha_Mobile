@@ -54,12 +54,17 @@ function ToastToneIcon({ tone, color }: { tone: ToastTone; color: string }) {
  * compliance footer, undoable toast banner, and accessible confirmation sheet.
  */
 export function MobileViewportShell({ children }: MobileViewportShellProps) {
+  const appMode = useAFSSStore((s) => s.appMode);
+  const floorPlanStep = useAFSSStore((s) => s.floorPlanStep);
   const lastResult = useAFSSStore((s) => s.lastResult);
   const toastBanner = useAFSSStore((s) => s.toastBanner);
   const pendingConfirmDialog = useAFSSStore((s) => s.pendingConfirmDialog);
   const dismissToast = useAFSSStore((s) => s.dismissToast);
   const closeConfirmDialog = useAFSSStore((s) => s.closeConfirmDialog);
   const confirmPendingDialog = useAFSSStore((s) => s.confirmPendingDialog);
+
+  const isCadFullscreen =
+    appMode === "FLOOR_PLAN" && (floorPlanStep === "ROOMS" || floorPlanStep === "SPRINKLERS");
 
   useEffect(() => {
     if (!pendingConfirmDialog) {
@@ -76,123 +81,153 @@ export function MobileViewportShell({ children }: MobileViewportShellProps) {
     };
   }, [pendingConfirmDialog, closeConfirmDialog]);
 
+  useEffect(() => {
+    if (!toastBanner) {
+      return;
+    }
+    const ms = toastBanner.onUndo ? 6500 : 4500;
+    const timer = window.setTimeout(() => {
+      dismissToast();
+    }, ms);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [toastBanner, dismissToast]);
+
   const isPermitGrade =
     lastResult.positioningBanner === "PERMIT SUBMITTAL CALCULATION — NFPA 13 / BFP COMPLIANT";
   const toastStyle = toastBanner ? TOAST_TONE_STYLES[toastBanner.tone] : null;
 
   return (
     <div className="mobile-backdrop">
-      <div className="mobile-frame" data-testid="mobile-viewport-frame">
+      <div
+        className={isCadFullscreen ? "mobile-frame mobile-frame--cad-fullscreen" : "mobile-frame"}
+        data-testid="mobile-viewport-frame"
+      >
         <MobileTopBar />
 
-        <main className="mobile-body">{children}</main>
+        <main className={isCadFullscreen ? "mobile-body mobile-body--cad-fullscreen" : "mobile-body"}>
+          {children}
+        </main>
 
-        <footer
-          className="mobile-footer"
-          data-testid="mobile-footer"
-          style={{
-            padding: "10px 12px",
-            borderTop: "1px solid #e2e8f0",
-            backgroundColor: "#f8fafc",
-            color: "#475569",
-            fontSize: 11,
-            lineHeight: 1.4,
-            textAlign: "center",
-            flexShrink: 0,
-          }}
-        >
-          <div
-            data-testid="mobile-positioning-banner"
+        {!isCadFullscreen && (
+          <footer
+            className="mobile-footer"
+            data-testid="mobile-footer"
             style={{
-              fontWeight: 700,
-              color: isPermitGrade ? "#14532d" : "#334155",
-              marginBottom: 2,
+              padding: "10px 12px",
+              borderTop: "1px solid #e2e8f0",
+              backgroundColor: "#f8fafc",
+              color: "#475569",
+              fontSize: 11,
+              lineHeight: 1.4,
+              textAlign: "center",
+              flexShrink: 0,
             }}
           >
-            {lastResult.positioningBanner}
-          </div>
-          <div>CTHUGHA v5.0 · Offline Local · NFPA 13/14/20/22 · RA 9514</div>
-        </footer>
+            <div
+              data-testid="mobile-positioning-banner"
+              style={{
+                fontWeight: 700,
+                color: isPermitGrade ? "#14532d" : "#334155",
+                marginBottom: 2,
+              }}
+            >
+              {lastResult.positioningBanner}
+            </div>
+            <div>CTHUGHA v6.0 · Offline Local · NFPA 13/14/20/22 · RA 9514</div>
+          </footer>
+        )}
 
         {toastBanner && toastStyle && (
-          <output
-            className="mobile-toast-banner"
-            data-testid="mobile-toast-banner"
-            aria-live="polite"
+          <div
             style={{
               position: "fixed",
               left: "50%",
               bottom: 16,
               transform: "translateX(-50%)",
-              width: "calc(100% - 24px)",
-              maxWidth: 406,
+              width: "100%",
+              maxWidth: 430,
+              paddingLeft: 12,
+              paddingRight: isCadFullscreen ? 70 : 12,
               zIndex: 60,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-              padding: "10px 12px",
-              borderRadius: 10,
-              backgroundColor: toastStyle.backgroundColor,
-              color: "#f8fafc",
-              border: `1px solid ${toastStyle.borderColor}`,
-              boxShadow: "0 12px 28px rgba(15, 23, 42, 0.36)",
-              fontSize: 13,
+              pointerEvents: "none",
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
-              <ToastToneIcon tone={toastBanner.tone} color={toastStyle.accentColor} />
-              <span style={{ wordBreak: "break-word" }}>{toastBanner.message}</span>
-            </div>
+            <output
+              className="mobile-toast-banner"
+              data-testid="mobile-toast-banner"
+              aria-live="polite"
+              style={{
+                pointerEvents: "auto",
+                width: "100%",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                padding: "10px 12px",
+                borderRadius: 10,
+                backgroundColor: toastStyle.backgroundColor,
+                color: "#f8fafc",
+                border: `1px solid ${toastStyle.borderColor}`,
+                boxShadow: "0 12px 28px rgba(15, 23, 42, 0.36)",
+                fontSize: 13,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
+                <ToastToneIcon tone={toastBanner.tone} color={toastStyle.accentColor} />
+                <span style={{ wordBreak: "break-word" }}>{toastBanner.message}</span>
+              </div>
 
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-              {toastBanner.onUndo && (
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                {toastBanner.onUndo && (
+                  <button
+                    type="button"
+                    data-testid="mobile-toast-undo-btn"
+                    onClick={() => {
+                      toastBanner.onUndo?.();
+                      dismissToast();
+                    }}
+                    style={{
+                      minHeight: 44,
+                      padding: "0 12px",
+                      borderRadius: 8,
+                      border: "1px solid #38bdf8",
+                      backgroundColor: "#0369a1",
+                      color: "#ffffff",
+                      fontSize: 13,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {toastBanner.undoLabel ?? "Undo"}
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  data-testid="mobile-toast-undo-btn"
-                  onClick={() => {
-                    toastBanner.onUndo?.();
-                    dismissToast();
-                  }}
+                  data-testid="mobile-toast-close-btn"
+                  aria-label="Dismiss notification"
+                  onClick={dismissToast}
                   style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    minWidth: 44,
                     minHeight: 44,
-                    padding: "0 12px",
+                    padding: 0,
                     borderRadius: 8,
-                    border: "1px solid #38bdf8",
-                    backgroundColor: "#0369a1",
-                    color: "#ffffff",
-                    fontSize: 13,
-                    fontWeight: 700,
+                    border: "1px solid #475569",
+                    backgroundColor: "transparent",
+                    color: "#f8fafc",
                     cursor: "pointer",
                   }}
                 >
-                  {toastBanner.undoLabel ?? "Undo"}
+                  <X size={16} aria-hidden="true" />
                 </button>
-              )}
-
-              <button
-                type="button"
-                data-testid="mobile-toast-close-btn"
-                aria-label="Dismiss notification"
-                onClick={dismissToast}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  minWidth: 44,
-                  minHeight: 44,
-                  padding: 0,
-                  borderRadius: 8,
-                  border: "1px solid #475569",
-                  backgroundColor: "transparent",
-                  color: "#f8fafc",
-                  cursor: "pointer",
-                }}
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </div>
-          </output>
+              </div>
+            </output>
+          </div>
         )}
 
         {pendingConfirmDialog && (
@@ -206,7 +241,7 @@ export function MobileViewportShell({ children }: MobileViewportShellProps) {
             style={{
               position: "fixed",
               inset: 0,
-              zIndex: 80,
+              zIndex: 110,
               display: "flex",
               alignItems: "flex-end",
               justifyContent: "center",

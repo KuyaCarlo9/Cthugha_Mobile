@@ -20,6 +20,8 @@ import {
 } from "../engine/index";
 import {
   type AFSSResult,
+  type BlueprintLayerToggles,
+  type CanvasEquipmentMarker,
   type CeilingConstruction,
   type DurationMinutes,
   type FittingCount,
@@ -64,7 +66,11 @@ import {
   createMultiFloorRoomsSlice,
   type MultiFloorRoomsSlice,
 } from "./slices/multiFloorRoomsSlice";
-import { createSubmittalPackageSlice, type SubmittalPackageSlice } from "./slices/submittalPackageSlice";
+import {
+  createSubmittalPackageSlice,
+  getDefaultSubmittalPackage,
+  type SubmittalPackageSlice,
+} from "./slices/submittalPackageSlice";
 import type { SolverWorkerRequest, SolverWorkerResponse } from "./solverWorker";
 
 export const AFSS_STORAGE_KEY = "cthugha_afss_project_v1" as const;
@@ -106,6 +112,8 @@ export interface GraphHistorySnapshot {
   boundaries?: RoomPolygon[];
   zoneCadMetaById?: Record<string, ZoneCadMeta>;
   headCadMetaById?: Record<string, HeadCadMeta>;
+  canvasEquipment?: CanvasEquipmentMarker[];
+  standpipe?: StandpipeSpec;
 }
 
 export interface CadModalRevertSnapshot {
@@ -377,6 +385,13 @@ export interface AFSSStoreState extends MobileAppSlice, MultiFloorRoomsSlice, Su
   // Tier 5 Multi-Floor Auto-Layout & Manual Edit Tracking
   applyMultiFloorAutoLayout: (targetFloorId?: string) => void;
   recordManualSprinklerEdit: () => void;
+
+  // v6.0.0 Canvas Equipment Markers & Blueprint Layer Toggles
+  addCanvasEquipmentMarker: (marker: Omit<CanvasEquipmentMarker, "id"> & { id?: string }) => string;
+  moveCanvasEquipmentMarker: (id: string, xFt: number, yFt: number, deferUndo?: boolean) => void;
+  updateCanvasEquipmentMarker: (id: string, patch: Partial<CanvasEquipmentMarker>) => void;
+  deleteCanvasEquipmentMarker: (id: string) => void;
+  setBlueprintLayerToggles: (patch: Partial<BlueprintLayerToggles>) => void;
 }
 
 const DEFAULT_ELEVATION_FT = 12.0 / 0.3048;
@@ -820,6 +835,7 @@ function captureGraphSnapshot(state: AFSSStoreState): GraphHistorySnapshot | nul
   if (state.projectInput.network.kind !== "graph") {
     return null;
   }
+  const canvasEquipment = state.projectInput.submittalPackage?.canvasEquipment;
   return {
     nodes: structuredClone(state.projectInput.network.nodes),
     edges: structuredClone(state.projectInput.network.edges),
@@ -828,7 +844,62 @@ function captureGraphSnapshot(state: AFSSStoreState): GraphHistorySnapshot | nul
       : {}),
     zoneCadMetaById: structuredClone(state.zoneCadMetaById),
     headCadMetaById: structuredClone(state.headCadMetaById),
+    ...(canvasEquipment !== undefined ? { canvasEquipment: structuredClone(canvasEquipment) } : {}),
+    ...(state.projectInput.standpipe !== undefined
+      ? { standpipe: structuredClone(state.projectInput.standpipe) }
+      : {}),
   };
+}
+
+function syncStandpipeFromNodes(
+  prevStandpipe: StandpipeSpec | undefined,
+  nodes: readonly GraphNode[],
+): StandpipeSpec {
+  const standpipeNodes = nodes.filter((n) => n.kind === "STANDPIPE_OUTLET");
+  const hasOutlets = standpipeNodes.length > 0;
+  const maxElevFt = hasOutlets ? Math.max(...standpipeNodes.map((n) => n.zFt)) : undefined;
+  const base: StandpipeSpec = prevStandpipe
+    ? { ...prevStandpipe }
+    : {
+        enabled: false,
+        standpipeCount: 0,
+        standpipeClass: "CLASS_III",
+        fullySprinklered: true,
+        topOutletResidualPsi: 100,
+      };
+  if (hasOutlets) {
+    return {
+      ...base,
+      enabled: true,
+      standpipeCount: Math.max(1, prevStandpipe?.standpipeCount ?? 1),
+      topOutletElevFt: maxElevFt,
+    };
+  }
+  return {
+    ...base,
+    enabled: false,
+    standpipeCount: 0,
+    topOutletElevFt: undefined,
+  };
+}
+
+function restoreSnapshotSubmittalPackage(
+  current: ProjectInput["submittalPackage"],
+  snapshotEquipment: CanvasEquipmentMarker[] | undefined,
+): ProjectInput["submittalPackage"] {
+  if (snapshotEquipment !== undefined) {
+    return {
+      ...(current ?? getDefaultSubmittalPackage()),
+      canvasEquipment: structuredClone(snapshotEquipment),
+    };
+  }
+  if (current?.canvasEquipment !== undefined) {
+    return {
+      ...current,
+      canvasEquipment: undefined,
+    };
+  }
+  return current;
 }
 
 function getBrowserStorage(): Storage | null {
@@ -3856,13 +3927,19 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
           ...nodeInput,
           id: nextId,
         };
+        const nextNodes = [...state.projectInput.network.nodes, newNode];
+        const nextStandpipe =
+          newNode.kind === "STANDPIPE_OUTLET"
+            ? syncStandpipeFromNodes(state.projectInput.standpipe, nextNodes)
+            : state.projectInput.standpipe;
         return {
           projectInput: {
             ...state.projectInput,
             schemaVersion: CURRENT_SCHEMA_VERSION,
+            ...(newNode.kind === "STANDPIPE_OUTLET" ? { standpipe: nextStandpipe } : {}),
             network: {
               ...state.projectInput.network,
-              nodes: [...state.projectInput.network.nodes, newNode],
+              nodes: nextNodes,
             },
           },
           extra: {
@@ -3992,6 +4069,7 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
         if (state.projectInput.network.kind !== "graph") {
           return { projectInput: state.projectInput };
         }
+        const deletedNode = state.projectInput.network.nodes.find((n) => n.id === nodeId);
         const remainingNodes = state.projectInput.network.nodes.filter((n) => n.id !== nodeId);
         const remainingEdges = state.projectInput.network.edges.filter(
           (e) => e.fromNodeId !== nodeId && e.toNodeId !== nodeId,
@@ -4001,10 +4079,15 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
         }
         const undoSnapshot = captureGraphSnapshot(state);
         const { [nodeId]: _removedHeadMeta, ...nextHeadCadMetaById } = state.headCadMetaById;
+        const nextStandpipe =
+          deletedNode?.kind === "STANDPIPE_OUTLET"
+            ? syncStandpipeFromNodes(state.projectInput.standpipe, remainingNodes)
+            : state.projectInput.standpipe;
         return {
           projectInput: {
             ...state.projectInput,
             schemaVersion: CURRENT_SCHEMA_VERSION,
+            ...(deletedNode?.kind === "STANDPIPE_OUTLET" ? { standpipe: nextStandpipe } : {}),
             network: {
               ...state.projectInput.network,
               nodes: remainingNodes,
@@ -4591,10 +4674,16 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
               ? state.activeBoundaryId
               : boundaries[0].id
             : state.activeBoundaryId;
+        const nextSubmittalPackage = restoreSnapshotSubmittalPackage(
+          state.projectInput.submittalPackage,
+          snapshot.canvasEquipment,
+        );
         return {
           projectInput: {
             ...state.projectInput,
             schemaVersion: CURRENT_SCHEMA_VERSION,
+            standpipe: snapshot.standpipe !== undefined ? structuredClone(snapshot.standpipe) : undefined,
+            ...(nextSubmittalPackage !== undefined ? { submittalPackage: nextSubmittalPackage } : {}),
             network: {
               kind: "graph",
               nodes: structuredClone(snapshot.nodes),
@@ -4635,10 +4724,16 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
               ? state.activeBoundaryId
               : boundaries[0].id
             : state.activeBoundaryId;
+        const nextSubmittalPackage = restoreSnapshotSubmittalPackage(
+          state.projectInput.submittalPackage,
+          snapshot.canvasEquipment,
+        );
         return {
           projectInput: {
             ...state.projectInput,
             schemaVersion: CURRENT_SCHEMA_VERSION,
+            standpipe: snapshot.standpipe !== undefined ? structuredClone(snapshot.standpipe) : undefined,
+            ...(nextSubmittalPackage !== undefined ? { submittalPackage: nextSubmittalPackage } : {}),
             network: {
               kind: "graph",
               nodes: structuredClone(snapshot.nodes),
@@ -4930,9 +5025,16 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
             ? state.selectedCanvasEdgeId
             : null;
 
+        const existingPkg = state.projectInput.submittalPackage ?? getDefaultSubmittalPackage();
         const baseNextInput: ProjectInput = {
           ...state.projectInput,
           schemaVersion: CURRENT_SCHEMA_VERSION,
+          riserValveIds: generated.riserValveIds,
+          standpipe: generated.standpipeConfig,
+          submittalPackage: {
+            ...existingPkg,
+            canvasEquipment: generated.canvasEquipment,
+          },
           network: {
             ...state.projectInput.network,
             nodes: generated.nodes,
@@ -4971,6 +5073,154 @@ export const useAFSSStore = create<AFSSStoreState>((set, get, api) => {
 
     recordManualSprinklerEdit: () => {
       set({ hasManualSprinklerEdits: true });
+    },
+
+    addCanvasEquipmentMarker: (marker) => {
+      let createdId = "";
+      applyInputUpdate((state) => {
+        const existingPkg = state.projectInput.submittalPackage ?? getDefaultSubmittalPackage();
+        const currentMarkers = existingPkg.canvasEquipment ?? [];
+        const existingIds = new Set(currentMarkers.map((m) => m.id));
+        let nextId = marker.id && !existingIds.has(marker.id) ? marker.id : `MKR_${marker.kind}_1`;
+        if (existingIds.has(nextId) || !marker.id) {
+          let seq = 1;
+          while (existingIds.has(`MKR_${marker.kind}_${seq}`)) {
+            seq++;
+          }
+          nextId = `MKR_${marker.kind}_${seq}`;
+        }
+        createdId = nextId;
+        const undoSnapshot = captureGraphSnapshot(state);
+        const nextMarker: CanvasEquipmentMarker = { ...marker, id: nextId };
+        return {
+          projectInput: {
+            ...state.projectInput,
+            submittalPackage: {
+              ...existingPkg,
+              canvasEquipment: [...currentMarkers, nextMarker],
+            },
+          },
+          extra: undoSnapshot
+            ? {
+                graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                graphRedoStack: [],
+              }
+            : undefined,
+        };
+      });
+      return createdId;
+    },
+
+    moveCanvasEquipmentMarker: (id, xFt, yFt, deferUndo = false) => {
+      applyInputUpdate((state) => {
+        const existingPkg = state.projectInput.submittalPackage;
+        const currentMarkers = existingPkg?.canvasEquipment;
+        if (!existingPkg || !currentMarkers || !currentMarkers.some((m) => m.id === id)) {
+          return { projectInput: state.projectInput };
+        }
+        const undoSnapshot = !deferUndo ? captureGraphSnapshot(state) : null;
+        const nextMarkers = currentMarkers.map((m) =>
+          m.id === id
+            ? {
+                ...m,
+                xFt: Number.isFinite(xFt) ? xFt : m.xFt,
+                yFt: Number.isFinite(yFt) ? yFt : m.yFt,
+              }
+            : m,
+        );
+        return {
+          projectInput: {
+            ...state.projectInput,
+            submittalPackage: {
+              ...existingPkg,
+              canvasEquipment: nextMarkers,
+            },
+          },
+          extra: undoSnapshot
+            ? {
+                graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                graphRedoStack: [],
+              }
+            : undefined,
+        };
+      });
+    },
+
+    updateCanvasEquipmentMarker: (id, patch) => {
+      applyInputUpdate((state) => {
+        const existingPkg = state.projectInput.submittalPackage;
+        const currentMarkers = existingPkg?.canvasEquipment;
+        if (!existingPkg || !currentMarkers || !currentMarkers.some((m) => m.id === id)) {
+          return { projectInput: state.projectInput };
+        }
+        const undoSnapshot = captureGraphSnapshot(state);
+        const nextMarkers = currentMarkers.map((m) => (m.id === id ? { ...m, ...patch, id: m.id } : m));
+        return {
+          projectInput: {
+            ...state.projectInput,
+            submittalPackage: {
+              ...existingPkg,
+              canvasEquipment: nextMarkers,
+            },
+          },
+          extra: undoSnapshot
+            ? {
+                graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                graphRedoStack: [],
+              }
+            : undefined,
+        };
+      });
+    },
+
+    deleteCanvasEquipmentMarker: (id) => {
+      applyInputUpdate((state) => {
+        const existingPkg = state.projectInput.submittalPackage;
+        const currentMarkers = existingPkg?.canvasEquipment;
+        if (!existingPkg || !currentMarkers || !currentMarkers.some((m) => m.id === id)) {
+          return { projectInput: state.projectInput };
+        }
+        const undoSnapshot = captureGraphSnapshot(state);
+        return {
+          projectInput: {
+            ...state.projectInput,
+            submittalPackage: {
+              ...existingPkg,
+              canvasEquipment: currentMarkers.filter((m) => m.id !== id),
+            },
+          },
+          extra: undoSnapshot
+            ? {
+                graphUndoStack: [...state.graphUndoStack.slice(-24), undoSnapshot],
+                graphRedoStack: [],
+              }
+            : undefined,
+        };
+      });
+    },
+
+    setBlueprintLayerToggles: (patch) => {
+      applyInputUpdate((state) => {
+        const existingPkg = state.projectInput.submittalPackage ?? getDefaultSubmittalPackage();
+        const prevLayers: BlueprintLayerToggles = existingPkg.blueprintLayers ?? {
+          showDimensions: true,
+          showPipeSizes: true,
+          showHangers: true,
+          showCoverage: false,
+        };
+        return {
+          projectInput: {
+            ...state.projectInput,
+            submittalPackage: {
+              ...existingPkg,
+              blueprintLayers: {
+                ...prevLayers,
+                ...patch,
+              },
+            },
+          },
+        };
+      });
     },
   };
 });

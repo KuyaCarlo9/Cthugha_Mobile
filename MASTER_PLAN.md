@@ -5,9 +5,9 @@
 
 ---
 
-## 0. Decision Ledger (`GM-01` .. `GM-50`), Source Transcript Errata (`ERR-01` .. `ERR-06`) & Audit Log
+## 0. Decision Ledger (`GM-01` .. `GM-63`), Source Transcript Errata (`ERR-01` .. `ERR-06`) & Audit Log
 
-### 0.1 Decision Ledger (`GM-01` .. `GM-50`)
+### 0.1 Decision Ledger (`GM-01` .. `GM-63`)
 
 | ID | Topic | Locked Decision |
 | :--- | :--- | :--- |
@@ -69,6 +69,11 @@
 | **GM-56** | Auto Layout vs. Manual Sprinklers & Overwrite Guard | Users choose Auto Layout (per-room hazard spacing, connected to shared vertical riser stack, tap-editable afterward) or Manual Tap-to-Place with live spacing validation; triggering Auto Layout after manual edits requires confirmation. |
 | **GM-57** | 7-Part BFP/NFPA Submittal Package & Soft Draft Warning | Deliverables Hub provides tabbed previews, editable metadata/General Notes (Plan Pages 1-2, RA 9514 + NFPA default), PHP/USD Detailed BOQ (default PHP), Equipment & Materials Schedule, Material Quantities Takeoff, Program of Works, and Hydraulic Calc Sheet, exportable as Combined PDF or Individual Sheets; unresolved code fails prompt Fix Issues vs Export as Draft (stamped DRAFT). |
 | **GM-58** | $0-Forever Offline Device-Local Persistence & Schema v5 | Zero cloud database/account/billing risk and no PC sync UI in v1; 100% offline local auto-save with undo/confirm guards. Bump `SchemaVersionSchema` to `1 \| 2 \| 3 \| 4 \| 5` with deterministic `v4 -> v5` migration. |
+| **GM-59** | Full-Screen Mobile CAD Layout & Pinch-Zoom | Option 2: Slim floating top strip, ~85% viewport pinch-zoom canvas, narrow right floating side icon rail, slide-up sheets for 1. Rooms & 2. Sprinklers. |
+| **GM-60** | Touch Safety Guardrails | 2-finger pinch-zoom/pan always active; 1-finger pan-by-default with tap-to-select-then-drag; 1-tap Undo covering graph & equipment markers; Lock Layout toggle; Auto Layout overwrite confirmation. |
+| **GM-61** | Complete Fire Protection Equipment Auto+Manual & Standpipe Sync | 1F `PUMP_ROOM`, `CISTERN`, wet riser, `FDC_SIAMESE`; per-floor `FCV_ASSEMBLY` with `valveCurveId` `WET_ALARM_CHECK`, `STANDPIPE_OUTLET`/FHC ON by default synced to `projectInput.standpipe`, remote `TEST_DRAIN`, auto fittings/reducers, hangers/seismic markers. |
+| **GM-62** | Detailed BFP/PRC Blueprint & Vertical Riser Diagram | White CAD Paper `AFSS-FP-01..NN` sheets with dimensions, NFPA 170 symbols, pipe sizes, callout leaders, North arrow, scale bar, expanded legend, BFP/PME title block + `AFSS-FP-RD` Vertical Riser Diagram + synced layer toggles. |
+| **GM-63** | 1-to-1 Canvas-to-Deliverable Sync | Equipment Schedule, Detailed BOQ, Material Takeoff & PDF exports sync exact counts of Pump, Cistern, FDC, FCV, FHC, ITV, Sprinklers, Pipes, Fittings, Reducers, Hangers without modifying L0 engine. |
 
 ---
 

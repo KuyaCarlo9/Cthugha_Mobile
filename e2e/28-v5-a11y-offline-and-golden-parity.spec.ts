@@ -57,6 +57,7 @@ test.describe("E2E-28: v5 Accessibility, OH1 Golden Parity, Guardrails & Offline
     await expect(page.getByText("Server Office", { exact: true }).first()).toBeVisible();
 
     await page.getByRole("button", { name: /next:\s*sprinklers/i }).click();
+    await page.getByTestId("rail-auto-btn").click();
     await page.getByTestId("apply-auto-layout-btn").click();
     await page.getByRole("button", { name: /3\.\s*package/i }).click();
     await page.getByTestId("deliverables-tab-bar").getByRole("tab", { name: "BOQ" }).click();

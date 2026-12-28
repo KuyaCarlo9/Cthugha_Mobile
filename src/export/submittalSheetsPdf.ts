@@ -1,5 +1,10 @@
 import generalNotesTemplates from "../data/catalogs/generalNotesTemplates.json";
 import { formatValueForDisplay, ftToM } from "../engine/units";
+import {
+  getSyncedEquipmentSchedule,
+  getSyncedPricedBoq,
+  getSyncedTakeoffExtras,
+} from "../features/mobile/deliverables/submittalEquipmentSync";
 import type { AFSSResult, ProjectInput } from "../schema/afss.schema";
 
 export interface PdfPageSpec {
@@ -238,7 +243,7 @@ export function buildGeneralNotesPages(input: ProjectInput): PdfPageSpec[] {
 }
 
 export function buildDetailedBoqPages(input: ProjectInput, result: AFSSResult): PdfPageSpec[] {
-  const boq = result.payload?.pricedBoq;
+  const boq = getSyncedPricedBoq(input, result);
   const pg = createPager();
   const cols: Col[] = [
     { label: "Code", w: 58 },
@@ -313,7 +318,7 @@ export function buildDetailedBoqPages(input: ProjectInput, result: AFSSResult): 
 }
 
 export function buildEquipmentSchedulePages(input: ProjectInput, result: AFSSResult): PdfPageSpec[] {
-  const rows = result.payload?.equipmentSchedule ?? [];
+  const rows = getSyncedEquipmentSchedule(input, result);
   const pg = createPager();
   const cols: Col[] = [
     { label: "Code", w: 54 },
@@ -469,6 +474,29 @@ export function buildMaterialTakeoffPages(
       13,
     );
     txt(pg.c, `Citation: ${hs.citation}`, M_L + 4, pg.y - 10, 6.5, false, "0.35 0.42 0.50");
+    pg.y -= 18;
+  }
+  const extras = getSyncedTakeoffExtras(input, result);
+  if (extras.length > 0) {
+    pg.need(48);
+    const eCols: Col[] = [
+      { label: "Code", w: 74 },
+      { label: "Auxiliary Equipment", w: 190 },
+      { label: "Specification / Detail", w: 190 },
+      { label: "Qty", w: 44, r: true },
+      { label: "Unit", w: 42 },
+    ];
+    pg.y = tblHead(
+      pg.c,
+      secTitle(pg.c, pg.y, "AUXILIARY FIRE PROTECTION EQUIPMENT (CANVAS SYNC)"),
+      eCols,
+      14,
+    );
+    pg.rows(
+      eCols,
+      extras.map((ex) => [ex.code, ex.label, ex.detail, String(ex.count), ex.unit]),
+      13,
+    );
   }
   return finish(pg.done(), input, "MTO-01 | TAKEOFF", "MATERIAL TAKEOFF & SEISMIC SUPPORT SCHEDULE");
 }

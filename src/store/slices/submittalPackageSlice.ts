@@ -58,6 +58,10 @@ function ensureSubmittalPackage(existing?: SubmittalPackageConfig): SubmittalPac
     unitPriceOverrides: { ...existing.unitPriceOverrides },
     programStartDateIso: existing.programStartDateIso,
     programPhases: existing.programPhases.map((phase) => ({ ...phase })),
+    ...(existing.canvasEquipment !== undefined
+      ? { canvasEquipment: existing.canvasEquipment.map((marker) => ({ ...marker })) }
+      : {}),
+    ...(existing.blueprintLayers !== undefined ? { blueprintLayers: { ...existing.blueprintLayers } } : {}),
   };
 }
 

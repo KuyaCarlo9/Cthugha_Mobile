@@ -7,6 +7,7 @@ export interface SprinklerModeSelectorProps {
   mode: SprinklerLayoutMode;
   onModeChange: (mode: SprinklerLayoutMode) => void;
   activeFloorId: string | null;
+  onAfterApplyAutoLayout?: () => void;
 }
 
 const segmentedTrackStyle: CSSProperties = {
@@ -35,7 +36,12 @@ const segmentButtonBaseStyle: CSSProperties = {
   textAlign: "center",
 };
 
-export function SprinklerModeSelector({ mode, onModeChange, activeFloorId }: SprinklerModeSelectorProps) {
+export function SprinklerModeSelector({
+  mode,
+  onModeChange,
+  activeFloorId,
+  onAfterApplyAutoLayout,
+}: SprinklerModeSelectorProps) {
   const hasManualSprinklerEdits = useAFSSStore((s) => s.hasManualSprinklerEdits);
   const applyMultiFloorAutoLayout = useAFSSStore((s) => s.applyMultiFloorAutoLayout);
   const openConfirmDialog = useAFSSStore((s) => s.openConfirmDialog);
@@ -47,11 +53,15 @@ export function SprinklerModeSelector({ mode, onModeChange, activeFloorId }: Spr
         message: "Replace your manual sprinkler placements with an updated Auto Layout?",
         confirmLabel: "Replace Layout",
         destructive: true,
-        onConfirm: () => applyMultiFloorAutoLayout(targetFloorId),
+        onConfirm: () => {
+          applyMultiFloorAutoLayout(targetFloorId);
+          onAfterApplyAutoLayout?.();
+        },
       });
       return;
     }
     applyMultiFloorAutoLayout(targetFloorId);
+    onAfterApplyAutoLayout?.();
   };
 
   return (

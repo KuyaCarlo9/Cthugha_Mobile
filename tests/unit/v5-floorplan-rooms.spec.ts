@@ -48,14 +48,20 @@ describe("v5 Floor Plan Workspace: Floors, Rooms & Touch Grid (T5-P4-E)", () => 
 
     expect(screen.getByTestId("floor-plan-workspace")).toBeInTheDocument();
     expect(screen.getByTestId("floorplan-stepper")).toBeInTheDocument();
+    expect(screen.getByTestId("mobile-floor-grid-svg")).toBeInTheDocument();
+
+    // Option 2 full-screen CAD: FloorSwitcherBar opens via top-strip floor picker chip
+    fireEvent.click(screen.getByTestId("cad-floor-picker-btn"));
+    expect(screen.getByTestId("floor-manager-sheet")).toBeInTheDocument();
     expect(screen.getByTestId("floor-switcher-bar")).toBeInTheDocument();
 
     const tabs = within(screen.getByTestId("floor-switcher-bar")).getAllByRole("tab");
     expect(tabs).toHaveLength(1);
     expect(tabs[0]).toHaveTextContent("1F");
 
-    expect(screen.getByTestId("mobile-floor-grid-svg")).toBeInTheDocument();
     assertButtonsCompliant(container);
+    fireEvent.click(screen.getByRole("button", { name: /Close Floor Manager/i }));
+    expect(screen.queryByTestId("floor-manager-sheet")).toBeNull();
 
     // Step 1 -> Step 2 via sticky bottom button
     fireEvent.click(screen.getByTestId("next-to-sprinklers-btn"));
@@ -74,6 +80,9 @@ describe("v5 Floor Plan Workspace: Floors, Rooms & Touch Grid (T5-P4-E)", () => 
 
   it("adds Mezzanine and copies active floor to produce 3 floor tabs", () => {
     const { container } = openFloorPlanFromHome();
+
+    fireEvent.click(screen.getByTestId("cad-floor-picker-btn"));
+    expect(screen.getByTestId("floor-manager-sheet")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("add-floor-btn"));
     expect(screen.getByTestId("floor-editor-form")).toBeInTheDocument();
@@ -113,6 +122,10 @@ describe("v5 Floor Plan Workspace: Floors, Rooms & Touch Grid (T5-P4-E)", () => 
 
     fireEvent.click(screen.getByTestId("save-room-btn"));
     expect(screen.queryByTestId("room-form-sheet")).toBeNull();
+
+    // Open Rooms slide-up sheet from right side rail
+    fireEvent.click(screen.getByTestId("rail-rooms-list-btn"));
+    expect(screen.getByTestId("rooms-list-sheet")).toBeInTheDocument();
     expect(screen.getByTestId("room-list-panel")).toBeInTheDocument();
     expect(screen.getByTestId("room-list-panel")).toHaveTextContent("Main Lobby");
 

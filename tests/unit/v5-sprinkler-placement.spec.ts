@@ -93,35 +93,66 @@ describe("v5 Sprinkler Placement: Auto vs Manual & Zone Proof (T5-P5-D)", () => 
     vi.restoreAllMocks();
   });
 
-  it("renders FloorSwitcherBar, SprinklerModeSelector, MobileSprinklerCanvas, ZoneComparisonDrawer, and bottom nav", () => {
+  it("renders Option 2 full-screen canvas, side rail, sheets (FloorSwitcher, SprinklerMode, Zones), and stepper nav", () => {
     const { container } = openSprinklersStep();
 
     expect(screen.getByTestId("floorplan-step-sprinklers-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("floor-switcher-bar")).toBeInTheDocument();
-    expect(screen.getByTestId("sprinkler-mode-selector")).toBeInTheDocument();
     expect(screen.getByTestId("mobile-sprinkler-canvas-svg")).toBeInTheDocument();
-    expect(screen.getByTestId("zone-comparison-drawer")).toBeInTheDocument();
+    expect(screen.getByTestId("sprinklers-side-rail")).toBeInTheDocument();
+    expect(screen.getByTestId("next-to-deliverables-btn")).toBeInTheDocument();
 
-    expect(screen.getByTestId("back-to-rooms-btn")).toHaveTextContent("Back: Rooms");
-    expect(screen.getByTestId("next-to-deliverables-btn")).toHaveTextContent("Next: Package");
-
+    // Floor Manager sheet
+    fireEvent.click(screen.getByTestId("cad-floor-picker-btn"));
+    expect(screen.getByTestId("floor-manager-sheet")).toBeInTheDocument();
+    expect(screen.getByTestId("floor-switcher-bar")).toBeInTheDocument();
     assertButtonsCompliant(container);
+    fireEvent.click(screen.getByRole("button", { name: /Close Floor Manager/i }));
 
-    fireEvent.click(screen.getByTestId("back-to-rooms-btn"));
+    // Auto & Placement Mode sheet
+    fireEvent.click(screen.getByTestId("rail-auto-btn"));
+    expect(screen.getByTestId("sprinkler-mode-sheet")).toBeInTheDocument();
+    expect(screen.getByTestId("sprinkler-mode-selector")).toBeInTheDocument();
+    assertButtonsCompliant(container);
+    fireEvent.click(screen.getByRole("button", { name: /Close Auto & Placement Mode/i }));
+
+    // Zone Comparison sheet
+    fireEvent.click(screen.getByTestId("rail-zones-btn"));
+    expect(screen.getByTestId("zone-comparison-sheet")).toBeInTheDocument();
+    expect(screen.getByTestId("zone-comparison-drawer")).toBeInTheDocument();
+    assertButtonsCompliant(container);
+    fireEvent.click(screen.getByRole("button", { name: /Close Zone Comparison/i }));
+
+    // Equipment Palette sheet
+    fireEvent.click(screen.getByTestId("rail-equipment-btn"));
+    expect(screen.getByTestId("equipment-palette-sheet")).toBeInTheDocument();
+    assertButtonsCompliant(container);
+    fireEvent.click(screen.getByRole("button", { name: /Close Fire Protection Equipment/i }));
+
+    // Layers & Trace sheet
+    fireEvent.click(screen.getByTestId("rail-layers-btn"));
+    expect(screen.getByTestId("sprinkler-layers-sheet")).toBeInTheDocument();
+    assertButtonsCompliant(container);
+    fireEvent.click(screen.getByRole("button", { name: /Close Layers & Trace/i }));
+
+    // Navigate back to Step 1 via top-strip stepper
+    fireEvent.click(screen.getByTestId("floorplan-step-rooms"));
     expect(screen.getByTestId("floorplan-step-rooms-panel")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("next-to-sprinklers-btn"));
     expect(screen.getByTestId("floorplan-step-sprinklers-panel")).toBeInTheDocument();
 
+    // Navigate forward to Step 3 via rail Next button
     fireEvent.click(screen.getByTestId("next-to-deliverables-btn"));
     expect(screen.getByTestId("deliverables-hub")).toBeInTheDocument();
   });
 
-  it("places heads across non-excluded rooms on Auto Layout All Floors and updates ZoneComparisonDrawer", () => {
+  it("places heads across non-excluded rooms on Auto Layout All Floors and auto-closes mode sheet", () => {
     seedTwoFloorRooms();
     const { container } = openSprinklersStep();
 
+    fireEvent.click(screen.getByTestId("rail-auto-btn"));
     fireEvent.click(screen.getByTestId("apply-auto-layout-btn"));
+    expect(screen.queryByTestId("sprinkler-mode-sheet")).toBeNull();
 
     const net = useAFSSStore.getState().projectInput.network;
     expect(net.kind).toBe("graph");
@@ -143,6 +174,7 @@ describe("v5 Sprinkler Placement: Auto vs Manual & Zone Proof (T5-P5-D)", () => 
     const badge = screen.getByTestId("sprinkler-summary-badge");
     expect(badge.textContent).not.toMatch(/^0 heads/);
 
+    fireEvent.click(screen.getByTestId("rail-zones-btn"));
     const drawer = screen.getByTestId("zone-comparison-drawer");
     expect(drawer).toHaveTextContent(/Governing Zone:/i);
 
@@ -156,6 +188,7 @@ describe("v5 Sprinkler Placement: Auto vs Manual & Zone Proof (T5-P5-D)", () => 
     seedTwoFloorRooms();
     const { container } = openSprinklersStep();
 
+    fireEvent.click(screen.getByTestId("rail-auto-btn"));
     fireEvent.click(screen.getByTestId("apply-auto-layout-btn"));
     const applySpy = vi.spyOn(useAFSSStore.getState(), "applyMultiFloorAutoLayout");
 
@@ -165,7 +198,8 @@ describe("v5 Sprinkler Placement: Auto vs Manual & Zone Proof (T5-P5-D)", () => 
     });
     expect(useAFSSStore.getState().hasManualSprinklerEdits).toBe(true);
 
-    // Clicking Auto Layout All Floors must open confirmation dialog instead of overwriting immediately
+    // Reopen Auto sheet and click Auto Layout All Floors -> confirmation dialog opens
+    fireEvent.click(screen.getByTestId("rail-auto-btn"));
     fireEvent.click(screen.getByTestId("apply-auto-layout-btn"));
 
     const dialog = screen.getByTestId("mobile-confirm-dialog");
@@ -175,23 +209,24 @@ describe("v5 Sprinkler Placement: Auto vs Manual & Zone Proof (T5-P5-D)", () => 
     expect(applySpy).not.toHaveBeenCalled();
     assertButtonsCompliant(container);
 
-    // Confirm proceeds with Auto Layout
+    // Confirm proceeds with Auto Layout and closes sheet
     fireEvent.click(screen.getByTestId("mobile-confirm-accept-btn"));
     expect(screen.queryByTestId("mobile-confirm-dialog")).toBeNull();
+    expect(screen.queryByTestId("sprinkler-mode-sheet")).toBeNull();
     expect(applySpy).toHaveBeenCalledTimes(1);
     expect(useAFSSStore.getState().hasManualSprinklerEdits).toBe(false);
   });
 
-  it("marks manual edits when placing a head in Manual Placement mode and guards overwrite", () => {
+  it("marks manual edits when placing a head via rail +Head tool and guards overwrite", () => {
     seedTwoFloorRooms();
     const { container } = openSprinklersStep();
 
-    fireEvent.click(screen.getByTestId("mode-manual-btn"));
-    expect(screen.getByTestId("tool-select-btn")).toBeInTheDocument();
     expect(screen.getByTestId("tool-place-head-btn")).toBeInTheDocument();
     expect(screen.getByTestId("tool-draw-pipe-btn")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("tool-place-head-btn"));
+    expect(screen.getByTestId("sprinklers-active-tool-pill")).toHaveTextContent("Tap canvas to place Head");
+
     const svg = screen.getByTestId("mobile-sprinkler-canvas-svg");
     fireEvent.click(svg, { clientX: 100, clientY: 100 });
 
@@ -204,7 +239,8 @@ describe("v5 Sprinkler Placement: Auto vs Manual & Zone Proof (T5-P5-D)", () => 
 
     assertButtonsCompliant(container);
 
-    // Switching back to Auto Layout and clicking Auto Layout All Floors opens overwrite guard
+    // Opening Auto Layout sheet and applying triggers overwrite guard
+    fireEvent.click(screen.getByTestId("rail-auto-btn"));
     fireEvent.click(screen.getByTestId("mode-auto-btn"));
     fireEvent.click(screen.getByTestId("apply-auto-layout-btn"));
     expect(screen.getByTestId("mobile-confirm-dialog")).toHaveTextContent("Replace Manual Sprinklers?");
@@ -215,11 +251,14 @@ describe("v5 Sprinkler Placement: Auto vs Manual & Zone Proof (T5-P5-D)", () => 
     expect(useAFSSStore.getState().hasManualSprinklerEdits).toBe(true);
   });
 
-  it("toggles Coverage overlay cleanly without crashing", () => {
+  it("toggles Coverage overlay from Layers sheet cleanly without crashing", () => {
     seedTwoFloorRooms();
     const { container } = openSprinklersStep();
 
+    fireEvent.click(screen.getByTestId("rail-auto-btn"));
     fireEvent.click(screen.getByTestId("apply-auto-layout-btn"));
+
+    fireEvent.click(screen.getByTestId("rail-layers-btn"));
     const toggleBtn = screen.getByTestId("toggle-coverage-btn");
     const svg = screen.getByTestId("mobile-sprinkler-canvas-svg");
 
@@ -241,11 +280,19 @@ describe("v5 Sprinkler Placement: Auto vs Manual & Zone Proof (T5-P5-D)", () => 
     assertButtonsCompliant(container);
   });
 
-  it("keeps every rendered button compliant with GM-51 in AUTO and MANUAL modes including inspector", () => {
+  it("keeps every rendered button compliant with GM-51 including equipment drop and mini inspector", () => {
     seedTwoFloorRooms();
     const { container } = openSprinklersStep();
 
+    fireEvent.click(screen.getByTestId("rail-auto-btn"));
     fireEvent.click(screen.getByTestId("apply-auto-layout-btn"));
+    assertButtonsCompliant(container);
+
+    // Drop an FDC marker from Equipment Palette
+    fireEvent.click(screen.getByTestId("rail-equipment-btn"));
+    assertButtonsCompliant(container);
+    fireEvent.click(screen.getByTestId("palette-add-FDC_SIAMESE"));
+    expect(screen.getByTestId("sprinkler-mini-inspector")).toBeInTheDocument();
     assertButtonsCompliant(container);
 
     // Select a sprinkler node to open mini inspector (renders Delete button)
@@ -255,8 +302,10 @@ describe("v5 Sprinkler Placement: Auto vs Manual & Zone Proof (T5-P5-D)", () => 
     expect(screen.getByTestId("sprinkler-mini-inspector")).toBeInTheDocument();
     assertButtonsCompliant(container);
 
-    // Manual mode toolbar buttons
-    fireEvent.click(screen.getByTestId("mode-manual-btn"));
+    // Select a pipe edge to show inline pipe size selector
+    const firstEdge = within(svg).getAllByTestId(/^pipe-edge-/)[0];
+    fireEvent.click(firstEdge);
+    expect(screen.getByTestId("inspector-pipe-size-select")).toBeInTheDocument();
     assertButtonsCompliant(container);
   });
 });

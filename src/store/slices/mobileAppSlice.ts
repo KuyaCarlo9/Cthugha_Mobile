@@ -44,6 +44,7 @@ export interface MobileAppSlice {
   traceFloorEnabled: boolean;
   traceFloorId: string | null;
   traceSnapEnabled: boolean;
+  canvasLayoutLocked: boolean;
   setAppMode: (mode: AppMode) => void;
   setFloorPlanStep: (step: FloorPlanStep) => void;
   setActiveFloorId: (floorId: string | null) => void;
@@ -59,6 +60,8 @@ export interface MobileAppSlice {
   setTraceFloorEnabled: (enabled: boolean) => void;
   setTraceFloorId: (floorId: string | null) => void;
   setTraceSnapEnabled: (enabled: boolean) => void;
+  setCanvasLayoutLocked: (locked: boolean) => void;
+  toggleCanvasLayoutLocked: () => void;
 }
 
 let nextToastSequence = 1;
@@ -81,6 +84,7 @@ export const createMobileAppSlice: StateCreator<MobileAppSlice, [], [], MobileAp
   traceFloorEnabled: false,
   traceFloorId: null,
   traceSnapEnabled: true,
+  canvasLayoutLocked: false,
 
   setAppMode: (mode) => {
     set({ appMode: mode });
@@ -156,5 +160,13 @@ export const createMobileAppSlice: StateCreator<MobileAppSlice, [], [], MobileAp
 
   setTraceSnapEnabled: (enabled) => {
     set({ traceSnapEnabled: enabled });
+  },
+
+  setCanvasLayoutLocked: (locked) => {
+    set({ canvasLayoutLocked: locked });
+  },
+
+  toggleCanvasLayoutLocked: () => {
+    set((state) => ({ canvasLayoutLocked: !state.canvasLayoutLocked }));
   },
 });

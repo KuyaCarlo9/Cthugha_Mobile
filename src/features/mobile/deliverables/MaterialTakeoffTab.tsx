@@ -1,10 +1,11 @@
-import { Anchor, Boxes, CircleDot, GitMerge, PackageOpen, Ruler, Wrench } from "lucide-react";
+import { Anchor, Boxes, CircleDot, GitMerge, PackageOpen, Ruler, ShieldCheck, Wrench } from "lucide-react";
 import type { ReactNode } from "react";
 import pipesCatalog from "../../../data/catalogs/pipes.json";
 import { ftToM } from "../../../engine/units";
 import type { NominalPipeSize, PipeMaterialId } from "../../../schema/afss.schema";
 import { type DisplayUnitSystem, useAFSSStore } from "../../../store/useAFSSStore";
 import { formatEnumLabel, formatEquipmentTextForUnits, pluralize } from "../mobileDisplayFormatters";
+import { getSyncedTakeoffExtras } from "./submittalEquipmentSync";
 
 const LB_TO_KG = 0.45359237;
 
@@ -82,11 +83,13 @@ function TakeoffRow({ title, subtitle, value }: { title: string; subtitle: strin
 }
 
 export function MaterialTakeoffTab() {
+  const projectInput = useAFSSStore((s) => s.projectInput);
   const lastResult = useAFSSStore((s) => s.lastResult);
   const displayUnitSystem = useAFSSStore((s) => s.displayUnitSystem);
 
   const boqSummary = lastResult.payload?.boqSummary;
   const hangerSchedule = lastResult.payload?.hangerSeismicSchedule;
+  const takeoffExtras = getSyncedTakeoffExtras(projectInput, lastResult);
 
   if (!boqSummary) {
     return (
@@ -259,6 +262,29 @@ export function MaterialTakeoffTab() {
           </>
         ) : null}
       </TakeoffGroupCard>
+
+      {takeoffExtras.length > 0 ? (
+        <TakeoffGroupCard
+          title="Auxiliary Fire Protection Equipment"
+          badge={pluralize(
+            takeoffExtras.reduce((sum, item) => sum + item.count, 0),
+            "item",
+          )}
+          icon={<ShieldCheck className="h-4 w-4" aria-hidden="true" />}
+          testId="takeoff-group-auxiliary-equipment"
+          isEmpty={false}
+          emptyText="No auxiliary fire protection equipment placed."
+        >
+          {takeoffExtras.map((extra) => (
+            <TakeoffRow
+              key={extra.code}
+              title={`${extra.code} · ${extra.label}`}
+              subtitle={extra.detail}
+              value={pluralize(extra.count, extra.unit)}
+            />
+          ))}
+        </TakeoffGroupCard>
+      ) : null}
     </div>
   );
 }

@@ -27,6 +27,29 @@ export type ProgramPhaseInput = z.infer<typeof ProgramPhaseInputSchema>;
 export const SubmittalCurrencySchema = z.enum(["PHP", "USD"]);
 export type SubmittalCurrency = z.infer<typeof SubmittalCurrencySchema>;
 
+export const CanvasEquipmentMarkerKindSchema = z.enum(["FDC_SIAMESE", "FCV_ASSEMBLY", "TEST_DRAIN"]);
+export type CanvasEquipmentMarkerKind = z.infer<typeof CanvasEquipmentMarkerKindSchema>;
+
+export const CanvasEquipmentMarkerSchema = z.object({
+  id: z.string().min(1),
+  kind: CanvasEquipmentMarkerKindSchema,
+  floorId: z.string().min(1),
+  xFt: z.number().finite(),
+  yFt: z.number().finite(),
+  label: z.string().min(1),
+  nominalIn: z.string().optional(),
+  remarks: z.string().optional(),
+});
+export type CanvasEquipmentMarker = z.infer<typeof CanvasEquipmentMarkerSchema>;
+
+export const BlueprintLayerTogglesSchema = z.object({
+  showDimensions: z.boolean().default(true),
+  showPipeSizes: z.boolean().default(true),
+  showHangers: z.boolean().default(true),
+  showCoverage: z.boolean().default(false),
+});
+export type BlueprintLayerToggles = z.infer<typeof BlueprintLayerTogglesSchema>;
+
 export const SubmittalPackageConfigSchema = z.object({
   currency: SubmittalCurrencySchema.default("PHP"),
   ownerName: z.string().default(""),
@@ -36,6 +59,8 @@ export const SubmittalPackageConfigSchema = z.object({
   unitPriceOverrides: z.record(z.string(), z.number().nonnegative()).default({}),
   programStartDateIso: z.string().default(""),
   programPhases: z.array(ProgramPhaseInputSchema).default([]),
+  canvasEquipment: z.array(CanvasEquipmentMarkerSchema).optional(),
+  blueprintLayers: BlueprintLayerTogglesSchema.optional(),
 });
 export type SubmittalPackageConfig = z.infer<typeof SubmittalPackageConfigSchema>;
 
