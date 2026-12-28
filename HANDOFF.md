@@ -1,7 +1,7 @@
 # Project Handoff
-- **Updated:** 2026-12-28 08:14
-- **Milestone:** v5.1.0 Update — V510-P3 (E2E-29, Visual Check, Tag & Deploy) | Ledger: GM-01..GM-58
-- **Status:** In Progress
+- **Updated:** 2026-12-28 08:19
+- **Milestone:** v5.1.0 Complete & Deployed (`KuyaCarlo9/Cthugha_Mobile` -> `cthugha-mobile.vercel.app`) | Ledger: GM-01..GM-58
+- **Status:** Complete
 - **Autopilot:** Strikes: 0/3 | Watchdog: Inactive
 
 ## Locked Decisions (Do Not Re-Debate)
@@ -12,15 +12,16 @@
 
 ## Active Checklist
 - [x] V510-P1: Pure snap geometry engine & store trace state (`5641be1`)
-- [x] V510-P2: `TraceFloorBar` + click-through ghost overlays & magnetic snapping (246/246 unit, build ok)
-- [ ] V510-P3: `E2E-29`, 10-gate check, visual check, tag `v5.1.0`, push GitHub & verify Vercel
+- [x] V510-P2: `TraceFloorBar` + click-through ghost overlays & magnetic snapping (`bd649b6`)
+- [x] V510-P3: `E2E-29` (15/15 cross-browser), visual check, tag `v5.1.0`, push GitHub & verify Vercel
 
 ## Active Files
-- `e2e/29-v510-trace-floor-and-snapping.spec.ts` — new in V510-P3
-- `package.json` — adding E2E-29 to `test:e2e:v5`
+- `src/features/mobile/floorplan/floorTraceSnapMath.ts` — pure snap engine
+- `src/features/mobile/floorplan/TraceFloorBar.tsx` — shared Trace Floor toolbar
+- `e2e/29-v510-trace-floor-and-snapping.spec.ts` — Trace Floor E2E gate
 
 ## Open Blockers
 - None
 
 ## Exact Next Step
-1. Commit `V510-P2`, run 10-gate suite + local Playwright visual check, tag `v5.1.0`, push & verify Vercel.
+1. Complete — live at `https://cthugha-mobile.vercel.app/`.
