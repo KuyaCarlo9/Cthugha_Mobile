@@ -13,6 +13,7 @@ import {
   isPointInPolygon2D,
   zoomViewBoxAtCursor,
 } from "../../canvas/svgPointerMath";
+import { TraceFloorBar } from "./TraceFloorBar";
 
 export interface MobileSprinklerCanvasProps {
   floorId: string;
@@ -72,7 +73,8 @@ export function MobileSprinklerCanvas({ floorId, mode }: MobileSprinklerCanvasPr
 
   const floors = inp.floors ?? [];
   const floor = floors.find((f) => f.id === floorId) ?? floors[0];
-  const lowId = [...floors].sort((a, b) => a.slabElevationFt - b.slabElevationFt)[0]?.id ?? floorId;
+  const sortedFloors = [...floors].sort((a, b) => a.slabElevationFt - b.slabElevationFt);
+  const lowId = sortedFloors[0]?.id ?? floorId;
   const [isLow, slabZ, floorH] = [
     !floor || floor.id === lowId,
     floor?.slabElevationFt ?? 0,
@@ -80,6 +82,65 @@ export function MobileSprinklerCanvas({ floorId, mode }: MobileSprinklerCanvasPr
   ];
   const firstId = floors[0]?.id ?? "floor-1f";
   const single = floors.length <= 1;
+
+  const traceFloorEnabled = s.traceFloorEnabled;
+  const traceFloorId = s.traceFloorId;
+  const activeFloorIdx = sortedFloors.findIndex((f) => f.id === floorId);
+  const fallbackTraceId =
+    activeFloorIdx > 0
+      ? sortedFloors[activeFloorIdx - 1].id
+      : (sortedFloors.find((f) => f.id !== floorId)?.id ?? null);
+  const effectiveTraceFloorId =
+    traceFloorEnabled && floors.length >= 2
+      ? traceFloorId && traceFloorId !== floorId && floors.some((f) => f.id === traceFloorId)
+        ? traceFloorId
+        : fallbackTraceId
+      : null;
+  const traceFloor = effectiveTraceFloorId
+    ? (floors.find((f) => f.id === effectiveTraceFloorId) ?? null)
+    : null;
+  const traceFloorName = traceFloor?.name ?? "";
+  const traceIsLow = Boolean(traceFloor && traceFloor.id === lowId);
+  const traceIsTop = Boolean(traceFloor && sortedFloors[sortedFloors.length - 1]?.id === traceFloor.id);
+  const traceSlabZ = traceFloor?.slabElevationFt ?? 0;
+  const traceFloorH = traceFloor?.floorToFloorHeightFt ?? 12;
+
+  const { traceRooms, traceNodeMap, traceEdges } = useMemo(() => {
+    const net = inp.network;
+    if (!effectiveTraceFloorId || !traceFloor || net.kind !== "graph") {
+      return {
+        traceRooms: [] as RoomPolygon[],
+        traceNodeMap: new Map<string, GraphNode>(),
+        traceEdges: [] as GraphEdge[],
+      };
+    }
+    const rooms = (net.boundaries ?? []).filter(
+      (r) => r.floorId === effectiveTraceFloorId || (!r.floorId && effectiveTraceFloorId === firstId),
+    );
+    const maxZ = traceSlabZ + traceFloorH + (traceIsTop ? 40 : 0.5);
+    const traceNodes = net.nodes.filter(
+      (n) =>
+        ((n.kind === "RISER_BASE" || n.kind === "SUPPLY") && traceIsLow) ||
+        (n.zFt >= traceSlabZ - 1 && n.zFt <= maxZ),
+    );
+    const nodeMap = new Map(traceNodes.map((n) => [n.id, n]));
+    const edges = net.edges.filter(
+      (e) =>
+        nodeMap.has(e.fromNodeId) &&
+        nodeMap.has(e.toNodeId) &&
+        (e.group === "RISER" || e.group === "FEED_MAIN" || e.group === "CROSS_MAIN"),
+    );
+    return { traceRooms: rooms, traceNodeMap: nodeMap, traceEdges: edges };
+  }, [
+    inp.network,
+    effectiveTraceFloorId,
+    traceFloor,
+    firstId,
+    traceIsLow,
+    traceIsTop,
+    traceSlabZ,
+    traceFloorH,
+  ]);
 
   const d = useMemo(() => {
     const net = inp.network;
@@ -234,6 +295,7 @@ export function MobileSprinklerCanvas({ floorId, mode }: MobileSprinklerCanvasPr
   return (
     <div className="msc-r">
       <style>{SHEET}</style>
+      <TraceFloorBar activeFloorId={floorId} showSnapToggle={false} />
       <div className="msc-bar">
         {mode === "MANUAL" && TOOLS.map(([t, id, l]) => btn(id, l, pick(t), l, tool === t))}
         {btn(
@@ -271,6 +333,59 @@ export function MobileSprinklerCanvas({ floorId, mode }: MobileSprinklerCanvasPr
             <line x1={0} y1={0} x2={0} y2={3} stroke="#94a3b8" strokeWidth={0.6} />
           </pattern>
         </defs>
+        {effectiveTraceFloorId && (
+          <g data-testid="sprinkler-trace-ghost-layer" style={{ pointerEvents: "none" }}>
+            {traceRooms.map((r) => {
+              if (!r.verticesFt.length) return null;
+              return (
+                <polygon
+                  key={`trace-room-${r.id}`}
+                  points={pts(r.verticesFt)}
+                  fill="rgba(99, 102, 241, 0.06)"
+                  stroke="#6366f1"
+                  strokeOpacity={0.44}
+                  strokeWidth={sw * 1.15}
+                  strokeDasharray={dash}
+                />
+              );
+            })}
+            {traceEdges.map((e) => {
+              const [f, t] = [traceNodeMap.get(e.fromNodeId), traceNodeMap.get(e.toNodeId)];
+              if (!f || !t) return null;
+              return (
+                <line
+                  key={`trace-edge-${e.id}`}
+                  x1={f.xFt}
+                  y1={f.yFt}
+                  x2={t.xFt}
+                  y2={t.yFt}
+                  stroke="#6366f1"
+                  strokeOpacity={0.34}
+                  strokeWidth={sw * (rank(e.nominalIn) + 0.6)}
+                  strokeDasharray={dash}
+                  strokeLinecap="round"
+                />
+              );
+            })}
+            {traceRooms.map((r) => {
+              if (!r.verticesFt.length) return null;
+              const c = computePolygonCentroid(r.verticesFt);
+              return (
+                <text
+                  key={`trace-label-${r.id}`}
+                  x={c.xFt}
+                  y={c.yFt}
+                  fontSize={fs * 0.78}
+                  fill="#4338ca"
+                  fillOpacity={0.62}
+                  className="msc-t"
+                >
+                  {traceFloorName ? `${r.label} (${traceFloorName})` : r.label}
+                </text>
+              );
+            })}
+          </g>
+        )}
         {d.rooms.map((r) => {
           const ex = r.sprinklerType === "EXCLUDED";
           const da = ex ? dash : undefined;

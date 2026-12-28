@@ -1,6 +1,6 @@
 # Project Handoff
-- **Updated:** 2026-12-28 08:08
-- **Milestone:** v5.1.0 Update — V510-P2 (TraceFloorBar & Ghost Overlays) | Ledger: GM-01..GM-58
+- **Updated:** 2026-12-28 08:14
+- **Milestone:** v5.1.0 Update — V510-P3 (E2E-29, Visual Check, Tag & Deploy) | Ledger: GM-01..GM-58
 - **Status:** In Progress
 - **Autopilot:** Strikes: 0/3 | Watchdog: Inactive
 
@@ -11,17 +11,16 @@
 - Smart magnet snap priority: Corners -> Flush Walls -> Grid (`0.5 m` / `1 ft`) + Snap pill toggle + visual guides.
 
 ## Active Checklist
-- [x] V510-P1: Pure snap geometry engine & store trace state (240/240 unit, 82/82 golden)
-- [ ] V510-P2: `TraceFloorBar` + click-through ghost overlays & magnetic snapping in Steps 1 & 2
+- [x] V510-P1: Pure snap geometry engine & store trace state (`5641be1`)
+- [x] V510-P2: `TraceFloorBar` + click-through ghost overlays & magnetic snapping (246/246 unit, build ok)
 - [ ] V510-P3: `E2E-29`, 10-gate check, visual check, tag `v5.1.0`, push GitHub & verify Vercel
 
 ## Active Files
-- `src/features/mobile/floorplan/TraceFloorBar.tsx` — new in V510-P2
-- `src/features/mobile/floorplan/MobileFloorGridCanvas.tsx` — ghost overlay + magnet snap
-- `src/features/mobile/floorplan/MobileSprinklerCanvas.tsx` — ghost overlay
+- `e2e/29-v510-trace-floor-and-snapping.spec.ts` — new in V510-P3
+- `package.json` — adding E2E-29 to `test:e2e:v5`
 
 ## Open Blockers
 - None
 
 ## Exact Next Step
-1. Commit `V510-P1`, then execute `V510-P2` via `phase_runner.py`.
+1. Commit `V510-P2`, run 10-gate suite + local Playwright visual check, tag `v5.1.0`, push & verify Vercel.

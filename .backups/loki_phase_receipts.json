@@ -433,5 +433,39 @@
       "passed": true,
       "summary": "Created tests/unit/v510-trace-floor-snap-math.spec.ts covering resolveDefaultTraceFloorId, extractSnapTargets, snapVertexPoint, snapTranslatedRoom, and mobileAppSlice trace actions via useAFSSStore (15 tests). Verified with npx tsc --noEmit, npx vitest run tests/unit/v510-trace-floor-snap-math.spec.ts (15/15 passed), and npx biome check (clean, 0 issues)."
     }
+  },
+  "V510-P2": {
+    "V510-P2-A": {
+      "filesWritten": [
+        "src/features/mobile/floorplan/TraceFloorBar.tsx"
+      ],
+      "moduleId": "V510-P2-A",
+      "passed": true,
+      "summary": "Created src/features/mobile/floorplan/TraceFloorBar.tsx exporting TraceFloorBar with useAFSSStore selectors, multi-floor auto-fallback useEffect via resolveDefaultTraceFloorId, Trace Floor toggle button, reference floor <select> listing non-active floors, and conditional Snap toggle button using clean inline styles and lucide-react icons. Verified with npx tsc --noEmit and npx biome check src/features/mobile/floorplan/TraceFloorBar.tsx (both exited 0)."
+    },
+    "V510-P2-B": {
+      "filesWritten": [
+        "src/features/mobile/floorplan/MobileFloorGridCanvas.tsx"
+      ],
+      "moduleId": "V510-P2-B",
+      "passed": true,
+      "summary": "Updated MobileFloorGridCanvas.tsx to integrate TraceFloorBar, compute trace floor state and ghost room polygons (with click-through pointerEvents: 'none'), fit empty floors to traced reference rooms, upgrade whole-room and vertex dragging with magnetic corner/wall snapping (falling back to grid when traceSnapEnabled is false) using snapTranslatedRoom/snapVertexPoint/extractSnapTargets, render live amber snap guide line/dot overlays, and display snap-status-pill in the status bar. Verified with npx tsc --noEmit (exit 0) and npx biome check on the owned file (exit 0)."
+    },
+    "V510-P2-C": {
+      "filesWritten": [
+        "src/features/mobile/floorplan/MobileSprinklerCanvas.tsx"
+      ],
+      "moduleId": "V510-P2-C",
+      "passed": true,
+      "summary": "Updated MobileSprinklerCanvas.tsx to import and mount TraceFloorBar (activeFloorId={floorId}, showSnapToggle={false}) above the tool strip, resolve effectiveTraceFloorId/traceFloor/traceFloorName with fallback to the adjacent lower floor, compute traceRooms and traced elevation-band main/riser reference pipes (RISER/FEED_MAIN/CROSS_MAIN), and render the click-through ghost layer (data-testid=\"sprinkler-trace-ghost-layer\", pointerEvents: \"none\") before active floor rooms/pipes with translucent dashed indigo room outlines, faint dashed indigo pipe lines, and \"${room.label} (${traceFloorName})\" labels while preserving active pill labels, riser padding, spatial checks, and GM-51 button naming. Verified with npx biome check and npx tsc --noEmit (both exit 0)."
+    },
+    "V510-P2-D": {
+      "filesWritten": [
+        "tests/unit/v510-trace-floor-ui.spec.ts"
+      ],
+      "moduleId": "V510-P2-D",
+      "passed": true,
+      "summary": "Created tests/unit/v510-trace-floor-ui.spec.ts covering single-floor hiding of trace-floor-bar, multi-floor ghost layers (pointer-events: none) with \"Office 1F\" in MobileFloorGridCanvas (Step 1) and MobileSprinklerCanvas (Step 2), auto-switching traceFloorId to 2F when active floor switches to 1F, auto-disabling Trace Floor when deleting 2F leaves 1F, toggling trace-snap-toggle-btn (aria-pressed and traceSnapEnabled), and GM-51 button naming compliance. Verified with npx tsc --noEmit, npx vitest run tests/unit/v510-trace-floor-ui.spec.ts (6/6 passed), and npx biome check."
+    }
   }
 }

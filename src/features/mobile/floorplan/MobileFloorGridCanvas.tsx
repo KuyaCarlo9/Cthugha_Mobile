@@ -10,6 +10,14 @@ import {
   computePolygonCentroid,
   zoomViewBoxAtCursor,
 } from "../../canvas/svgPointerMath";
+import { TraceFloorBar } from "./TraceFloorBar";
+import {
+  type SnapGuideVisual,
+  type SnapPoint2D,
+  extractSnapTargets,
+  snapTranslatedRoom,
+  snapVertexPoint,
+} from "./floorTraceSnapMath";
 
 export interface MobileFloorGridCanvasProps {
   floorId: string;
@@ -27,7 +35,6 @@ const HAZARD_MAP: Record<string, [string, string, string, string, boolean?]> = {
   EXCLUDED: ["EXCLUDED", "rgba(148,163,184,0.28)", "#475569", "#334155", true],
 };
 const round3 = (n: number) => (Object.is(Math.round(n * 1000) / 1000, -0) ? 0 : Math.round(n * 1000) / 1000);
-const snap = (n: number, step: number) => round3(Math.round(n / step) * step);
 const hazardStyle = (k?: string) => {
   const [tag, fill, stroke, text, dashed] = (k && HAZARD_MAP[k]) || HAZARD_MAP.EXCLUDED;
   return { tag, fill, stroke, text, dashed };
@@ -82,6 +89,9 @@ const CENTER = {
 export function MobileFloorGridCanvas({ floorId, selectedRoomId, onSelectRoom }: MobileFloorGridCanvasProps) {
   const projectInput = useAFSSStore((s) => s.projectInput);
   const unitSystem = useAFSSStore((s) => s.displayUnitSystem);
+  const traceFloorEnabled = useAFSSStore((s) => s.traceFloorEnabled);
+  const traceFloorId = useAFSSStore((s) => s.traceFloorId);
+  const traceSnapEnabled = useAFSSStore((s) => s.traceSnapEnabled);
   const moveRoomOnFloor = useAFSSStore((s) => s.moveRoomOnFloor);
   const updateRoomVertex = useAFSSStore((s) => s.updateRoomVertex);
 
@@ -90,14 +100,24 @@ export function MobileFloorGridCanvas({ floorId, selectedRoomId, onSelectRoom }:
     pointerId: number;
     roomId: string;
     idx: number;
-    lastX: number;
-    lastY: number;
+    baseVertices: SnapPoint2D[];
+    startWorldX: number;
+    startWorldY: number;
+    appliedDx: number;
+    appliedDy: number;
   } | null>(null);
+  const [activeSnapGuide, setActiveSnapGuide] = useState<SnapGuideVisual | null>(null);
   const minorId = `mgrid-${floorId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const majorId = `${minorId}-maj`;
   const snapStepFt = unitSystem === "SI" ? mToFt(0.5) : 1;
   const majorStepFt = unitSystem === "SI" ? mToFt(2) : 5;
-  const firstFloorId = projectInput.floors?.[0]?.id ?? "floor-1f";
+  const floors = projectInput.floors ?? [];
+  const firstFloorId = floors[0]?.id ?? "floor-1f";
+  const effectiveTraceFloorId =
+    traceFloorEnabled && traceFloorId && traceFloorId !== floorId && floors.some((f) => f.id === traceFloorId)
+      ? traceFloorId
+      : null;
+  const traceFloorName = floors.find((f) => f.id === effectiveTraceFloorId)?.name ?? "Ref";
 
   const roomsOnFloor = useMemo(() => {
     if (projectInput.network.kind !== "graph") return [];
@@ -105,6 +125,13 @@ export function MobileFloorGridCanvas({ floorId, selectedRoomId, onSelectRoom }:
       (r) => r.floorId === floorId || (!r.floorId && floorId === firstFloorId),
     );
   }, [projectInput.network, floorId, firstFloorId]);
+
+  const traceRooms = useMemo(() => {
+    if (!effectiveTraceFloorId || projectInput.network.kind !== "graph") return [];
+    return (projectInput.network.boundaries ?? []).filter(
+      (r) => r.floorId === effectiveTraceFloorId || (!r.floorId && effectiveTraceFloorId === firstFloorId),
+    );
+  }, [projectInput.network, effectiveTraceFloorId, firstFloorId]);
 
   const riserPos = useMemo(() => {
     if (projectInput.network.kind === "graph") {
@@ -117,14 +144,23 @@ export function MobileFloorGridCanvas({ floorId, selectedRoomId, onSelectRoom }:
     return { xFt: 0, yFt: 0 };
   }, [projectInput.network]);
 
-  const [viewBox, setViewBox] = useState<ViewBoxRect>(() => computeFitViewBox(roomsOnFloor, riserPos));
-  const fitRef = useRef({ rooms: roomsOnFloor, riser: riserPos });
-  fitRef.current = { rooms: roomsOnFloor, riser: riserPos };
+  const fitRooms = roomsOnFloor.length > 0 ? roomsOnFloor : traceRooms;
+  const [viewBox, setViewBox] = useState<ViewBoxRect>(() => computeFitViewBox(fitRooms, riserPos));
+  const fitRef = useRef({ rooms: roomsOnFloor, traceRooms, riser: riserPos });
+  fitRef.current = { rooms: roomsOnFloor, traceRooms, riser: riserPos };
+  const prevFitKeyRef = useRef({ floorId, effectiveTraceFloorId });
 
   useEffect(() => {
-    void floorId;
-    setViewBox(computeFitViewBox(fitRef.current.rooms, fitRef.current.riser));
-  }, [floorId]);
+    const floorChanged = prevFitKeyRef.current.floorId !== floorId;
+    const traceChanged = prevFitKeyRef.current.effectiveTraceFloorId !== effectiveTraceFloorId;
+    prevFitKeyRef.current = { floorId, effectiveTraceFloorId };
+    if (floorChanged) {
+      const targetRooms = fitRef.current.rooms.length > 0 ? fitRef.current.rooms : fitRef.current.traceRooms;
+      setViewBox(computeFitViewBox(targetRooms, fitRef.current.riser));
+    } else if (traceChanged && fitRef.current.rooms.length === 0) {
+      setViewBox(computeFitViewBox(fitRef.current.traceRooms, fitRef.current.riser));
+    }
+  }, [floorId, effectiveTraceFloorId]);
 
   const handleZoom = useCallback((f: number) => {
     setViewBox((v) =>
@@ -132,8 +168,13 @@ export function MobileFloorGridCanvas({ floorId, selectedRoomId, onSelectRoom }:
     );
   }, []);
   const handleFit = useCallback(
-    () => setViewBox(computeFitViewBox(roomsOnFloor, riserPos)),
-    [roomsOnFloor, riserPos],
+    () => setViewBox(computeFitViewBox(roomsOnFloor.length > 0 ? roomsOnFloor : traceRooms, riserPos)),
+    [roomsOnFloor, traceRooms, riserPos],
+  );
+
+  const traceTargets = useMemo(
+    () => extractSnapTargets(traceRooms, traceFloorName),
+    [traceRooms, traceFloorName],
   );
 
   const stroke = Math.max(0.08, viewBox.width / 220);
@@ -146,9 +187,16 @@ export function MobileFloorGridCanvas({ floorId, selectedRoomId, onSelectRoom }:
     if (idx < 0 && selectedRoomId !== room.id) return onSelectRoom(room.id);
     if (idx >= 0) onSelectRoom(room.id);
     const w = clientToSvgWorld(svgRef.current, e.clientX, e.clientY, viewBox);
-    const lastX = idx >= 0 ? room.verticesFt[idx].xFt : snap(w.xFt, snapStepFt);
-    const lastY = idx >= 0 ? room.verticesFt[idx].yFt : snap(w.yFt, snapStepFt);
-    dragRef.current = { pointerId: e.pointerId, roomId: room.id, idx, lastX, lastY };
+    dragRef.current = {
+      pointerId: e.pointerId,
+      roomId: room.id,
+      idx,
+      baseVertices: room.verticesFt.map((v) => ({ xFt: v.xFt, yFt: v.yFt })),
+      startWorldX: w.xFt,
+      startWorldY: w.yFt,
+      appliedDx: 0,
+      appliedDy: 0,
+    };
     try {
       (svgRef.current ?? e.currentTarget).setPointerCapture?.(e.pointerId);
     } catch {
@@ -160,17 +208,51 @@ export function MobileFloorGridCanvas({ floorId, selectedRoomId, onSelectRoom }:
     const d = dragRef.current;
     if (!d || d.pointerId !== e.pointerId) return;
     const w = clientToSvgWorld(svgRef.current, e.clientX, e.clientY, viewBox);
-    const sx = snap(w.xFt, snapStepFt);
-    const sy = snap(w.yFt, snapStepFt);
-    if (Math.abs(sx - d.lastX) <= 1e-6 && Math.abs(sy - d.lastY) <= 1e-6) return;
-    if (d.idx < 0) moveRoomOnFloor(d.roomId, round3(sx - d.lastX), round3(sy - d.lastY));
-    else updateRoomVertex(d.roomId, d.idx, sx, sy);
-    d.lastX = sx;
-    d.lastY = sy;
+    const neighborRooms = roomsOnFloor.filter((r) => r.id !== d.roomId);
+    const neighborTargets = extractSnapTargets(neighborRooms, "Room");
+    const corners = [...traceTargets.corners, ...neighborTargets.corners];
+    const walls = [...traceTargets.walls, ...neighborTargets.walls];
+    const magnetRadiusFt = Math.max(1.5, viewBox.width * 0.032);
+
+    if (d.idx < 0) {
+      const res = snapTranslatedRoom({
+        baseVertices: d.baseVertices,
+        rawDeltaXFt: w.xFt - d.startWorldX,
+        rawDeltaYFt: w.yFt - d.startWorldY,
+        corners,
+        walls,
+        gridStepFt: snapStepFt,
+        magnetRadiusFt,
+        enableRefSnap: traceSnapEnabled,
+      });
+      const stepDx = round3(res.deltaXFt - d.appliedDx);
+      const stepDy = round3(res.deltaYFt - d.appliedDy);
+      if (Math.abs(stepDx) > 1e-6 || Math.abs(stepDy) > 1e-6) {
+        moveRoomOnFloor(d.roomId, stepDx, stepDy);
+        d.appliedDx = res.deltaXFt;
+        d.appliedDy = res.deltaYFt;
+      }
+      setActiveSnapGuide(res.guide);
+    } else {
+      const res = snapVertexPoint({
+        rawXFt: w.xFt,
+        rawYFt: w.yFt,
+        corners,
+        walls,
+        gridStepFt: snapStepFt,
+        magnetRadiusFt,
+        enableRefSnap: traceSnapEnabled,
+      });
+      updateRoomVertex(d.roomId, d.idx, res.xFt, res.yFt);
+      setActiveSnapGuide(res.guide);
+    }
   };
 
   const endDrag = (e: ReactPointerEvent<SVGSVGElement>) => {
-    if (dragRef.current?.pointerId === e.pointerId) dragRef.current = null;
+    if (dragRef.current?.pointerId === e.pointerId) {
+      dragRef.current = null;
+      setActiveSnapGuide(null);
+    }
   };
 
   const dims = (wFt: number, hFt: number) =>
@@ -186,10 +268,30 @@ export function MobileFloorGridCanvas({ floorId, selectedRoomId, onSelectRoom }:
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6, width: "100%" }}>
+      <TraceFloorBar activeFloorId={floorId} showSnapToggle />
+
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <span style={{ fontSize: 12, fontWeight: 600, color: "#475569" }}>
-          Snap: {unitSystem === "SI" ? "0.5 m" : "1 ft"} · R = Riser
-        </span>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+          <span style={{ fontSize: 12, fontWeight: 600, color: "#475569" }}>
+            Snap: {unitSystem === "SI" ? "0.5 m" : "1 ft"} · R = Riser
+          </span>
+          {activeSnapGuide ? (
+            <span
+              data-testid="snap-status-pill"
+              style={{
+                fontSize: 11,
+                fontWeight: 700,
+                padding: "2px 8px",
+                borderRadius: 999,
+                backgroundColor: "#fef3c7",
+                color: "#92400e",
+                border: "1px solid #f59e0b",
+              }}
+            >
+              {activeSnapGuide.label}
+            </span>
+          ) : null}
+        </div>
         <div style={{ display: "flex", gap: 6 }}>
           {zoomBtns.map(([id, aria, label, fn, fontSize]) => (
             <button
@@ -243,6 +345,47 @@ export function MobileFloorGridCanvas({ floorId, selectedRoomId, onSelectRoom }:
           height={viewBox.height}
           fill={`url(#${majorId})`}
         />
+
+        {traceRooms.length > 0 ? (
+          <g data-testid="trace-floor-ghost-layer" style={{ pointerEvents: "none" }}>
+            {traceRooms.map((room) => {
+              const c = computePolygonCentroid(room.verticesFt);
+              return (
+                <g key={`ghost-${room.id}`}>
+                  <polygon
+                    points={room.verticesFt.map((v) => `${v.xFt},${v.yFt}`).join(" ")}
+                    fill="rgba(99, 102, 241, 0.08)"
+                    stroke="#6366f1"
+                    strokeOpacity={0.6}
+                    strokeWidth={stroke * 1.3}
+                    strokeDasharray={`${stroke * 2.2} ${stroke * 1.4}`}
+                  />
+                  {room.verticesFt.map((v, idx) => (
+                    <circle
+                      key={`ghost-pt-${room.id}-${idx}`}
+                      cx={v.xFt}
+                      cy={v.yFt}
+                      r={handleR * 0.35}
+                      fill="#6366f1"
+                      fillOpacity={0.65}
+                    />
+                  ))}
+                  <text
+                    {...CENTER}
+                    x={c.xFt}
+                    y={c.yFt}
+                    fontSize={fs * 0.85}
+                    fontWeight={600}
+                    fill="#4338ca"
+                    fillOpacity={0.78}
+                  >
+                    {`${room.label} (${traceFloorName})`}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
 
         {roomsOnFloor.map((room) => {
           const st = hazardStyle(room.hazardClass);
@@ -317,6 +460,41 @@ export function MobileFloorGridCanvas({ floorId, selectedRoomId, onSelectRoom }:
             R
           </text>
         </g>
+
+        {activeSnapGuide ? (
+          <g style={{ pointerEvents: "none" }}>
+            {activeSnapGuide.segment ? (
+              <line
+                data-testid="snap-guide-line"
+                x1={activeSnapGuide.segment.a.xFt}
+                y1={activeSnapGuide.segment.a.yFt}
+                x2={activeSnapGuide.segment.b.xFt}
+                y2={activeSnapGuide.segment.b.yFt}
+                stroke="#f59e0b"
+                strokeWidth={stroke * 2.4}
+                strokeDasharray={`${stroke * 2} ${stroke * 1.2}`}
+              />
+            ) : null}
+            {activeSnapGuide.point ? (
+              <g data-testid="snap-guide-dot">
+                <circle
+                  cx={activeSnapGuide.point.xFt}
+                  cy={activeSnapGuide.point.yFt}
+                  r={handleR * 1.4}
+                  fill="rgba(245, 158, 11, 0.28)"
+                />
+                <circle
+                  cx={activeSnapGuide.point.xFt}
+                  cy={activeSnapGuide.point.yFt}
+                  r={handleR * 0.65}
+                  fill="#f59e0b"
+                  stroke="#ffffff"
+                  strokeWidth={stroke * 1.2}
+                />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
       </svg>
     </div>
   );
